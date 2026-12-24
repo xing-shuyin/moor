@@ -1,0 +1,377 @@
+/* Sidebar: filter tabs, project groups, conversation rows, subagent rows. */
+
+/* Sidebar: filter tabs + every open project with its conversations */
+.filter-tabs {
+	display: flex;
+	align-items: center;
+	align-self: flex-start;
+	gap: 2px;
+	padding: 0;
+	margin: 2px 0 6px;
+	flex-shrink: 0;
+	max-width: 100%;
+}
+.filter-tab {
+	flex: none;
+	border: none;
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 11.5px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	cursor: pointer;
+	white-space: nowrap;
+	line-height: 1.5;
+}
+.filter-tab:hover {
+	color: var(--text);
+	background: var(--glow-04);
+}
+.filter-tab.active {
+	background: var(--bg-elev2);
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+.project-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	margin: 0 -2px;
+	padding: 2px 2px 8px;
+}
+.project-group {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	padding: 4px 0 6px;
+}
+.project-group + .project-group {
+	margin-top: 2px;
+	padding-top: 8px;
+	border-top: 1px solid var(--border-soft);
+}
+/* Project header: flat section header (like the original sidebar) with a stronger title and hairline group separators. */
+.project-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 6px 4px 8px;
+	min-height: 30px;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text);
+	font-size: var(--fs-13);
+	font-weight: 700;
+	cursor: default;
+	min-width: 0;
+	user-select: none;
+	transition: background 0.15s ease;
+}
+.project-head:hover {
+	background: var(--bg-elev2);
+	color: var(--text-strong);
+}
+.project-group.active .project-head {
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+	color: var(--text-strong);
+}
+.proj-ico-btn {
+	margin-right: 4px;
+}
+.proj-ico {
+	flex: none;
+	color: var(--icon);
+}
+.project-group.active .proj-ico {
+	color: var(--accent);
+}
+
+.proj-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 700;
+	text-align: left;
+}
+.proj-count {
+	flex-shrink: 0;
+	font-size: var(--fs-10);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+	padding: 0 2px;
+	line-height: 1.4;
+}
+.proj-actions {
+	display: none;
+	align-items: center;
+	gap: 1px;
+	flex: none;
+}
+.project-head:hover .proj-actions,
+.project-head:focus-within .proj-actions {
+	display: inline-flex;
+}
+.proj-new-btn,
+.proj-del-btn {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--icon-muted);
+}
+.proj-new-btn:hover:not(:disabled) {
+	color: var(--accent);
+	background: var(--accent-soft);
+	opacity: 1;
+}
+.proj-del-btn:hover:not(:disabled) {
+	color: var(--red-text);
+	background: var(--red-soft);
+	opacity: 1;
+}
+/* Inline two-step delete: first click arms the button, second click confirms. */
+.proj-del-btn.confirm,
+.proj-del-btn.confirm:hover:not(:disabled) {
+	color: var(--on-stop-red);
+	background: var(--stop-red);
+	opacity: 1;
+}
+.proj-convs {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+.proj-convs .sidebar-empty.small {
+	padding-left: 30px;
+}
+
+.sidebar-footer {
+	border-top: 1px solid var(--border-soft);
+	padding-top: 6px;
+	margin-top: 2px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+/* ------------------------------ Sidebar list: original-project row structure (glyph + aligned title left, status/time/actions right) ------------------------------ */
+.conv-row,
+.proj-convs .conv-row {
+	padding: 3px 8px;
+	min-height: 28px;
+	gap: 8px;
+}
+.conv-row .conv-ico { flex: none; display: block; color: var(--icon); }
+.conv-row.active .conv-ico { color: var(--accent); }
+.conv-row .conv-title { flex: 1; min-width: 0; font-size: 12.5px; text-align: left; }
+.conv-tag {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	height: 16px;
+	padding: 0 6px;
+	border-radius: 999px;
+	border: 1px solid var(--border-soft);
+	background: var(--glow-025);
+	color: var(--text-faint);
+	font-size: 9.5px;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+.conv-tag.schedule {
+	color: var(--blue);
+	border-color: color-mix(in srgb, var(--blue) 32%, transparent);
+	background: var(--blue-soft);
+}
+.conv-row .conv-meta { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; margin-left: auto; }
+.conv-row .conv-meta .conv-actions { display: none; align-items: center; gap: 1px; flex: none; }
+.conv-row:hover .conv-meta > :not(.conv-actions):not(.conv-done) { display: none; }
+.conv-row:hover .conv-meta .conv-actions { display: flex; }
+.conv-row .conv-actions .conv-del-btn:hover:not(:disabled) {
+	color: var(--red-text);
+	background: var(--red-soft);
+}
+.conv-row .conv-actions .conv-del-btn.confirm,
+.conv-row .conv-actions .conv-del-btn.confirm:hover:not(:disabled) {
+	color: var(--on-stop-red);
+	background: var(--stop-red);
+}
+.conv-row .conv-unread { margin-right: 0; }
+.conv-sub-count {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--chip-bg);
+	color: var(--text-dim);
+	font-size: 10.5px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	cursor: default;
+}
+.conv-sub-count.collapsed { opacity: 0.7; }
+.conv-sub-count.running { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.conv-sub-count.error .conv-sub-dot { background: var(--red); box-shadow: none; animation: none; }
+.conv-sub-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 4px var(--green); animation: pulse 1.6s ease-in-out infinite; }
+.conv-running { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--accent); flex: none; }
+/* Just-finished conversation: green check button while the run spinner would otherwise vanish into the time stamp. */
+.conv-done {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	flex: none;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid color-mix(in srgb, var(--green) 42%, transparent);
+	background: color-mix(in srgb, var(--green) 14%, transparent);
+	color: var(--green);
+	cursor: pointer;
+	transition:
+		background 0.12s ease,
+		border-color 0.12s ease,
+		transform 0.1s ease;
+}
+.conv-done:hover {
+	background: color-mix(in srgb, var(--green) 24%, transparent);
+	border-color: color-mix(in srgb, var(--green) 62%, transparent);
+	transform: scale(1.05);
+}
+.conv-done:focus-visible {
+	outline: 2px solid var(--green);
+	outline-offset: 1px;
+}
+
+/* Subagent tree hangs one level (14px) under the conversation with a subtle guide rail; each nested level adds 14px. */
+.subagent-tree,
+.subagent-tree-children {
+	margin-left: 13px;
+	padding-left: 0;
+	border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+}
+.subagent-tree {
+	margin-top: 0;
+	margin-right: 0;
+	margin-bottom: 2px;
+}
+.subagent-tree-branch { min-width: 0; }
+.subagent-node { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 8px; }
+.subagent-node:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.subagent-node.active { background: var(--border); }
+.subagent-node-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+	padding: 0;
+	margin: 0;
+	color: var(--text-dim);
+	font-size: 12.5px;
+	text-align: left;
+}
+.subagent-node-open {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+	padding: 0;
+	margin: 0;
+	background: none;
+	border: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.subagent-node:hover .subagent-node-main,
+.subagent-node.active .subagent-node-main { color: var(--text); }
+.subagent-node-ico { flex: none; display: block; color: var(--icon); }
+.subagent-node.active .subagent-node-ico,
+.subagent-node.running .subagent-node-ico { color: var(--accent); }
+.subagent-node-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.subagent-node-right { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+.subagent-node-status { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; }
+.subagent-node-cancel {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	background: none;
+	border: none;
+	border-radius: 5px;
+	color: var(--icon-muted);
+	cursor: pointer;
+}
+.subagent-node-cancel:hover { color: var(--red-text); background: var(--red-soft); }
+.subagent-node-meta { font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.subagent-node-actions { display: none; align-items: center; gap: 1px; flex: none; }
+.subagent-node:hover .subagent-node-actions,
+.subagent-node:focus-within .subagent-node-actions { display: inline-flex; }
+.subagent-node:hover .subagent-node-right > .subagent-node-status,
+.subagent-node:hover .subagent-node-right > .subagent-node-meta,
+.subagent-node:focus-within .subagent-node-right > .subagent-node-status,
+.subagent-node:focus-within .subagent-node-right > .subagent-node-meta { display: none; }
+.subagent-node-actions .conv-del-btn:hover:not(:disabled) { color: var(--red-text); background: var(--red-soft); }
+.subagent-node-actions .conv-del-btn.confirm,
+.subagent-node-actions .conv-del-btn.confirm:hover:not(:disabled) { color: var(--on-stop-red); background: var(--stop-red); }
+.subagent-node-edit { flex: 1; min-width: 0; height: 22px; }
+.subagent-node.running .subagent-node-title { color: var(--text); }
+.subagent-node-status.running { color: var(--accent); }
+.subagent-node-status.done { color: var(--green); }
+.subagent-node-status.error { color: var(--red-text); }
+.subagent-node-status.cancelled { color: var(--text-faint); }
+
+/* Sidebar left glyph slot: plain icons and hover-to-collapse icon buttons share the same 14px column. */
+.sidebar-ico-slot,
+.sidebar-ico-btn {
+	flex: none;
+	width: 14px;
+	height: 18px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	background: none;
+	color: inherit;
+}
+.sidebar-ico-btn {
+	cursor: pointer;
+	border-radius: 4px;
+}
+.sidebar-ico-btn .ico-action {
+	display: none;
+}
+.sidebar-ico-btn:hover .ico-default,
+.sidebar-ico-btn:focus-visible .ico-default {
+	display: none;
+}
+.sidebar-ico-btn:hover .ico-action,
+.sidebar-ico-btn:focus-visible .ico-action {
+	display: block;
+}
+.sidebar-ico-btn:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}

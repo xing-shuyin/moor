@@ -1,0 +1,248 @@
+/* ------------------------------ Settings: magpie panel & collaboration ------------------------------ */
+.magpie-panel-body { display: flex; flex-direction: column; gap: 14px; }
+.magpie-panel-inner { display: flex; flex-direction: column; gap: 14px; }
+.collab-depth-control { display: flex; align-items: center; gap: 4px; }
+.collab-depth-input { width: 46px; text-align: center; padding: 4px 4px; font-size: 12px; -moz-appearance: textfield; }
+.collab-depth-input::-webkit-outer-spin-button,
+.collab-depth-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ------------------------------ Settings → 工具审批 panel ------------------------------ */
+.approval-rule-list { gap: 6px; }
+.approval-rule-card {
+	border: 1px solid var(--border-soft);
+	border-radius: 10px;
+	background: var(--glow-03);
+	padding: 8px 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.approval-rule-card.off { opacity: 0.68; }
+.approval-rule-card.invalid { border-color: color-mix(in srgb, var(--red) 38%, var(--border-soft)); }
+.approval-rule-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.approval-rule-label { flex: 1; min-width: 0; font-size: 12px; }
+.approval-rule-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.approval-rule-key { flex: none; width: 32px; font-size: 11px; color: var(--text-faint); }
+.approval-rule-pattern { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
+.approval-rule-reason { flex: 1; min-width: 0; font-size: 12px; }
+.approval-rule-validity { flex: none; width: 52px; text-align: right; font-size: 10.5px; }
+.approval-rule-validity.ok { color: var(--green); }
+.approval-rule-validity.err { color: var(--red-text); }
+
+/* ------------------------------ Settings → 声音与通知 panel ------------------------------ */
+.sound-event-heading { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.sound-event-ico {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	border-radius: 7px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--glow-04);
+	color: var(--icon-muted);
+}
+.sound-event-row[data-sound-event="turnEnd"] .sound-event-ico,
+.sound-event-row[data-notify-event="turnEnd"] .sound-event-ico { color: var(--green); background: var(--green-soft); }
+.sound-event-row[data-sound-event="question"] .sound-event-ico,
+.sound-event-row[data-notify-event="question"] .sound-event-ico { color: var(--blue); background: var(--blue-soft); }
+.sound-event-row[data-sound-event="approval"] .sound-event-ico,
+.sound-event-row[data-notify-event="approval"] .sound-event-ico { color: var(--amber-text); background: var(--amber-soft); }
+.sound-event-row[data-sound-event="error"] .sound-event-ico,
+.sound-event-row[data-notify-event="error"] .sound-event-ico { color: var(--red-text); background: var(--red-soft); }
+.sound-event-row[data-sound-event="aborted"] .sound-event-ico,
+.sound-event-row[data-notify-event="aborted"] .sound-event-ico { color: var(--icon-muted); background: var(--glow-05); }
+.sound-event-row .row-title-line { align-items: center; }
+.sound-event-side { align-items: center; gap: 6px; padding-top: 0; }
+.sound-preset-trigger { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11.5px; line-height: 1.2; }
+.sound-preset-trigger svg { color: var(--icon-muted); flex: none; }
+.sound-preset-dropdown .chip { height: 26px; padding: 0 7px 0 8px; font-size: 11.5px; color: var(--text-dim); gap: 4px; }
+.sound-preset-dropdown .chip:hover:not(:disabled) { color: var(--text); }
+.sound-preset-dropdown .dropdown-menu { min-width: 250px; }
+.sound-preview-icon:disabled,
+.sound-preview-btn:disabled { opacity: 0.45; cursor: default; }
+.sound-volume-control { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.sound-volume-control > svg { color: var(--icon-muted); flex: none; }
+.sound-volume-slider {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 150px;
+	height: 16px;
+	margin: 0;
+	background: transparent;
+	outline: none;
+	cursor: pointer;
+}
+.sound-volume-slider::-webkit-slider-runnable-track {
+	height: 4px;
+	border-radius: 999px;
+	background: linear-gradient(
+		to right,
+		var(--accent) 0 var(--sound-volume, 60%),
+		var(--glow-12) var(--sound-volume, 60%) 100%
+	);
+}
+.sound-volume-slider::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 13px;
+	height: 13px;
+	margin-top: -4.5px;
+	border-radius: 50%;
+	background: var(--text-strong);
+	border: 2px solid var(--accent);
+	box-shadow: 0 1px 4px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+	cursor: pointer;
+}
+.sound-volume-slider::-moz-range-track { height: 4px; border-radius: 999px; background: var(--glow-12); }
+.sound-volume-slider::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--accent); }
+.sound-volume-slider::-moz-range-thumb {
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	background: var(--text-strong);
+	border: 2px solid var(--accent);
+	cursor: pointer;
+}
+.sound-volume-slider:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-radius: 999px; }
+.sound-volume-value { min-width: 34px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.sound-preview-btn { white-space: nowrap; }
+.sound-test-btn { white-space: nowrap; }
+.sound-test-btn:disabled { opacity: 0.45; cursor: default; }
+.sound-notify-banner { align-items: flex-start; line-height: 1.55; }
+.sound-notify-banner > svg { flex: none; margin-top: 2px; }
+.sound-notify-banner > span { flex: 1; min-width: 0; }
+.sound-test-result.ok {
+	color: var(--green);
+	background: var(--green-soft);
+	border-color: color-mix(in srgb, var(--green) 22%, transparent);
+}
+@media (max-width: 720px) {
+	.sound-event-row { flex-wrap: wrap; }
+	.sound-event-side { width: 100%; justify-content: flex-end; }
+	.sound-notify-permission-row { flex-wrap: wrap; }
+	.sound-notify-permission-row .row-side { width: 100%; justify-content: flex-end; }
+	.sound-volume-control { flex-wrap: wrap; justify-content: flex-end; }
+	.sound-volume-slider { width: 120px; }
+}
+
+/* ------------------------------ Settings → 快捷键 panel ------------------------------ */
+.shortcut-row { align-items: center; }
+.shortcut-row.recording { border-radius: 10px; }
+.shortcut-heading { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.shortcut-ico {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	border-radius: 7px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+.shortcut-row[data-shortcut="conversation.nextRunning"] .shortcut-ico { color: var(--blue); background: var(--blue-soft); }
+.shortcut-row .row-title-line { align-items: center; }
+.shortcut-side { align-items: center; gap: 4px; padding-top: 0; flex-wrap: wrap; justify-content: flex-end; }
+.shortcut-recorder {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 30px;
+	min-width: 122px;
+	padding: 4px 9px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--sunken-bg);
+	color: var(--text-dim);
+	font-family: var(--sans);
+	font-size: 11.5px;
+	cursor: pointer;
+	transition: border-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.shortcut-recorder:hover {
+	border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+	background: var(--glow-04);
+	color: var(--text-strong);
+}
+.shortcut-recorder:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.shortcut-recorder.recording {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+	color: var(--text-strong);
+	animation: shortcut-recording-pulse 1.4s ease-in-out infinite;
+}
+.shortcut-recorder.invalid {
+	border-color: color-mix(in srgb, var(--red) 55%, var(--border));
+	background: var(--red-soft);
+	animation: none;
+}
+.shortcut-recorder.recording:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+@keyframes shortcut-recording-pulse {
+	0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent); }
+	50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent); }
+}
+.shortcut-recording-text { font-family: var(--sans); font-size: 11.5px; white-space: nowrap; color: var(--text-strong); }
+.shortcut-recorder.invalid .shortcut-recording-text { color: var(--red-text); }
+.shortcut-keys { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: nowrap; }
+.shortcut-key {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: 6px;
+	background: var(--bg-elev2);
+	color: var(--text-strong);
+	font-family: var(--mono);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	box-shadow: 0 1px 0 color-mix(in srgb, var(--shadow-color) 16%, transparent);
+}
+.shortcut-unbound { font-family: var(--sans); font-size: 11.5px; color: var(--text-faint); }
+.shortcut-record-msg { margin-top: 2px; font-size: 11.5px; line-height: 1.5; }
+.shortcut-record-msg.error { color: var(--red-text); }
+.shortcut-record-msg.tip { color: var(--text-faint); }
+.shortcut-clear-btn:disabled,
+.shortcut-reset-btn:disabled { opacity: 0.35; cursor: default; }
+.shortcut-notes {
+	border: 1px solid var(--border-soft);
+	border-radius: 10px;
+	background: var(--glow-015);
+	padding: 10px 12px 11px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.shortcut-notes-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	font-weight: 650;
+	color: var(--text);
+}
+.shortcut-notes-title svg { color: var(--icon-muted); }
+.shortcut-notes ul {
+	margin: 0;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 11.5px;
+	line-height: 1.6;
+	color: var(--text-dim);
+}
+.shortcut-notes li::marker { color: var(--text-faint); }
+@media (prefers-reduced-motion: reduce) {
+	.shortcut-recorder.recording { animation: none; }
+}
+@media (max-width: 720px) {
+	.shortcut-row { flex-wrap: wrap; }
+	.shortcut-side { width: 100%; justify-content: flex-end; }
+	.shortcut-recorder { min-width: 110px; }
+}

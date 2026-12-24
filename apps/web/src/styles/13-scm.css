@@ -1,0 +1,105 @@
+/* ------------------------------ SCM / Git ------------------------------ */
+.scm-side {
+	width: 340px;
+	flex-shrink: 0;
+	border-right: 1px solid var(--border-soft);
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow-y: auto;
+}
+.scm-commit-box {
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--border-soft);
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+}
+.scm-section {
+	padding: 4px 6px 8px;
+	border-bottom: 1px solid var(--border-soft);
+}
+.scm-section:last-child {
+	border-bottom: none;
+}
+.scm-section-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 6px 4px;
+	font-size: 11px;
+	color: var(--text-dim);
+}
+.scm-empty {
+	padding: 4px 8px 8px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+}
+.scm-side .file-row {
+	padding: 5px 8px;
+}
+.diff-view {
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.6;
+	background: var(--code-bg);
+	color: var(--code-text);
+	min-height: 100%;
+	padding: 6px 0;
+	white-space: pre;
+	overflow-x: auto;
+}
+.diff-line {
+	padding: 0 12px;
+	min-width: max-content;
+}
+.diff-line.diff-add {
+	background: color-mix(in srgb, var(--green) 14%, transparent);
+	color: var(--green);
+}
+.diff-line.diff-del {
+	background: color-mix(in srgb, var(--red) 14%, transparent);
+	color: var(--red-text);
+}
+.diff-line.diff-hunk {
+	background: var(--blue-soft);
+	color: var(--blue);
+}
+.diff-line.diff-meta {
+	color: var(--text-faint);
+}
+.commit-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 9px 12px;
+	border: none;
+	border-bottom: 1px solid var(--border-soft);
+	background: transparent;
+	color: var(--text);
+	cursor: pointer;
+	text-align: left;
+	width: 100%;
+	min-width: 0;
+}
+.commit-row:hover {
+	background: var(--glow-05);
+}
+.commit-hash {
+	color: var(--accent);
+	font-size: 11.5px;
+	flex-shrink: 0;
+}
+.commit-subject {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+}
+.commit-meta {
+	flex-shrink: 0;
+	font-size: 11px;
+	color: var(--text-faint);
+}

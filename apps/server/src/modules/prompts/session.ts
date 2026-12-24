@@ -1,0 +1,66 @@
+import type { ExecutionBackend } from "@app/engine";
+import type { ConversationPermission, PromptContextStrategy, PromptProfile } from "@app/protocol";
+import type { MemoryService } from "../memory/index.js";
+import type { StoredSettings } from "../settings/index.js";
+import type { WorkspaceRecord } from "../workspaces/index.js";
+import { buildPromptSections, type PromptSection } from "./assemble.js";
+import {
+	defaultAgentDir,
+	discoverWorkspacePromptContext,
+	type DiscoveredSkill,
+	type WorkspacePromptContext,
+} from "./context.js";
+import { resolveActivePromptProfile } from "./profiles.js";
+
+export interface SessionPromptInput {
+	readonly settings: StoredSettings;
+	readonly workspace: WorkspaceRecord;
+	readonly backend: ExecutionBackend;
+	readonly permission?: ConversationPermission;
+	/** When provided and the active profile enables `includeMemory`, workspace memory sections are appended. */
+	readonly memory?: Pick<MemoryService, "sections">;
+	/** Sections placed before the workspace/profile sections (subagent persona, auto-mode contract, ...). */
+	readonly prefixSections?: readonly PromptSection[];
+}
+
+export interface PreparedSessionPrompt {
+	readonly profile: PromptProfile;
+	readonly contextStrategy: PromptContextStrategy;
+	readonly modelCompactionEnabled: boolean;
+	readonly promptContext: WorkspacePromptContext;
+	/** Final prompt sections in display order: prefix → profile/workspace/context/skills → memory. */
+	readonly promptSections: readonly PromptSection[];
+	/** Skills enabled for this session (disabled skills removed); used by the `skill` tool. */
+	readonly enabledSkills: readonly DiscoveredSkill[];
+}
+
+/**
+ * Single source of the host-side prompt bootstrap shared by the main conversation, subagents,
+ * auto-mode sessions and the settings prompt preview: resolve the active profile/context strategy,
+ * discover workspace context + skills, assemble base sections and (optionally) append memory sections.
+ */
+export async function prepareSessionPrompt(input: SessionPromptInput): Promise<PreparedSessionPrompt> {
+	const { settings, workspace, backend } = input;
+	const profile = resolveActivePromptProfile(settings);
+	const contextStrategy = profile.context;
+	const modelCompactionEnabled = contextStrategy.autoCompact && contextStrategy.modelCompaction;
+	let promptContext: WorkspacePromptContext;
+	let baseSections: PromptSection[];
+	try {
+		promptContext = await discoverWorkspacePromptContext(workspace, backend, defaultAgentDir());
+		baseSections = buildPromptSections({ settings, workspace, context: promptContext, permission: input.permission });
+	} catch {
+		promptContext = { contextFiles: [], skills: [] };
+		baseSections = buildPromptSections({ settings, workspace, context: promptContext, permission: input.permission });
+	}
+	const memorySections =
+		input.memory && contextStrategy.includeMemory ? await input.memory.sections(workspace.id) : [];
+	return {
+		profile,
+		contextStrategy,
+		modelCompactionEnabled,
+		promptContext,
+		promptSections: [...(input.prefixSections ?? []), ...baseSections, ...memorySections],
+		enabledSkills: promptContext.skills.filter((s) => !settings.disabledSkills.includes(s.name)),
+	};
+}

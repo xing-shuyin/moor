@@ -1,0 +1,98 @@
+import { Fragment } from "react";
+import { parseThinkingBlocks, parseThinkingInline, type ThinkingInline } from "./thinking-markdown";
+import { useStickyScroll } from "./useStickyScroll";
+import { ScrollJumpButton } from "./ScrollJumpButton";
+
+function renderInline(part: ThinkingInline, key: number) {
+	switch (part.kind) {
+		case "code":
+			return (
+				<code key={key} className="thinking-md-inline-code">
+					{part.text}
+				</code>
+			);
+		case "bold":
+			return <strong key={key}>{part.text}</strong>;
+		case "italic":
+			return <em key={key}>{part.text}</em>;
+		case "strike":
+			return <del key={key}>{part.text}</del>;
+		default:
+			return <Fragment key={key}>{part.text}</Fragment>;
+	}
+}
+
+/** Lightweight Markdown view for thinking text: paragraphs, lists, quotes, fences and inline emphasis. */
+export function ThinkingMarkdown({ text }: { text: string }) {
+	const blocks = parseThinkingBlocks(text);
+	return (
+		<div className="thinking-md">
+			{blocks.map((block, index) => {
+				switch (block.kind) {
+					case "heading":
+						return (
+							<div key={index} className={`thinking-md-h level-${block.level}`}>
+								{parseThinkingInline(block.text).map(renderInline)}
+							</div>
+						);
+					case "paragraph":
+						return (
+							<p key={index} className="thinking-md-p">
+								{parseThinkingInline(block.text).map(renderInline)}
+							</p>
+						);
+					case "list": {
+						const Tag = block.ordered ? "ol" : "ul";
+						return (
+							<Tag key={index} className={`thinking-md-list${block.ordered ? " ordered" : ""}`}>
+								{block.items.map((item, itemIndex) => (
+									<li key={itemIndex} data-depth={item.depth}>
+										{parseThinkingInline(item.text).map(renderInline)}
+									</li>
+								))}
+							</Tag>
+						);
+					}
+					case "code":
+						return (
+							<pre key={index} className="thinking-md-code" tabIndex={0}>
+								<code>{block.text}</code>
+							</pre>
+						);
+					case "quote":
+						return (
+							<blockquote key={index} className="thinking-md-quote">
+								{parseThinkingInline(block.text).map(renderInline)}
+							</blockquote>
+						);
+					case "hr":
+						return <hr key={index} className="thinking-md-hr" />;
+				}
+			})}
+		</div>
+	);
+}
+
+/**
+ * Live streaming thinking text: renders lightweight Markdown, follows the tail while the user is at the
+ * bottom, and pauses following (showing a "回到底部" button) once the user scrolls up.
+ */
+export function LiveThinkingText({ text }: { text: string }) {
+	const { ref, contentRef, onScroll, jumpToBottom, following } = useStickyScroll<HTMLDivElement>();
+	return (
+		<div className="live-thinking-wrap">
+			<div
+				ref={ref}
+				className="thinking-detail-text thinking-md-wrap live-thinking-text"
+				onScroll={onScroll}
+				tabIndex={0}
+				aria-label="实时思考内容"
+			>
+				<div ref={contentRef}>
+					<ThinkingMarkdown text={text} />
+				</div>
+			</div>
+			{!following && <ScrollJumpButton onJump={jumpToBottom} variant="thinking" />}
+		</div>
+	);
+}

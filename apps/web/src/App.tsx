@@ -1,0 +1,1230 @@
+import { storageKey } from "./app-identity";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { AutoRun, BgTasksView, Conversation, ConversationPermission, ConversationSummary, MagpieStatus, SubagentRun, ThinkingLevel, Workspace } from "@app/protocol";
+import { api, errorText } from "./api";
+import { socket } from "./ws";
+import { TopBar } from "./components/TopBar";
+import { Sidebar } from "./components/Sidebar";
+import { StatusBar } from "./components/StatusBar";
+import { EMPTY_SESSION_STATS, type SessionStats } from "./features/chat/session-stats";
+import { RightFilesPanel, type FilePreviewRequest, type RightTab } from "./components/RightFilesPanel";
+import { formatPathReference } from "./format";
+import { WorkspaceDialog } from "./components/WorkspaceDialog";
+import { SettingsModal, type SettingsSection } from "./components/SettingsModal";
+import { BgTasksModal } from "./components/BgTasksModal";
+import { ArchiveModal } from "./components/ArchiveModal";
+import { ImportConversationsModal } from "./features/import/ImportConversationsModal";
+import { PanelResizer } from "./components/PanelResizer";
+import { Icon } from "./components/Icon";
+import { SlotProvider, type SlotEntry } from "./slots";
+import { topBarSlotEntries } from "./components/slot-entries/topbar";
+import { bottomBarSlotEntries } from "./components/slot-entries/bottombar";
+import { TooltipLayer } from "./tooltip";
+import { toggleTheme, useTheme, type ThemeId } from "./theme";
+import { installSoundUnlock, loadSoundSettings, playSoundEvent } from "./sound";
+import { loadNotificationSettings, notifyEvent } from "./notify";
+import { autoAlertNotification, autoSoundEvent, type AutoAlertState } from "./features/auto/auto-alerts";
+import { classifyShortcutTarget, getShortcutSettings, loadShortcutSettings, matchShortcutAction, shortcutsAllowedInContext } from "./shortcuts";
+import { collectRunningConversationTargets, pickRunningSwitchTarget, type RunningSwitchDirection } from "./running-conversations";
+import { useAcpLists } from "./features/acp/acp-list-store";
+import { loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from "./display";
+import { ChatView } from "./features/chat/ChatView";
+import { SubagentConversation } from "./features/chat/SubagentConversation";
+import { lineRangeSuffix, type ComposerRefRange } from "./features/chat/composer-refs";
+import { SchedulesView } from "./features/schedules/SchedulesView";
+import { AutoRunsView } from "./features/auto/AutoRunsView";
+import { ScmView } from "./features/scm/ScmView";
+import { AcpConversationView } from "./features/acp/AcpConversationView";
+import { AcpChatView } from "./features/acp/AcpChatView";
+import type { AcpOpenTarget } from "./features/acp/types";
+type ToastKind = "ok" | "error" | "info";
+type FeatureModal = "git" | "schedules";
+
+/** Sidebar drag-resize bounds (px). Defaults match the CSS `--left-w` / `--right-w` tokens. */
+const LEFT_MIN = 200;
+const LEFT_MAX = 520;
+const RIGHT_MIN = 220;
+const RIGHT_MAX = 820;
+
+function readStoredWidth(key: string, min: number, max: number): number | null {
+	const raw = localStorage.getItem(key);
+	if (!raw) return null;
+	const value = Number(raw);
+	if (!Number.isFinite(value)) return null;
+	return Math.round(Math.min(max, Math.max(min, value)));
+}
+
+function readStoredThinking(): ThinkingLevel {
+	const v = localStorage.getItem(storageKey("thinking"));
+	return v === "off" || v === "minimal" || v === "low" || v === "medium" || v === "high" || v === "xhigh" ? v : "off";
+}
+
+export function App() {
+	const theme = useTheme();
+	const [featureModal, setFeatureModal] = useState<FeatureModal | null>(null);
+	const [leftCollapsed, setLeftCollapsed] = useState(() => localStorage.getItem(storageKey("leftCollapsed")) === "1");
+	const [rightCollapsed, setRightCollapsed] = useState(() => localStorage.getItem(storageKey("rightCollapsed")) === "1");
+	/** Right sidebar tab (files / git / terminal); the sidebar stays mounted when collapsed to keep terminals alive. */
+	const [rightTab, setRightTab] = useState<RightTab>("files");
+	/** User-dragged sidebar widths (px); null = CSS default (right sidebar auto-widens for the terminal tab). */
+	const [leftWidth, setLeftWidth] = useState<number | null>(() => readStoredWidth(storageKey("leftWidth"), LEFT_MIN, LEFT_MAX));
+	const [rightWidth, setRightWidth] = useState<number | null>(() => readStoredWidth(storageKey("rightWidth"), RIGHT_MIN, RIGHT_MAX));
+	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+	const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => localStorage.getItem(storageKey("workspace")) ?? "");
+	const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+	const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+	const [activeModel, setActiveModel] = useState<string | null>(() => localStorage.getItem(storageKey("model")));
+	const [thinking, setThinkingState] = useState<ThinkingLevel>(readStoredThinking);
+	const [display, setDisplay] = useState<DisplaySettings>(loadDisplaySettings);
+	const [magpie, setMagpie] = useState<MagpieStatus | null>(null);
+	const [wsConnected, setWsConnected] = useState(false);
+	const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
+	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [settingsSection, setSettingsSection] = useState<SettingsSection>("prompts");
+	/** ACP target shown in the main column instead of ChatView/SubagentConversation (null = normal views). */
+	const [viewedAcp, setViewedAcp] = useState<AcpOpenTarget | null>(null);
+	/** Undelivered agent-notification counts per conversation (sidebar unread dots). */
+	const [inboxCounts, setInboxCounts] = useState<Record<string, number>>({});
+	/** All subagent runs (any conversation) for the sidebar tree + conversation-style subagent view. */
+	const [allSubagents, setAllSubagents] = useState<SubagentRun[]>([]);
+	/** Subagent currently displayed in the main area like a normal conversation (null = normal ChatView). */
+	const [viewedSubagentId, setViewedSubagentId] = useState<string | null>(null);
+	const [schedulesVersion, setSchedulesVersion] = useState(0);
+	const [autoOpen, setAutoOpen] = useState(false);
+	const [autoVersion, setAutoVersion] = useState(0);
+	/** Last observed auto-run lifecycle state per run (for global sound/system-notification alerts). */
+	const autoAlertStatesRef = useRef(new Map<string, AutoAlertState>());
+	const [filesVersion, setFilesVersion] = useState(0);
+	const [streaming, setStreaming] = useState(false);
+	/** Conversations whose turn just finished: sidebar shows a green check until the conversation is opened. */
+	const [recentDoneIds, setRecentDoneIds] = useState<Set<string>>(() => new Set());
+	/** Bottom-bar conversation metrics reported by ChatView (context / response speed / reply speed / cache hit rate). */
+	const [sessionStats, setSessionStats] = useState<SessionStats>(EMPTY_SESSION_STATS);
+	const handleSessionStatsChange = useCallback((stats: SessionStats) => setSessionStats(stats), []);
+	const [bgTasksOpen, setBgTasksOpen] = useState(false);
+	const [archiveOpen, setArchiveOpen] = useState(false);
+	const [importOpen, setImportOpen] = useState(false);
+	const [bgTaskRunning, setBgTaskRunning] = useState(0);
+	const [toast, setToast] = useState<{ id: number; kind: ToastKind; text: string } | null>(null);
+	/** Reference handed to the chat composer from "引用到对话" (files/folders/line ranges) — new id triggers a token insert. */
+	const [composerInsert, setComposerInsert] = useState<{
+		id: number;
+		path: string;
+		kind: "file" | "dir" | "lines" | "conversation";
+		label?: string;
+		ranges?: ComposerRefRange[];
+	} | null>(null);
+	/** Request to preview a referenced file in the right sidebar inline preview pane. */
+	const [filePreviewRequest, setFilePreviewRequest] = useState<FilePreviewRequest | null>(null);
+	/** Shared read-only ACP task/chat list (also drives the sidebar section): running ACP chats join shortcuts. */
+	const acpLists = useAcpLists();
+
+	const conversationsRef = useRef(conversations);
+	conversationsRef.current = conversations;
+	/** Projects shown in the active sidebar / selectors (archived projects live in the archive panel). */
+	const activeWorkspaces = useMemo(() => workspaces.filter((w) => !w.archivedAt), [workspaces]);
+
+	const notify = useCallback((text: string, kind: ToastKind = "info") => {
+		setToast({ id: Date.now(), kind, text });
+	}, []);
+
+	/** Open the settings dialog on a specific section (e.g. 模型供应商, 协作). */
+	const openSettings = useCallback((section: SettingsSection = "prompts") => {
+		setSettingsSection(section);
+		setSettingsOpen(true);
+	}, []);
+
+	/** Open an ACP target (task / independent chat / new-chat draft) in the main column; keeps the normal conversation for "返回对话". */
+	const openAcp = useCallback((target: AcpOpenTarget) => {
+		setViewedSubagentId(null);
+		localStorage.removeItem(storageKey("subagent"));
+		setViewedAcp(target);
+	}, []);
+	const openAcpTask = useCallback((taskId: string) => openAcp({ kind: "task", id: taskId }), [openAcp]);
+	const openAcpChat = useCallback((chatId: string) => openAcp({ kind: "chat", id: chatId }), [openAcp]);
+	const newAcpChat = useCallback((agentId: string) => openAcp({ kind: "new", agent: agentId }), [openAcp]);
+	const closeAcp = useCallback(() => setViewedAcp(null), []);
+
+	const refreshInboxCounts = useCallback(async () => {
+		try {
+			const res = await api.get<{ counts: Record<string, number> }>("/api/inbox/counts");
+			setInboxCounts(res.counts ?? {});
+		} catch {
+			// Non-critical: keep the last known badges.
+		}
+	}, []);
+
+	const [subagentsLoaded, setSubagentsLoaded] = useState(false);
+	const refreshAllSubagents = useCallback(async () => {
+		try {
+			const list = await api.get<SubagentRun[]>("/api/subagents");
+			setAllSubagents(list);
+			setSubagentsLoaded(true);
+			return list;
+		} catch {
+			// Non-critical: keep the last known tree.
+			return null;
+		}
+	}, []);
+
+	const refreshBgTasksCount = useCallback(async () => {
+		try {
+			const view = await api.get<BgTasksView>("/api/bg-tasks");
+			setBgTaskRunning((view.tasks ?? []).filter((task) => task.status === "running").length);
+		} catch {
+			// Non-critical: keep the last known count.
+		}
+	}, []);
+
+	const cancelSidebarSubagent = useCallback(
+		async (run: SubagentRun) => {
+			try {
+				await api.post(`/api/subagents/${run.id}/cancel`);
+				window.setTimeout(() => void refreshAllSubagents(), 300);
+			} catch (err) {
+				notify(`取消子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[notify, refreshAllSubagents],
+	);
+
+	useEffect(() => {
+		if (!toast) return;
+		const timer = window.setTimeout(() => setToast((cur) => (cur && cur.id === toast.id ? null : cur)), toast.kind === "error" ? 7000 : 3500);
+		return () => window.clearTimeout(timer);
+	}, [toast]);
+
+	const setThinking = useCallback((level: ThinkingLevel) => {
+		setThinkingState(level);
+		localStorage.setItem(storageKey("thinking"), level);
+	}, []);
+
+	const setModel = useCallback((id: string) => {
+		setActiveModel(id);
+		localStorage.setItem(storageKey("model"), id);
+	}, []);
+
+	const applyDisplay = useCallback((next: DisplaySettings) => {
+		saveDisplaySettings(next);
+		setDisplay(next);
+	}, []);
+
+	const toggleLeft = useCallback(() => {
+		setLeftCollapsed((v) => {
+			localStorage.setItem(storageKey("leftCollapsed"), v ? "0" : "1");
+			return !v;
+		});
+	}, []);
+
+	const toggleRight = useCallback(() => {
+		setRightCollapsed((v) => {
+			localStorage.setItem(storageKey("rightCollapsed"), v ? "0" : "1");
+			return !v;
+		});
+	}, []);
+
+	const resizeLeft = useCallback((width: number) => {
+		const next = Math.round(Math.min(LEFT_MAX, Math.max(LEFT_MIN, width)));
+		setLeftWidth(next);
+		localStorage.setItem(storageKey("leftWidth"), String(next));
+	}, []);
+
+	const resetLeftWidth = useCallback(() => {
+		setLeftWidth(null);
+		localStorage.removeItem(storageKey("leftWidth"));
+	}, []);
+
+	const resizeRight = useCallback((width: number) => {
+		const next = Math.round(Math.min(RIGHT_MAX, Math.max(RIGHT_MIN, width)));
+		setRightWidth(next);
+		localStorage.setItem(storageKey("rightWidth"), String(next));
+	}, []);
+
+	const resetRightWidth = useCallback(() => {
+		setRightWidth(null);
+		localStorage.removeItem(storageKey("rightWidth"));
+	}, []);
+
+	// Keep dragged widths usable when the window shrinks so the main column always has room.
+	useEffect(() => {
+		const clampWidths = () => {
+			const viewportMax = Math.max(LEFT_MIN, window.innerWidth - 640);
+			setLeftWidth((w) => {
+				if (w === null) return w;
+				const max = Math.max(LEFT_MIN, Math.min(LEFT_MAX, viewportMax));
+				if (w <= max) return w;
+				localStorage.setItem(storageKey("leftWidth"), String(max));
+				return max;
+			});
+			setRightWidth((w) => {
+				if (w === null) return w;
+				const max = Math.max(RIGHT_MIN, Math.min(RIGHT_MAX, viewportMax));
+				if (w <= max) return w;
+				localStorage.setItem(storageKey("rightWidth"), String(max));
+				return max;
+			});
+		};
+		clampWidths();
+		window.addEventListener("resize", clampWidths);
+		return () => window.removeEventListener("resize", clampWidths);
+	}, []);
+
+	const selectWorkspace = useCallback((id: string) => {
+		setActiveWorkspaceId(id);
+		localStorage.setItem(storageKey("workspace"), id);
+		setFilesVersion((v) => v + 1);
+	}, []);
+
+	const refreshWorkspaces = useCallback(async () => {
+		try {
+			const list = await api.get<Workspace[]>("/api/workspaces");
+			setWorkspaces(list);
+			const active = list.filter((w) => !w.archivedAt);
+			setActiveWorkspaceId((prev) => (active.some((w) => w.id === prev) ? prev : (active[0]?.id ?? "")));
+		} catch (err) {
+			notify(`读取工作区失败：${errorText(err)}`, "error");
+		}
+	}, [notify]);
+
+	// Persist the active workspace after React commits the final state (avoids stale writes from batched updates).
+	useEffect(() => {
+		if (activeWorkspaceId) localStorage.setItem(storageKey("workspace"), activeWorkspaceId);
+	}, [activeWorkspaceId]);
+
+	const refreshMagpie = useCallback(async () => {
+		try {
+			const status = await api.get<MagpieStatus>("/api/magpie/status");
+			setMagpie(status);
+		} catch (err) {
+			setMagpie({
+				installed: false,
+				binaryPath: null,
+				version: null,
+				gatewayRunning: false,
+				gatewayUrl: "",
+				gatewayVersion: null,
+				models: [],
+				installing: false,
+				installSupported: true,
+				error: errorText(err),
+			});
+		}
+	}, []);
+
+	const refreshConversations = useCallback(async (silent = false) => {
+		try {
+			const list = await api.get<ConversationSummary[]>("/api/conversations");
+			setConversations(list);
+			setActiveConversationId((prev) => (prev && list.some((c) => c.id === prev) ? prev : null));
+		} catch (err) {
+			if (!silent) notify(`读取对话列表失败：${errorText(err)}`, "error");
+		}
+	}, [notify]);
+
+	const markConversationDone = useCallback((id: string) => {
+		setRecentDoneIds((prev) => {
+			if (prev.has(id)) return prev;
+			const next = new Set(prev);
+			next.add(id);
+			return next;
+		});
+	}, []);
+
+	const clearRecentDone = useCallback((id: string) => {
+		setRecentDoneIds((prev) => {
+			if (!prev.has(id)) return prev;
+			const next = new Set(prev);
+			next.delete(id);
+			return next;
+		});
+	}, []);
+
+	const handleTurnEnd = useCallback((id: string) => markConversationDone(id), [markConversationDone]);
+
+	// Background conversations never reach the active ChatView's turn_end handler; watch the polled
+	// running flag flip true → false instead. Skipped across a conversation switch, where the old
+	// active conversation's running flag may still be stale.
+	const prevRunningRef = useRef<Map<string, boolean>>(new Map());
+	const prevActiveConversationRef = useRef<string | null>(null);
+	useEffect(() => {
+		const prev = prevRunningRef.current;
+		const next = new Map<string, boolean>();
+		const activeChanged = prevActiveConversationRef.current !== activeConversationId;
+		prevActiveConversationRef.current = activeConversationId;
+		const finished: string[] = [];
+		for (const conv of conversations) {
+			const running = Boolean(conv.running);
+			next.set(conv.id, running);
+			if (!activeChanged && prev.get(conv.id) === true && !running) finished.push(conv.id);
+		}
+		prevRunningRef.current = next;
+		if (finished.length > 0) {
+			setRecentDoneIds((prevDone) => {
+				if (finished.every((id) => prevDone.has(id))) return prevDone;
+				const nextDone = new Set(prevDone);
+				for (const id of finished) nextDone.add(id);
+				return nextDone;
+			});
+		}
+	}, [conversations, activeConversationId]);
+
+	const selectConversation = useCallback((id: string) => {
+		socket.subscribe(id);
+		setActiveConversationId(id);
+		setViewedSubagentId(null);
+		setViewedAcp(null);
+		localStorage.removeItem(storageKey("subagent"));
+		localStorage.setItem(storageKey("conversation"), id);
+		clearRecentDone(id);
+		// Opening a conversation also makes its project the active one (files / terminal / git / composer follow it).
+		const conv = conversationsRef.current.find((c) => c.id === id);
+		if (conv) {
+			setActiveWorkspaceId(conv.workspaceId);
+			localStorage.setItem(storageKey("workspace"), conv.workspaceId);
+		}
+	}, [clearRecentDone]);
+
+	const newChat = useCallback(() => {
+		setActiveConversationId(null);
+		setViewedSubagentId(null);
+		setViewedAcp(null);
+		localStorage.removeItem(storageKey("conversation"));
+		localStorage.removeItem(storageKey("subagent"));
+	}, []);
+
+	/** Project row "+": switch to that project and start a blank conversation in it. */
+	const newChatInWorkspace = useCallback(
+		(workspaceId: string) => {
+			selectWorkspace(workspaceId);
+			newChat();
+		},
+		[selectWorkspace, newChat],
+	);
+
+	/** Show a subagent as a normal conversation in the main area (switching to its parent conversation first). */
+	const openSubagentView = useCallback(
+		(run: SubagentRun) => {
+			if (run.parentConversationId !== activeConversationId) selectConversation(run.parentConversationId);
+			setViewedAcp(null);
+			setViewedSubagentId(run.id);
+			// Persist the viewed subagent so refresh / server restart reopens the same subagent conversation.
+			localStorage.setItem(storageKey("subagent"), run.id);
+		},
+		[activeConversationId, selectConversation],
+	);
+
+	// If the viewed subagent disappears (parent conversation deleted / runs pruned), fall back to the conversation.
+	useEffect(() => {
+		if (!viewedSubagentId || !subagentsLoaded) return;
+		if (allSubagents.some((run) => run.id === viewedSubagentId)) return;
+		setViewedSubagentId(null);
+		localStorage.removeItem(storageKey("subagent"));
+	}, [allSubagents, subagentsLoaded, viewedSubagentId]);
+
+	const renameSubagent = useCallback(
+		async (id: string, title: string) => {
+			try {
+				await api.patch(`/api/subagents/${id}`, { title });
+				await refreshAllSubagents();
+			} catch (err) {
+				notify(`重命名子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshAllSubagents, notify],
+	);
+
+	const forkSubagent = useCallback(
+		async (run: SubagentRun) => {
+			try {
+				const copy = await api.post<SubagentRun>(`/api/subagents/${run.id}/fork`);
+				await refreshAllSubagents();
+				openSubagentView(copy);
+				notify("已分支出新的子代理对话", "ok");
+			} catch (err) {
+				notify(`分支子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshAllSubagents, openSubagentView, notify],
+	);
+
+	const archiveSubagent = useCallback(
+		async (run: SubagentRun, archived = true) => {
+			try {
+				await api.patch(`/api/subagents/${run.id}`, { archived });
+				if (archived && viewedSubagentId === run.id) {
+					setViewedSubagentId(null);
+					localStorage.removeItem(storageKey("subagent"));
+				}
+				await refreshAllSubagents();
+				notify(archived ? "子代理已归档，可在「归档」中查看" : "子代理已取消归档", "ok");
+			} catch (err) {
+				notify(`${archived ? "归档" : "取消归档"}子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[viewedSubagentId, refreshAllSubagents, notify],
+	);
+
+	const deleteSubagent = useCallback(
+		async (run: SubagentRun) => {
+			try {
+				const res = await api.del<{ ok: true; removed: string[] }>(`/api/subagents/${run.id}`);
+				if (viewedSubagentId && res.removed?.includes(viewedSubagentId)) {
+					setViewedSubagentId(null);
+					localStorage.removeItem(storageKey("subagent"));
+				}
+				await refreshAllSubagents();
+				notify("子代理已彻底删除", "info");
+			} catch (err) {
+				notify(`删除子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[viewedSubagentId, refreshAllSubagents, notify],
+	);
+
+	const deleteAllSubagents = useCallback(
+		async (conversationId: string) => {
+			try {
+				const res = await api.del<{ ok: true; removed: number }>(`/api/conversations/${conversationId}/subagents`);
+				if (viewedSubagentId && allSubagents.find((run) => run.id === viewedSubagentId)?.parentConversationId === conversationId) {
+					setViewedSubagentId(null);
+					localStorage.removeItem(storageKey("subagent"));
+				}
+				await refreshAllSubagents();
+				notify(res.removed > 0 ? `已删除 ${res.removed} 个子代理` : "没有可删除的子代理", "info");
+			} catch (err) {
+				notify(`删除所有子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[viewedSubagentId, allSubagents, refreshAllSubagents, notify],
+	);
+
+	const createConversation = useCallback(async (permission?: ConversationPermission): Promise<Conversation> => {
+		const ws = activeWorkspaces.find((w) => w.id === activeWorkspaceId) ?? activeWorkspaces[0];
+		if (!ws) throw new Error("尚未打开工作区，请先打开一个本地或远程 SSH 项目");
+		const conv = await api.post<Conversation>("/api/conversations", {
+			workspaceId: ws.id,
+			model: activeModel,
+			...(permission ? { permission } : {}),
+		});
+		socket.subscribe(conv.id);
+		setActiveConversationId(conv.id);
+		localStorage.setItem(storageKey("conversation"), conv.id);
+		void refreshConversations();
+		return conv;
+	}, [activeWorkspaces, activeWorkspaceId, activeModel, refreshConversations]);
+
+	const renameConversation = useCallback(
+		async (id: string, title: string) => {
+			try {
+				await api.patch(`/api/conversations/${id}`, { title });
+				await refreshConversations();
+			} catch (err) {
+				notify(`重命名失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshConversations, notify],
+	);
+
+	const deleteConversation = useCallback(
+		async (id: string) => {
+			try {
+				await api.del(`/api/conversations/${id}`);
+				socket.unsubscribe(id);
+				localStorage.removeItem(storageKey("conversation"));
+				setActiveConversationId((prev) => (prev === id ? null : prev));
+				clearRecentDone(id);
+				await refreshConversations();
+				notify("对话已彻底删除", "info");
+			} catch (err) {
+				notify(`删除失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshConversations, clearRecentDone, notify],
+	);
+
+	/** Archive / unarchive a conversation (archiving hides it from the project list without deleting data). */
+	const archiveConversation = useCallback(
+		async (id: string, archived = true) => {
+			try {
+				await api.patch(`/api/conversations/${id}`, { archived });
+				if (archived) clearRecentDone(id);
+				if (archived && activeConversationId === id) {
+					localStorage.removeItem(storageKey("conversation"));
+					setActiveConversationId((prev) => (prev === id ? null : prev));
+					if (viewedSubagentId && allSubagents.find((run) => run.id === viewedSubagentId)?.parentConversationId === id) {
+						setViewedSubagentId(null);
+						localStorage.removeItem(storageKey("subagent"));
+					}
+				}
+				await refreshConversations();
+				notify(archived ? "对话已归档，可在「归档」中查看" : "对话已取消归档", "ok");
+			} catch (err) {
+				notify(`${archived ? "归档" : "取消归档"}失败：${errorText(err)}`, "error");
+			}
+		},
+		[activeConversationId, viewedSubagentId, allSubagents, refreshConversations, clearRecentDone, notify],
+	);
+
+	/** Fork a conversation (optionally from a specific message entry = branch at that message). */
+	const forkConversation = useCallback(
+		async (id: string, leafId?: string) => {
+			try {
+				const conv = await api.post<Conversation>(`/api/conversations/${id}/fork`, leafId ? { leafId } : {});
+				socket.subscribe(conv.id);
+				await refreshConversations();
+				selectConversation(conv.id);
+				notify(leafId ? "已从该消息分支出新对话" : "已从当前进度分叉出新对话", "ok");
+			} catch (err) {
+				notify(`分支失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshConversations, selectConversation, notify],
+	);
+
+	/** File manager "以项目打开": open any folder on the active workspace host as its own project. */
+	const openFolderAsProject = useCallback(
+		async (absPath: string) => {
+			if (!activeWorkspaceId) {
+				notify("请先打开一个项目", "error");
+				return;
+			}
+			try {
+				const ws = await api.post<Workspace>(`/api/workspaces/${activeWorkspaceId}/open-directory`, { path: absPath });
+				await refreshWorkspaces();
+				selectWorkspace(ws.id);
+				notify(`已以项目打开：${ws.name}`, "ok");
+			} catch (err) {
+				notify(`以项目打开失败：${errorText(err)}`, "error");
+			}
+		},
+		[activeWorkspaceId, notify, refreshWorkspaces, selectWorkspace],
+	);
+
+	/** "引用到对话": insert an atomic reference token (file, folder, or selected lines `@path#L3-L5`). */
+	const referenceToChat = useCallback(
+		(target: { path: string; kind: "file" | "dir" | "lines"; ranges?: ComposerRefRange[] }) => {
+			setComposerInsert({
+				id: Date.now() + Math.random(),
+				path: target.path,
+				kind: target.kind,
+				...(target.kind === "lines" && target.ranges?.length ? { ranges: target.ranges } : {}),
+			});
+			const label =
+				target.kind === "lines" && target.ranges?.length
+					? `@${target.path}#${lineRangeSuffix(target.ranges)}`
+					: formatPathReference(target.path, target.kind === "dir" ? "dir" : "file");
+			notify(`已引用到对话：${label}`, "ok");
+		},
+		[notify],
+	);
+
+	/** Conversation context menu "引用": drop a @conv:<id> token into the active chat composer. */
+	const referenceConversationToChat = useCallback(
+		(targetId: string) => {
+			const target = conversations.find((c) => c.id === targetId);
+			if (!target) return;
+			const title = target.title?.trim() || "未命名对话";
+			if (targetId === activeConversationId && !viewedAcp && !viewedSubagentId) {
+				notify("不能引用当前正在查看的对话", "info");
+				return;
+			}
+			if (!activeConversationId || viewedAcp || viewedSubagentId) {
+				if (target.workspaceId !== activeWorkspaceId) selectWorkspace(target.workspaceId);
+				newChat();
+			}
+			setComposerInsert({
+				id: Date.now() + Math.random(),
+				path: `conv:${targetId}`,
+				kind: "conversation",
+				label: title,
+			});
+			notify(`已引用对话：《${title}》`, "ok");
+		},
+		[conversations, activeConversationId, activeWorkspaceId, viewedAcp, viewedSubagentId, selectWorkspace, newChat, notify],
+	);
+
+	/** Preview a referenced file using the same inline preview pane as the file list (expands the right sidebar). */
+	const previewFileInSidebar = useCallback((path: string) => {
+		setRightCollapsed(false);
+		localStorage.setItem(storageKey("rightCollapsed"), "0");
+		setRightTab("files");
+		setFilePreviewRequest({ path, nonce: Date.now() + Math.random() });
+	}, []);
+
+	const renameWorkspace = useCallback(
+		async (id: string, name: string) => {
+			const trimmed = name.trim();
+			if (!trimmed) return;
+			try {
+				await api.patch<Workspace>(`/api/workspaces/${id}`, { name: trimmed });
+				await refreshWorkspaces();
+				notify(`已重命名项目：${trimmed}`, "ok");
+			} catch (err) {
+				notify(`重命名项目失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshWorkspaces, notify],
+	);
+
+	/** Remove a project from the sidebar; disk files and its conversation history are left untouched. */
+	const deleteWorkspace = useCallback(
+		async (id: string) => {
+			try {
+				await api.del(`/api/workspaces/${id}`);
+				await Promise.all([refreshWorkspaces(), refreshConversations()]);
+				notify("项目已移除（对话保留在「其他」分组）", "info");
+			} catch (err) {
+				notify(`移除项目失败：${errorText(err)}`, "error");
+			}
+		},
+		[refreshWorkspaces, refreshConversations, notify],
+	);
+
+	/** Archive / unarchive a project (hidden from the active sidebar; its conversations stay intact). */
+	const archiveWorkspace = useCallback(
+		async (id: string, archived = true) => {
+			try {
+				await api.patch<Workspace>(`/api/workspaces/${id}`, { archived });
+				if (archived) {
+					const activeConv = activeConversationId
+						? conversationsRef.current.find((c) => c.id === activeConversationId)
+						: undefined;
+					const viewedParent = viewedSubagentId
+						? allSubagents.find((run) => run.id === viewedSubagentId)?.parentConversationId
+						: undefined;
+					if (activeConv?.workspaceId === id || viewedParent === id) {
+						localStorage.removeItem(storageKey("conversation"));
+						localStorage.removeItem(storageKey("subagent"));
+						setActiveConversationId(null);
+						setViewedSubagentId(null);
+					}
+				}
+				await refreshWorkspaces();
+				notify(archived ? "项目已归档，可在「归档」中查看" : "项目已取消归档", "ok");
+			} catch (err) {
+				notify(`${archived ? "归档" : "取消归档"}失败：${errorText(err)}`, "error");
+			}
+		},
+		[activeConversationId, viewedSubagentId, allSubagents, refreshWorkspaces, notify],
+	);
+
+	// Notification sounds & system notifications: unlock Web Audio on the first user gesture and mirror
+	// server-side preferences locally so event triggers can play/notify without prop drilling.
+	useEffect(() => {
+		installSoundUnlock();
+		void loadSoundSettings();
+		void loadNotificationSettings();
+	}, []);
+
+	// Global keyboard shortcuts: load server-side bindings on startup (mirrored in shortcuts.ts).
+	useEffect(() => {
+		void loadShortcutSettings();
+	}, []);
+
+	/** Switch between running conversations (main conversations + independent ACP chats) with wrap-around. */
+	const runningSwitchRef = useRef<(direction: RunningSwitchDirection) => boolean>(() => false);
+	runningSwitchRef.current = (direction) => {
+		const targets = collectRunningConversationTargets({
+			workspaces,
+			conversations,
+			activeConversationId,
+			activeStreaming: streaming,
+			acpChats: acpLists.chats,
+		});
+		const current =
+			viewedAcp?.kind === "chat"
+				? { kind: "acpChat" as const, id: viewedAcp.id }
+				: !viewedAcp && !viewedSubagentId && activeConversationId
+					? { kind: "conversation" as const, id: activeConversationId }
+					: null;
+		const target = pickRunningSwitchTarget(targets, current, direction);
+		if (!target) return false;
+		if (target.kind === "acpChat") openAcpChat(target.id);
+		else selectConversation(target.id);
+		return true;
+	};
+
+	// Global shortcut dispatcher: skips modals/menus/terminal/other inputs & IME composition, matches the
+	// configured chord and only prevents the default key action when a switch actually happens.
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return;
+			const active = document.activeElement instanceof Element ? document.activeElement : null;
+			const target = classifyShortcutTarget(active ?? (event.target instanceof Element ? event.target : null));
+			const overlay = document.querySelector(".modal-backdrop, [aria-modal='true']");
+			const modalOpen = Boolean(overlay && overlay.getClientRects().length > 0);
+			const allowed = shortcutsAllowedInContext({
+				composing:
+					event.isComposing ||
+					event.keyCode === 229 ||
+					event.key === "Process" ||
+					event.key === "Unidentified",
+				modalOpen,
+				menuOpen: Boolean(document.querySelector(".dropdown-menu, .ctx-menu")),
+				inTerminal: target.inTerminal,
+				editable: target.editable,
+				inConversationComposer: target.inConversationComposer,
+			});
+			if (!allowed) return;
+			const action = matchShortcutAction(getShortcutSettings(), event);
+			if (!action) return;
+			if (action === "conversation.previousRunning" || action === "conversation.nextRunning") {
+				if (event.repeat) {
+					event.preventDefault();
+					return;
+				}
+				const direction: RunningSwitchDirection = action === "conversation.previousRunning" ? "previous" : "next";
+				if (runningSwitchRef.current(direction)) {
+					event.preventDefault();
+					event.stopPropagation();
+				}
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, []);
+
+	// Initial load.
+	useEffect(() => {
+		let cancelled = false;
+		(async () => {
+			const [, , , subagentList] = await Promise.all([
+				refreshWorkspaces(),
+				refreshMagpie(),
+				refreshInboxCounts(),
+				refreshAllSubagents(),
+				refreshBgTasksCount(),
+			]);
+			// Seed auto-run states without sounds so existing paused/failed/completed tasks don't alert on page load.
+			try {
+				const autoRuns = await api.get<AutoRun[]>("/api/auto/runs");
+				if (!cancelled) {
+					for (const run of autoRuns) {
+						if (autoAlertStatesRef.current.has(run.id)) continue;
+						autoAlertStatesRef.current.set(run.id, {
+							status: run.status,
+							pauseReason: run.pauseReason ?? null,
+							applyStatus: run.apply?.status ?? null,
+						});
+					}
+				}
+			} catch {
+				// Non-critical: lifecycle events still establish state as they arrive.
+			}
+			try {
+				const list = await api.get<ConversationSummary[]>("/api/conversations");
+				if (cancelled) return;
+				setConversations(list);
+				// Restore a viewed subagent conversation across refresh / server restart (header + sidebar highlight).
+				const savedSubagent = localStorage.getItem(storageKey("subagent"));
+				const savedRun = savedSubagent ? (subagentList ?? []).find((run) => run.id === savedSubagent) : undefined;
+				if (savedSubagent && !savedRun) localStorage.removeItem(storageKey("subagent"));
+				const saved = localStorage.getItem(storageKey("conversation"));
+				if (savedRun) {
+					const parentConv = list.find((c) => c.id === savedRun.parentConversationId && !c.archivedAt);
+					const parentId = parentConv ? parentConv.id : null;
+					if (parentId) {
+						socket.subscribe(parentId);
+						setActiveConversationId(parentId);
+						setViewedSubagentId(savedRun.id);
+						localStorage.setItem(storageKey("conversation"), parentId);
+						return;
+					}
+					localStorage.removeItem(storageKey("subagent"));
+				}
+				const savedConv = saved ? list.find((c) => c.id === saved) : undefined;
+				if (savedConv && !savedConv.archivedAt) {
+					socket.subscribe(savedConv.id);
+					setActiveConversationId(savedConv.id);
+				}
+			} catch (err) {
+				notify(`读取对话列表失败：${errorText(err)}`, "error");
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [refreshWorkspaces, refreshMagpie, refreshInboxCounts, refreshAllSubagents, refreshBgTasksCount, notify]);
+
+	// Keep the sidebar fresh for background subagents and running state of non-active conversations.
+	useEffect(() => {
+		void refreshAllSubagents();
+		const timer = window.setInterval(() => {
+			void refreshAllSubagents();
+			void refreshConversations(true);
+			void refreshBgTasksCount();
+		}, 3000);
+		return () => window.clearInterval(timer);
+	}, [refreshAllSubagents, refreshConversations, refreshBgTasksCount]);
+
+	// WebSocket events & connection state.
+	useEffect(() => {
+		const offEvent = socket.onEvent((event) => {
+			if (event.channel === "chat" && event.type === "turn_end") {
+				setFilesVersion((v) => v + 1);
+				void refreshConversations();
+				void refreshInboxCounts();
+				void refreshAllSubagents();
+			} else if (event.channel === "schedules") {
+				setSchedulesVersion((v) => v + 1);
+				void refreshConversations();
+			} else if (event.channel === "auto") {
+				setAutoVersion((v) => v + 1);
+				if (event.status) {
+					const previous = autoAlertStatesRef.current.get(event.runId) ?? null;
+					const next: AutoAlertState = {
+						status: event.status,
+						pauseReason: event.pauseReason ?? null,
+						applyStatus: event.applyStatus ?? null,
+					};
+					autoAlertStatesRef.current.set(event.runId, next);
+					const soundId = autoSoundEvent(previous, next);
+					if (soundId) {
+						playSoundEvent(soundId);
+						void notifyEvent(
+							soundId,
+							autoAlertNotification(soundId, {
+								goal: event.goal,
+								status: event.status,
+								pauseReason: event.pauseReason,
+								error: event.error,
+								applyStatus: event.applyStatus,
+							}),
+						);
+					}
+				}
+			} else if (event.channel === "magpie") {
+				void refreshMagpie();
+			} else if (event.channel === "links") {
+				void refreshConversations();
+				void refreshInboxCounts();
+			} else if (event.channel === "subagent") {
+				// Live upsert for the sidebar subagent tree (covers the active conversation; others poll).
+				const run = event.subagent;
+				setAllSubagents((prev) => {
+					const idx = prev.findIndex((item) => item.id === run.id);
+					if (idx >= 0) {
+						const next = [...prev];
+						next[idx] = run;
+						return next;
+					}
+					return [...prev, run];
+				});
+			}
+		});
+		const offStatus = socket.onStatus(setWsConnected);
+		socket.start();
+		return () => {
+			offEvent();
+			offStatus();
+		};
+	}, [refreshMagpie, refreshConversations, refreshInboxCounts, refreshAllSubagents]);
+
+	// Periodic magpie status refresh (installation / gateway may change outside the app).
+	useEffect(() => {
+		const timer = window.setInterval(() => void refreshMagpie(), 20_000);
+		return () => window.clearInterval(timer);
+	}, [refreshMagpie]);
+
+	// Keep the selected model valid against magpie's catalog.
+	useEffect(() => {
+		const list = magpie?.models ?? [];
+		if (list.length === 0) return;
+		setActiveModel((prev) => {
+			if (prev && list.some((m) => m.id === prev)) return prev;
+			const next = list[0]!.id;
+			localStorage.setItem(storageKey("model"), next);
+			return next;
+		});
+	}, [magpie]);
+
+	const activeWorkspace = activeWorkspaces.find((w) => w.id === activeWorkspaceId);
+
+	// ---- UI slots: assembled from per-slot feature modules (topbar.primary + bottombar) ----
+	const slotEntries = useMemo<SlotEntry[]>(
+		() => [
+			...topBarSlotEntries({
+				leftCollapsed,
+				rightCollapsed,
+				toggleLeft,
+				toggleRight,
+				bgTaskRunning,
+				bgTasksOpen,
+				onOpenBgTasks: () => setBgTasksOpen(true),
+			}),
+			...bottomBarSlotEntries({
+				wsConnected,
+				streaming,
+				display,
+				onApplyDisplay: applyDisplay,
+				stats: viewedSubagentId || viewedAcp ? EMPTY_SESSION_STATS : sessionStats,
+			}),
+		],
+		[
+			leftCollapsed,
+			rightCollapsed,
+			display,
+			wsConnected,
+			streaming,
+			toggleLeft,
+			toggleRight,
+			applyDisplay,
+			bgTaskRunning,
+			bgTasksOpen,
+			sessionStats,
+			viewedSubagentId,
+			viewedAcp,
+		],
+	);
+
+	return (
+		<SlotProvider entries={slotEntries}>
+			<div className="app">
+				<TopBar />
+				<div
+					className={`layout${rightWidth !== null ? " right-custom" : ""}`}
+					style={{
+						...(leftWidth !== null ? ({ "--left-w": `${leftWidth}px` } as CSSProperties) : {}),
+						...(rightWidth !== null ? ({ "--right-w": `${rightWidth}px` } as CSSProperties) : {}),
+					}}
+				>
+					<Sidebar
+						workspaces={workspaces}
+						activeWorkspaceId={activeWorkspaceId}
+						conversations={conversations}
+						activeId={viewedAcp ? null : activeConversationId}
+						onSelectConversation={selectConversation}
+						onSelectWorkspace={selectWorkspace}
+						onNew={newChat}
+						onNewInWorkspace={newChatInWorkspace}
+						onRename={(id, title) => void renameConversation(id, title)}
+						onRenameWorkspace={(id, name) => void renameWorkspace(id, name)}
+						onDeleteWorkspace={(id) => void deleteWorkspace(id)}
+						onArchiveWorkspace={(id) => void archiveWorkspace(id, true)}
+						onDelete={(id) => void deleteConversation(id)}
+						onArchive={(id) => void archiveConversation(id, true)}
+						onReferenceConversation={referenceConversationToChat}
+										onFork={(id) => void forkConversation(id)}
+						onOpenWorkspaces={() => setWorkspaceDialogOpen(true)}
+						onOpenImport={() => setImportOpen(true)}
+						onOpenSchedules={() => setFeatureModal((cur) => (cur === "schedules" ? null : "schedules"))}
+						schedulesOpen={featureModal === "schedules"}
+						onOpenAuto={() => setAutoOpen((v) => !v)}
+						autoOpen={autoOpen}
+						onOpenArchive={() => setArchiveOpen(true)}
+						archiveOpen={archiveOpen}
+						activeAcp={viewedAcp}
+						onOpenAcpTask={openAcpTask}
+						onOpenAcpChat={openAcpChat}
+						onNewAcpChat={newAcpChat}
+						onOpenSettings={() => openSettings("prompts")}
+						settingsOpen={settingsOpen}
+						onToggleTheme={toggleTheme}
+						theme={theme}
+						collapsed={leftCollapsed}
+						unreadCounts={inboxCounts}
+						subagents={allSubagents}
+						onOpenSubagent={openSubagentView}
+						onCancelSubagent={(run) => void cancelSidebarSubagent(run)}
+						onRenameSubagent={(id, title) => void renameSubagent(id, title)}
+						onForkSubagent={(run) => void forkSubagent(run)}
+						onArchiveSubagent={(run) => void archiveSubagent(run, true)}
+						onDeleteSubagent={(run) => void deleteSubagent(run)}
+						onDeleteSubagents={(conversationId) => void deleteAllSubagents(conversationId)}
+						activeSubagentId={viewedSubagentId}
+						activeStreaming={streaming}
+						recentDoneIds={recentDoneIds}
+					/>
+					{!leftCollapsed && (
+						<PanelResizer side="left" min={LEFT_MIN} max={LEFT_MAX} onResize={resizeLeft} onReset={resetLeftWidth} />
+					)}
+					<main className="main">
+						<div
+							style={{
+								display: viewedSubagentId || viewedAcp ? "none" : "flex",
+								flex: 1,
+								minHeight: 0,
+								flexDirection: "column",
+							}}
+						>
+							<ChatView
+								conversationId={activeConversationId}
+								workspace={activeWorkspace}
+								activeModel={activeModel}
+								models={magpie?.models ?? []}
+								onModelChange={setModel}
+								thinking={thinking}
+								onThinkingChange={setThinking}
+								display={display}
+								magpie={magpie}
+								onOpenMagpie={() => openSettings("magpie")}
+								onOpenWorkspaces={() => setWorkspaceDialogOpen(true)}
+								onCreateConversation={createConversation}
+								onSelectConversation={selectConversation}
+								onRefreshConversations={() => void refreshConversations()}
+								onForkEntry={(entryId) => {
+									if (activeConversationId && entryId) void forkConversation(activeConversationId, entryId);
+								}}
+								notify={notify}
+								onStreamingChange={setStreaming}
+								onTurnEnd={handleTurnEnd}
+								composerInsert={composerInsert}
+								onPreviewFile={previewFileInSidebar}
+								onOpenAcpTask={openAcpTask}
+								onFilesUploaded={() => setFilesVersion((v) => v + 1)}
+								onViewSubagent={openSubagentView}
+								onStatsChange={handleSessionStatsChange}
+								onNewConversation={newChat}
+							/>
+						</div>
+						{!viewedAcp && viewedSubagentId && (
+							<SubagentConversation
+								subagentId={viewedSubagentId}
+								display={display}
+								allSubagents={allSubagents}
+								onBack={() => {
+									setViewedSubagentId(null);
+									localStorage.removeItem(storageKey("subagent"));
+								}}
+								onOpenSubagent={openSubagentView}
+								onCancelSubagent={(run) => void cancelSidebarSubagent(run)}
+								onPreviewFile={previewFileInSidebar}
+								onOpenAcpTask={openAcpTask}
+								notify={notify}
+								onChanged={() => void refreshAllSubagents()}
+							/>
+						)}
+						{viewedAcp?.kind === "task" && (
+							<AcpConversationView taskId={viewedAcp.id} onSelectTask={openAcpTask} onBack={closeAcp} />
+						)}
+						{viewedAcp && viewedAcp.kind !== "task" && (
+							<AcpChatView
+								key={viewedAcp.kind === "chat" ? viewedAcp.id : `new:${viewedAcp.agent}`}
+								chatId={viewedAcp.kind === "chat" ? viewedAcp.id : null}
+								newAgent={viewedAcp.kind === "new" ? viewedAcp.agent : undefined}
+								defaultCwd={viewedAcp.kind === "new" ? activeWorkspace?.path : undefined}
+								onOpenChat={openAcpChat}
+								onBack={closeAcp}
+							/>
+						)}
+					</main>
+					{!rightCollapsed && (
+						<PanelResizer side="right" min={RIGHT_MIN} max={RIGHT_MAX} onResize={resizeRight} onReset={resetRightWidth} />
+					)}
+					{/* Always mounted (hidden via CSS when collapsed) so terminal tabs and processes survive. */}
+					<RightFilesPanel
+						workspace={activeWorkspace}
+						collapsed={rightCollapsed}
+						tab={rightTab}
+						onTabChange={setRightTab}
+						theme={theme}
+						refreshKey={filesVersion}
+						notify={notify}
+						onOpenScm={() => setFeatureModal("git")}
+						onOpenAsProject={openFolderAsProject}
+						onReferenceToChat={referenceToChat}
+						previewRequest={filePreviewRequest}
+						onPreviewRequestConsumed={() => setFilePreviewRequest(null)}
+					/>
+				</div>
+				{featureModal === "git" && (
+					<ScmView workspace={activeWorkspace} refreshKey={filesVersion} notify={notify} onClose={() => setFeatureModal(null)} />
+				)}
+				{featureModal === "schedules" && (
+					<SchedulesView
+						workspaces={activeWorkspaces}
+						models={magpie?.models ?? []}
+						activeWorkspaceId={activeWorkspaceId}
+						version={schedulesVersion}
+						notify={notify}
+						onOpenConversation={(id) => {
+							selectConversation(id);
+							setFeatureModal(null);
+						}}
+						onClose={() => setFeatureModal(null)}
+					/>
+				)}
+				{autoOpen && (
+					<AutoRunsView
+						workspaces={activeWorkspaces}
+						models={magpie?.models ?? []}
+						activeWorkspaceId={activeWorkspaceId}
+						version={autoVersion}
+						display={display}
+						notify={notify}
+						onClose={() => setAutoOpen(false)}
+					/>
+				)}
+				{bgTasksOpen && (
+					<BgTasksModal
+						notify={notify}
+						onClose={() => setBgTasksOpen(false)}
+						onChanged={() => void refreshBgTasksCount()}
+					/>
+				)}
+				{archiveOpen && (
+					<ArchiveModal
+						workspaces={workspaces}
+						conversations={conversations}
+						subagents={allSubagents}
+						onClose={() => setArchiveOpen(false)}
+						onUnarchiveWorkspace={(id) => void archiveWorkspace(id, false)}
+						onDeleteWorkspace={(id) => void deleteWorkspace(id)}
+						onUnarchiveConversation={(id) => void archiveConversation(id, false)}
+						onDeleteConversation={(id) => void deleteConversation(id)}
+						onUnarchiveSubagent={(id) => {
+							const run = allSubagents.find((item) => item.id === id);
+							if (run) void archiveSubagent(run, false);
+						}}
+						onDeleteSubagent={(id) => {
+							const run = allSubagents.find((item) => item.id === id);
+							if (run) void deleteSubagent(run);
+						}}
+					/>
+				)}
+				{importOpen && (
+					<ImportConversationsModal
+						workspaces={workspaces}
+						defaultWorkspaceId={activeWorkspaceId || undefined}
+						notify={notify}
+						onClose={() => setImportOpen(false)}
+						onImported={async () => {
+							await Promise.all([refreshWorkspaces(), refreshConversations(true)]);
+						}}
+					/>
+				)}
+				<StatusBar />
+				{workspaceDialogOpen && (
+					<WorkspaceDialog
+						workspaces={activeWorkspaces}
+						activeId={activeWorkspaceId}
+						onClose={() => setWorkspaceDialogOpen(false)}
+						onSelect={selectWorkspace}
+						onChanged={refreshWorkspaces}
+						notify={notify}
+					/>
+				)}
+				{settingsOpen && (
+					<SettingsModal
+						workspace={activeWorkspace}
+						notify={notify}
+						initialSection={settingsSection}
+						magpie={magpie}
+						onRefreshMagpie={refreshMagpie}
+						onClose={() => setSettingsOpen(false)}
+					/>
+				)}
+				{toast && (
+					<div className={`toast ${toast.kind}`} role="status">
+						<Icon name={toast.kind === "error" ? "x" : toast.kind === "ok" ? "check" : "chat"} size={13} />
+						<span style={{ flex: 1, minWidth: 0 }}>{toast.text}</span>
+						<button type="button" className="icon-btn sm" data-tip="关闭" onClick={() => setToast(null)}>
+							<Icon name="x" size={11} />
+						</button>
+					</div>
+				)}
+				<TooltipLayer />
+			</div>
+		</SlotProvider>
+	);
+}

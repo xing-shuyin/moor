@@ -1,0 +1,119 @@
+/* Schedules view */
+.sched-layout {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	gap: 14px;
+	padding: 14px 20px 18px;
+	max-width: 1180px;
+	width: 100%;
+	margin: 0 auto;
+	overflow: hidden;
+}
+.sched-list {
+	width: 360px;
+	flex-shrink: 0;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-right: 2px;
+}
+.sched-card {
+	border: 1px solid var(--border-soft);
+	border-radius: 11px;
+	background: var(--card-bg);
+	padding: 10px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	cursor: pointer;
+	min-width: 0;
+}
+.sched-card:hover {
+	border-color: var(--border);
+}
+.sched-card.selected {
+	border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.sched-card .sched-name {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	flex: 1;
+	min-width: 0;
+}
+.sched-card .sched-prompt {
+	font-size: 11.5px;
+	color: var(--text-dim);
+	line-height: 1.5;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.sched-card .sched-meta {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.sched-card .sched-actions {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex-wrap: wrap;
+}
+.sched-side {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.run-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--border-soft);
+	font-size: 12px;
+	min-width: 0;
+}
+.run-row:last-child {
+	border-bottom: none;
+}
+.run-row .run-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.run-row .run-err {
+	color: var(--red-text);
+	font-size: 11.5px;
+	word-break: break-word;
+}
+.form-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+.form-grid .span-2 {
+	grid-column: span 2;
+}
+.cron-presets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	margin-top: 2px;
+}

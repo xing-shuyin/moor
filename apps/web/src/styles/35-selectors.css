@@ -1,0 +1,84 @@
+/* ------------------------------ Generic selectors (ProjectSelect / ModelSelect) & markdown file links ------------------------------ */
+.dropdown-divider { height: 1px; margin: 4px 6px; background: var(--border-soft); }
+.selector-empty { padding: 8px 10px; font-size: 11.5px; color: var(--text-faint); }
+.selector-trigger { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.selector-trigger > svg { flex: none; }
+.selector-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; font-size: var(--fs-13); }
+.selector-sep { color: var(--text-faint); margin: 0 1px; }
+.selector-thinking { color: var(--text-dim); font-size: var(--fs-12); white-space: nowrap; }
+.selector-option-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.selector-option-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.selector-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-select.selector-field, .project-select.selector-field { width: 100%; }
+.model-select.selector-field .chip, .project-select.selector-field .chip {
+	width: 100%;
+	height: 30px;
+	padding: 4px 9px;
+	border-radius: 7px;
+	justify-content: space-between;
+	gap: 6px;
+	background: var(--control-bg);
+	border: 1px solid var(--control-border);
+	color: var(--control-fg);
+	font-size: 12px;
+}
+.model-select.selector-field .chip .selector-trigger, .project-select.selector-field .chip .selector-trigger { flex: 1; min-width: 0; }
+.model-select.selector-field .chip .selector-label, .project-select.selector-field .chip .selector-label { max-width: none; font-size: 12px; }
+.project-select .dropdown-menu { max-height: min(420px, 62vh); overflow-y: auto; min-width: 240px; }
+/* Model + thinking popover: only the model list scrolls; the thinking chips stay pinned at the bottom. */
+.model-select .dropdown-menu {
+	min-width: 260px;
+	max-height: none;
+	overflow: hidden;
+	padding: 4px;
+}
+.model-menu {
+	display: flex;
+	flex-direction: column;
+	max-height: min(420px, 62vh);
+	min-height: 0;
+}
+.model-menu-head {
+	flex: none;
+}
+.model-menu-list {
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+.model-menu-thinking {
+	flex: none;
+}
+
+/* ------------------------------ Permission selector (composer) ------------------------------ */
+.permission-select .dropdown-menu { min-width: 290px; max-height: none; overflow: hidden; padding: 4px; }
+.permission-menu { display: flex; flex-direction: column; gap: 1px; }
+.permission-menu-head { padding: 4px 8px 2px; }
+.permission-menu .dropdown-item { align-items: flex-start; gap: 8px; padding: 7px 8px; }
+.permission-option-icon { flex: none; display: inline-flex; margin-top: 1px; color: var(--text-dim); }
+.permission-option-main { flex: 1; gap: 2px; }
+.permission-option-hint { font-size: 11px; line-height: 1.45; color: var(--text-faint); white-space: normal; }
+.permission-menu .dropdown-item.selected .permission-option-icon { color: var(--accent); }
+
+/* ------------------------------ Model + thinking selector: inline thinking chips ------------------------------ */
+.thinking-chips { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px 8px 6px; }
+.thinking-chip {
+	padding: 3px 7px;
+	border-radius: 999px;
+	border: 1px solid var(--border-soft);
+	background: var(--chip-bg);
+	color: var(--text-dim);
+	font-size: 11px;
+	line-height: 1.4;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.thinking-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+.thinking-chip.selected {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+	background: var(--accent-soft);
+	font-weight: 600;
+}

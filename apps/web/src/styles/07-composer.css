@@ -1,0 +1,503 @@
+/* ------------------------------ Composer ------------------------------ */
+.inputbar {
+	position: relative;
+	flex-shrink: 0;
+	padding: 4px 24px 14px;
+}
+.inputbar-inner {
+	max-width: 860px;
+	margin: 0 auto;
+	position: relative;
+}
+/* Generic dock for everything shown above the input box (task strip, inbox, question/approval, future items).
+   Spacing lives on the dock itself so an empty dock adds zero height and the jump pill hugs the input box. */
+.inputbar-dock {
+	display: flex;
+	flex-direction: column;
+}
+.inputbar-dock:not(:empty) {
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.inputbar-inner .inputbar-dock > * {
+	margin-bottom: 0;
+}
+.inputbox {
+	background: var(--inputbox-bg);
+	backdrop-filter: blur(20px) saturate(145%);
+	-webkit-backdrop-filter: blur(20px) saturate(145%);
+	border: none;
+	border-radius: 18px;
+	padding: 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	box-shadow:
+		0 16px 40px -14px color-mix(in srgb, var(--shadow-color) 28%, transparent),
+		0 2px 8px -2px color-mix(in srgb, var(--shadow-color) 14%, transparent),
+		inset 0 1px 0 var(--flow-glass-edge);
+	transition:
+		box-shadow 0.2s ease,
+		background 0.2s ease;
+}
+.inputbox:focus-within {
+	border-color: transparent;
+	box-shadow:
+		0 20px 48px -14px color-mix(in srgb, var(--shadow-color) 36%, transparent),
+		0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent),
+		inset 0 1px 0 var(--flow-glass-edge);
+}
+.composer-input {
+	width: 100%;
+	background: transparent;
+	border: none;
+	outline: none;
+	resize: none;
+	color: var(--text);
+	font-size: var(--fs-14-5);
+	line-height: 1.6;
+	caret-color: var(--accent);
+	min-height: 44px;
+	max-height: 200px;
+	padding: 4px 2px;
+}
+.composer-input::placeholder {
+	color: var(--text-faint);
+}
+.composer-tools {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--border-soft);
+	min-width: 0;
+}
+.composer-tools-left,
+.composer-tools-right {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+/* Left chips absorb the squeeze (their labels ellipsize); the send/stop cluster keeps its full size
+   and wraps onto its own right-aligned line only when even the chips' minimum width no longer fits. */
+.composer-tools-left {
+	flex: 1 1 0;
+	min-width: min(140px, 100%);
+}
+.composer-tools-left > * {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+.composer-tools-left .chip,
+.composer-tools-left .selector-trigger {
+	overflow: hidden;
+}
+.composer-tools-right {
+	flex: 0 0 auto;
+	margin-left: auto;
+	justify-content: flex-end;
+}
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 9px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--chip-bg);
+	color: var(--text-dim);
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+	white-space: nowrap;
+	max-width: 240px;
+	min-width: 0;
+	line-height: 1.35;
+}
+.chip:hover:not(:disabled) {
+	color: var(--text);
+	border-color: color-mix(in srgb, var(--text) 22%, transparent);
+}
+.chip:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.chip .label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.chip .sub {
+	color: var(--text-faint);
+	font-size: 10.5px;
+}
+.chip.active {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+	background: var(--accent-soft);
+}
+.composer-tools .chip {
+	padding: 4px 10px;
+	border-radius: 12px;
+	border-color: var(--border);
+	background: var(--control-bg);
+	color: var(--control-fg);
+	font-size: 13px;
+	gap: 6px;
+	line-height: 1.4;
+}
+.composer-tools .chip:hover:not(:disabled) {
+	background: var(--bg-elev2);
+	border-color: color-mix(in srgb, var(--text) 16%, transparent);
+	color: var(--text-strong);
+}
+.composer-tools .chip.active {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+	background: var(--accent-soft);
+}
+.send-btn {
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	border: none;
+	background: var(--send-blue);
+	color: var(--on-send-blue);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	padding: 0;
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--shadow-color) 30%, transparent);
+	transition:
+		background 0.12s ease,
+		box-shadow 0.12s ease,
+		transform 0.1s ease;
+}
+.send-btn:hover:not(:disabled) {
+	background: var(--send-blue-hover);
+	box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent);
+	transform: translateY(-1px);
+}
+.send-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.send-btn.stop {
+	width: 32px;
+	height: 32px;
+	background: var(--stop-red);
+	color: #ffffff;
+	box-shadow:
+		0 0 0 4px color-mix(in srgb, var(--stop-red) 18%, transparent),
+		0 0 14px color-mix(in srgb, var(--stop-red) 48%, transparent);
+}
+.send-btn.stop:hover {
+	background: var(--stop-red-hover);
+	box-shadow:
+		0 0 0 5px color-mix(in srgb, var(--stop-red) 22%, transparent),
+		0 0 18px color-mix(in srgb, var(--stop-red) 58%, transparent);
+}
+.send-btn.stop:active {
+	transform: scale(0.95);
+}
+
+.dropdown {
+	position: relative;
+	display: inline-flex;
+	min-width: 0;
+}
+.dropdown-menu {
+	position: absolute;
+	bottom: calc(100% + 6px);
+	left: 0;
+	min-width: 230px;
+	max-width: min(420px, 80vw);
+	max-height: 340px;
+	overflow-y: auto;
+	background: var(--menu-bg);
+	backdrop-filter: blur(22px) saturate(150%);
+	-webkit-backdrop-filter: blur(22px) saturate(150%);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 4px;
+	box-shadow:
+		0 16px 40px color-mix(in srgb, var(--shadow-color) 65%, transparent),
+		inset 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent);
+	z-index: 90;
+}
+.dropdown-menu.right {
+	left: auto;
+	right: 0;
+}
+.dropdown-menu.up {
+	bottom: auto;
+	top: calc(100% + 6px);
+}
+/* Portaled dropdown menus (teleported to <body>): the fixed wrapper keeps the trigger's variant classes as
+   context so selector rules (.project-select .dropdown-menu, .model-select .dropdown-menu, …) still apply,
+   while escaping modal/list scroll containers that would otherwise clip the menu. */
+.dropdown-portal {
+	position: fixed;
+	z-index: 320;
+	display: block;
+}
+.dropdown-portal > .dropdown-menu {
+	position: static;
+	inset: auto;
+}
+.dropdown-label {
+	padding: 5px 8px 3px;
+	font-size: 10.5px;
+	font-weight: 600;
+	color: var(--text-faint);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+.dropdown-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text);
+	cursor: pointer;
+	border: none;
+	background: transparent;
+	width: 100%;
+	text-align: left;
+	min-width: 0;
+}
+.dropdown-item:hover {
+	background: var(--glow-05);
+	color: var(--text);
+}
+.dropdown-item.selected {
+	background: var(--accent-soft);
+	color: var(--text);
+}
+.dropdown-item .di-main {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dropdown-item .di-sub {
+	flex-shrink: 0;
+	font-size: 10.5px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+}
+.dropdown-item .di-check {
+	flex-shrink: 0;
+	color: var(--accent);
+	display: inline-flex;
+}
+
+/* ------------------------------ Composer completion menu (/ commands + @ references) ------------------------------ */
+.composer-menu {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: calc(100% + 6px);
+	max-height: min(340px, 55vh);
+	display: flex;
+	flex-direction: column;
+	padding: 6px;
+	background: var(--menu-bg);
+	backdrop-filter: blur(22px) saturate(150%);
+	-webkit-backdrop-filter: blur(22px) saturate(150%);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	box-shadow:
+		0 18px 44px color-mix(in srgb, var(--shadow-color) 70%, transparent),
+		inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
+	z-index: 30;
+}
+.composer-menu-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px 8px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--border-soft);
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.composer-menu-hint {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+.composer-menu-close {
+	border: none;
+	background: transparent;
+	color: var(--text-faint);
+	font-family: var(--mono);
+	font-size: 10.5px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+.composer-menu-close:hover {
+	color: var(--text);
+	background: var(--glow-05);
+}
+.composer-menu-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow-y: auto;
+	min-height: 0;
+	padding: 2px;
+}
+.composer-menu-item {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	width: 100%;
+	padding: 7px 9px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 12.5px;
+	line-height: 1.4;
+	text-align: left;
+	cursor: pointer;
+}
+.composer-menu-item:hover {
+	background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.composer-menu-item.active,
+.composer-menu-item.active:hover {
+	background: var(--accent-soft);
+}
+.composer-menu-ico {
+	flex: none;
+	align-self: center;
+	display: inline-flex;
+	color: var(--accent);
+}
+.composer-menu-label {
+	flex: none;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--accent);
+}
+.composer-menu-badge {
+	flex: none;
+	padding: 1px 6px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	color: var(--text-faint);
+	font-size: 9.5px;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+.composer-menu-badge.tone-builtin {
+	color: var(--green);
+	border-color: color-mix(in srgb, var(--green) 40%, transparent);
+	background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+.composer-menu-badge.tone-prompt {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+	background: var(--accent-soft);
+}
+.composer-menu-badge.tone-skill {
+	color: var(--blue);
+	border-color: color-mix(in srgb, var(--blue) 40%, transparent);
+	background: var(--blue-soft);
+}
+.composer-menu-badge.tone-plugin {
+	color: var(--plugin-purple);
+	border-color: color-mix(in srgb, var(--plugin-purple) 40%, transparent);
+	background: color-mix(in srgb, var(--plugin-purple) 12%, transparent);
+}
+.composer-menu-badge.tone-extension {
+	color: var(--amber-text);
+	border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+	background: var(--amber-soft);
+}
+.composer-menu-desc {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-dim);
+	font-size: 12px;
+}
+.composer-menu-arg {
+	flex: none;
+	max-width: 35%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+.composer-menu-empty {
+	padding: 12px 10px;
+	text-align: center;
+	color: var(--text-faint);
+	font-size: 12px;
+}
+
+/* Slash command help modal body */
+.composer-command-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.composer-command-row {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 7px 8px;
+	border-radius: 8px;
+}
+.composer-command-row:hover {
+	background: var(--glow-04);
+}
+.composer-command-name {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--accent);
+	white-space: nowrap;
+}
+.composer-command-desc {
+	flex: 1;
+	min-width: 0;
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--text-dim);
+	word-break: break-word;
+}
+.composer-command-tip {
+	padding-top: 6px;
+	border-top: 1px solid var(--border-soft);
+	font-size: 11px;
+	line-height: 1.55;
+	color: var(--text-faint);
+}

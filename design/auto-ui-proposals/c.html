@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 C · 对话流 — 自动任务样式设计</title>
+<style>
+/* ============ Preview chrome (not part of the proposal) ============ */
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.pv{height:46px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#0b0d11;color:#e6e8ec;font-size:12px;border-bottom:1px solid rgba(255,255,255,.08);position:relative;z-index:50;overflow:hidden}
+.pv-tag{font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 7px;border-radius:5px;background:#3ddc97;color:#05241a;white-space:nowrap}
+.pv-name{font-weight:600;white-space:nowrap}
+.pv-sub{color:#8b93a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pv-sp{flex:1 1 0}
+.pv-seg{display:flex;background:rgba(255,255,255,.07);border-radius:8px;padding:2px;gap:2px;flex:none}
+.pv-seg button{border:0;background:transparent;color:#9aa3b2;font:inherit;padding:4px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.pv-seg button.on{background:#f3f4f6;color:#111}
+body[data-view="create"] .pv-state{opacity:.35;pointer-events:none}
+.pv-btn{border:1px solid rgba(255,255,255,.14);background:transparent;color:#d7dbe2;font:inherit;padding:4px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.pv-nav{display:flex;gap:2px;flex:none}
+.pv-nav a{color:#9aa3b2;text-decoration:none;padding:4px 7px;border-radius:6px;white-space:nowrap}
+.pv-nav a.on{background:rgba(255,255,255,.13);color:#fff}
+@media (max-width:1180px){.pv-sub{display:none}}
+@media (max-width:760px){.pv-name{display:none}}
+
+/* ============ Proposal C tokens: Agent Thread ============ */
+:root[data-theme="dark"]{
+  --page:#090a0c;--bg:#131416;--panel:#18191c;--well:rgba(255,255,255,.035);--well-2:rgba(255,255,255,.055);
+  --line:rgba(255,255,255,.07);--line-2:rgba(255,255,255,.13);
+  --tx:#ededf0;--tx-2:#a6a8b0;--tx-3:#74767f;
+  --accent:#3ddc97;--accent-2:#2bb77c;--accent-soft:rgba(61,220,151,.11);--accent-ink:#05241a;
+  --amber:#f2b24c;--amber-soft:rgba(242,178,76,.1);--amber-line:rgba(242,178,76,.28);
+  --red:#f47c7c;--red-soft:rgba(244,124,124,.1);
+  --blue:#7fa8ff;--blue-soft:rgba(127,168,255,.12);
+  --violet:#b79cff;--violet-soft:rgba(183,156,255,.12);
+  --code:rgba(255,255,255,.07);
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --fade:linear-gradient(180deg,transparent,var(--bg) 38%);
+}
+:root[data-theme="light"]{
+  --page:#e8eaee;--bg:#ffffff;--panel:#f7f8f9;--well:rgba(15,23,42,.035);--well-2:rgba(15,23,42,.06);
+  --line:rgba(15,23,42,.08);--line-2:rgba(15,23,42,.15);
+  --tx:#111827;--tx-2:#4b5563;--tx-3:#8992a1;
+  --accent:#0e9f6e;--accent-2:#0b8760;--accent-soft:rgba(14,159,110,.09);--accent-ink:#ffffff;
+  --amber:#b45309;--amber-soft:rgba(180,83,9,.08);--amber-line:rgba(180,83,9,.24);
+  --red:#dc2626;--red-soft:rgba(220,38,38,.08);
+  --blue:#2563eb;--blue-soft:rgba(37,99,235,.08);
+  --violet:#6d28d9;--violet-soft:rgba(109,40,217,.08);
+  --code:rgba(15,23,42,.06);
+  --shadow:0 24px 60px rgba(15,23,42,.14);
+  --fade:linear-gradient(180deg,transparent,var(--bg) 38%);
+}
+
+/* ============ base ============ */
+body{background:var(--page);color:var(--tx);overflow:hidden}
+.stage{height:calc(100vh - 46px);padding:16px;background:var(--page);overflow:hidden}
+.win{height:100%;max-width:1280px;margin:0 auto;display:flex;border-radius:18px;overflow:hidden;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow)}
+.ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mono{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+code{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:var(--code);padding:1px 5px;border-radius:5px;color:var(--tx);word-break:break-word}
+button{font:inherit;color:inherit}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--tx);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s}
+.btn:hover{background:var(--well)}
+.btn.sm{height:28px;padding:0 10px;font-size:11.5px;border-radius:9px}
+.btn .ic{width:13px;height:13px}
+.btn.primary{border-color:transparent;background:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{background:var(--accent-2);color:#fff}
+.btn.amber{border-color:transparent;background:var(--amber);color:#1b1200}
+:root[data-theme="light"] .btn.amber{color:#fff}
+.btn.amber:hover{filter:brightness(1.07)}
+.btn.ghost{border-color:transparent;color:var(--tx-2)}
+.btn.ghost:hover{color:var(--tx);background:var(--well)}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:0;background:transparent;color:var(--tx-2);cursor:pointer}
+.ibtn:hover{background:var(--well);color:var(--tx)}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.6;white-space:nowrap}
+.pill.ok{color:var(--accent);background:var(--accent-soft)}
+.pill.warn{color:var(--amber);background:var(--amber-soft)}
+.pill.bad{color:var(--red);background:var(--red-soft)}
+.pill.live{color:var(--blue);background:var(--blue-soft)}
+.pill.muted{color:var(--tx-2);background:var(--well)}
+.pulse{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 22%,transparent)}
+
+/* rail */
+.rail{width:252px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+.rail-head{display:flex;align-items:center;gap:8px;padding:16px 14px 10px 18px}
+.rail-head b{font-size:13.5px;font-weight:650;letter-spacing:-.01em}
+.rail-head small{color:var(--tx-3);font-size:11px}
+.rail-head .grow{flex:1}
+.new-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:9px;border:0;background:var(--accent);color:var(--accent-ink);font-size:11.5px;font-weight:700;cursor:pointer}
+.new-btn:hover{background:var(--accent-2);color:#fff}
+.rail-search{margin:0 14px 8px;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:9px;background:var(--well);color:var(--tx-3);font-size:11.5px}
+.runs{flex:1;overflow-y:auto;padding:4px 8px 12px;display:flex;flex-direction:column;gap:2px}
+.runs-label{font-size:10.5px;font-weight:600;letter-spacing:.07em;color:var(--tx-3);padding:10px 10px 5px}
+.run{display:flex;gap:9px;align-items:flex-start;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:11px;cursor:pointer;transition:background .15s}
+.run:hover{background:var(--well)}
+.run.on{background:var(--well-2)}
+.run-state{width:18px;height:18px;border-radius:6px;flex:none;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+.run-state .ic{width:11px;height:11px;stroke-width:2}
+.run-state.amber{background:var(--amber-soft);color:var(--amber)}
+.run-state.blue{background:var(--blue-soft);color:var(--blue)}
+.run-state.green{background:var(--accent-soft);color:var(--accent)}
+.run-state.gray{background:var(--well-2);color:var(--tx-3)}
+.run-body{min-width:0;display:flex;flex-direction:column;gap:2px}
+.run-title{font-size:12.5px;line-height:1.5;font-weight:500;color:var(--tx-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.run.on .run-title{color:var(--tx);font-weight:600}
+.run-meta{font-size:10.5px;color:var(--tx-3);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}
+.run-meta i{width:2px;height:2px;border-radius:50%;background:var(--tx-3);flex:none}
+.rail-foot{padding:10px 18px;border-top:1px solid var(--line);font-size:10.5px;color:var(--tx-3);display:flex;align-items:center;gap:6px}
+
+/* main */
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+.view-create{display:none}
+body[data-view="create"] .view-detail{display:none}
+body[data-view="create"] .view-create{display:flex}
+
+.head{flex:none;display:flex;align-items:center;gap:8px;padding:11px 22px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent)}
+.head-status{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;overflow:hidden}
+.head-id{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--tx-3)}
+.head-pill{font-size:11px;color:var(--tx-2);background:var(--well);padding:1px 8px;border-radius:999px;white-space:nowrap}
+.head-actions{margin-left:auto;display:flex;align-items:center;gap:5px;flex:none}
+
+.scroll{flex:1;min-height:0;overflow-y:auto}
+.thread{max-width:780px;margin:0 auto;padding:24px 26px 30px}
+
+/* task head */
+.task-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--tx-3);margin-bottom:9px}
+.task-chip .ic{width:12px;height:12px;color:var(--accent)}
+.goal{margin:0 0 12px;font-size:20px;line-height:1.6;font-weight:650;letter-spacing:-.014em;text-wrap:pretty}
+.goal code{font-size:.84em;font-weight:500;padding:2px 6px;border-radius:6px}
+.meta-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:11.5px;color:var(--tx-3)}
+.meta-row i{width:2.5px;height:2.5px;border-radius:50%;background:var(--tx-3);opacity:.7}
+.doc-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--tx-2);background:var(--well);padding:2px 8px;border-radius:7px}
+.doc-chip .ic{width:11px;height:11px;color:var(--tx-3)}
+
+/* progress capsule */
+.progress{margin-top:20px}
+.prog-bars{display:flex;gap:5px}
+.prog-bars span{flex:1;height:4px;border-radius:99px;background:var(--well-2);overflow:hidden;position:relative}
+.prog-bars span.done{background:var(--accent)}
+.prog-bars span.active::after{content:"";position:absolute;inset:0;width:62%;border-radius:99px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 35%,transparent))}
+.prog-labels{display:flex;gap:12px;margin-top:7px;font-size:11px;color:var(--tx-3)}
+.prog-labels b{font-weight:600;color:var(--tx-2)}
+.prog-labels .on b{color:var(--tx)}
+.prog-labels span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usage-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:13px;font-size:11px;color:var(--tx-3)}
+.usage{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.usage b{color:var(--tx-2);font-weight:600;font-variant-numeric:tabular-nums}
+.usage.over b{color:var(--amber)}
+.umb{width:46px;height:3px;border-radius:3px;background:var(--well-2);overflow:hidden}
+.umb i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.usage.over .umb i{background:var(--amber)}
+
+/* divider */
+.divider{display:flex;align-items:center;gap:12px;margin:24px 0 6px;font-size:11px;color:var(--tx-3)}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.divider .ic{width:11px;height:11px;color:var(--accent)}
+
+/* report (done) */
+.report{margin-top:22px;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:18px 20px;display:flex;flex-direction:column;gap:13px}
+.rep-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.rep-title{font-size:16px;font-weight:700;letter-spacing:-.015em}
+.rep-cost{margin-left:auto;font-size:11px;color:var(--tx-3)}
+.checks{display:flex;flex-direction:column}
+.chk{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;min-width:0}
+.chk:last-child{border-bottom:0}
+.chk-ic{display:inline-flex;flex:none}
+.chk.pass .chk-ic{color:var(--accent)}.chk.fail .chk-ic{color:var(--red)}
+.chk-id{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;font-weight:600;flex:none}
+.chk-desc{color:var(--tx-2);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chk-meta{color:var(--tx-3);font-size:11px;flex:none;white-space:nowrap}
+.chk button{border:0;background:transparent;color:var(--tx-3);font-size:11px;cursor:pointer;padding:2px 5px;border-radius:5px;flex:none}
+.chk button:hover{background:var(--well);color:var(--tx)}
+.sub{font-size:10.5px;font-weight:700;letter-spacing:.07em;color:var(--tx-3);margin-bottom:4px}
+.proofs{display:flex;flex-direction:column;gap:5px}
+.proof{display:flex;align-items:center;gap:7px;font-size:11.5px;flex-wrap:wrap}
+.p-id{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:11px;font-weight:600}
+.p-detail{color:var(--tx-2);flex:1;min-width:0}
+.pre{margin:0;font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:11px;line-height:1.65;padding:10px 12px;border-radius:12px;background:var(--well);color:var(--tx-2);white-space:pre-wrap;word-break:break-all}
+.bullets{margin:0;padding-left:16px;font-size:11.5px;color:var(--tx-2);line-height:1.75}
+
+/* turns */
+.turns{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.turn{display:grid;grid-template-columns:28px minmax(0,1fr);gap:11px;padding:12px 10px;margin:0 -10px;border-radius:14px;transition:background .15s}
+.turn:hover{background:var(--well)}
+.turn.bubble{align-self:flex-end;display:flex;align-items:flex-end;gap:8px;max-width:82%;background:var(--well-2);border-radius:16px 16px 4px 16px;padding:9px 12px;margin:6px 0 6px auto;font-size:12.5px;line-height:1.65}
+.av{width:28px;height:28px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.av .ic{width:14px;height:14px}
+.av.run{background:var(--accent-soft);color:var(--accent)}
+.av.audit{background:var(--blue-soft);color:var(--blue)}
+.av.plan{background:var(--violet-soft);color:var(--violet)}
+.av.warn{background:var(--amber-soft);color:var(--amber)}
+.av.you{background:var(--well-2);color:var(--tx-2)}
+.av.ai{background:var(--accent-soft);color:var(--accent)}
+.t-main{min-width:0}
+.t-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:4px;min-height:22px}
+.t-name{font-size:12.5px;font-weight:700}
+.t-ms{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;color:var(--tx-3)}
+.t-idx{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;color:var(--tx-3);background:var(--well);padding:0 5px;border-radius:5px}
+.t-when{font-size:11px;color:var(--tx-3);white-space:nowrap}
+.t-right{margin-left:auto;display:flex;align-items:center;gap:7px;flex:none}
+.t-body p{margin:0;font-size:13px;line-height:1.72;color:var(--tx)}
+.t-body p.err{color:var(--amber);font-size:12px;line-height:1.65}
+.t-body p.dim{color:var(--tx-2);font-size:12.5px}
+.turn.mini{padding:8px 10px;margin:0 -10px;align-items:center}
+.turn.mini .av{width:24px;height:24px;border-radius:8px}
+.turn.mini .av .ic{width:12px;height:12px}
+.mini-line{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--tx-2)}
+.mini-line b{color:var(--tx);font-weight:600;flex:none}
+.mini-line .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.mini-line .ms{font-size:11px;color:var(--tx-3);white-space:nowrap}
+
+.fold{margin-top:8px}
+.fold>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;color:var(--tx-2);padding:2px 0;user-select:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"›";display:inline-block;font-size:14px;line-height:1;color:var(--tx-3);transition:transform .15s;transform-origin:center}
+.fold[open]>summary::before{transform:rotate(90deg)}
+.fold>summary:hover{color:var(--tx)}
+.fold>summary small{color:var(--tx-3);font-weight:400;font-size:11px;margin-left:2px}
+.fold-body{margin-top:6px}
+.well{background:var(--well);border-radius:12px;padding:10px 13px}
+.well .chk{padding:5px 0}
+.kvs{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--tx-2);line-height:1.65}
+.kvs b{color:var(--tx-3);font-weight:600;margin-right:6px}
+
+/* transcript inside fold */
+.chat{display:flex;flex-direction:column;gap:11px}
+.sysline{font-size:11px;color:var(--tx-3);display:flex;align-items:center;gap:5px}
+.msg{display:flex;gap:9px;font-size:12.5px;line-height:1.68}
+.m-av{width:22px;height:22px;border-radius:7px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:700;background:var(--accent-soft);color:var(--accent);margin-top:1px}
+.m-av.tool{background:var(--well-2);color:var(--tx-3)}
+.m-av.you{background:var(--blue-soft);color:var(--blue)}
+.m-body{min-width:0;flex:1}.m-body p{margin:0}
+.msg.user{flex-direction:row-reverse}
+.msg.user .m-body{flex:none;max-width:82%;background:var(--blue-soft);border-radius:12px 12px 3px 12px;padding:6px 10px;font-size:12px}
+.toolrow{display:flex;align-items:center;gap:7px;font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--tx-2);padding:5px 8px;border-radius:8px;background:var(--bg);margin-top:5px;min-width:0;border:1px solid var(--line)}
+.toolrow .tname{color:var(--tx);font-weight:600;flex:none}
+.toolrow .targ{color:var(--tx-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.toolrow .tout{margin-left:auto;color:var(--tx-3);flex:none;font-size:10.5px}
+.toolrow.bad .tout{color:var(--red)}
+
+/* composer dock */
+.dock{flex:none;padding:8px 26px 16px;background:var(--fade);position:relative;z-index:5}
+.dock-inner{max-width:728px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.pause-bar{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 12px;border-radius:14px;background:var(--amber-soft);border:1px solid var(--amber-line);flex-wrap:wrap}
+.pause-bar>.ic{color:var(--amber);width:16px;height:16px}
+.pause-txt{flex:1;min-width:180px;font-size:12px;line-height:1.5}
+.pause-txt b{display:block;color:var(--amber);font-weight:650}
+.pause-txt small{display:block;color:var(--tx-2);font-size:11px;margin-top:1px}
+.pause-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.composer-box{display:flex;align-items:flex-end;gap:8px;padding:8px 8px 8px 15px;border:1px solid var(--line-2);border-radius:18px;background:var(--panel);box-shadow:0 10px 30px -18px rgba(0,0,0,.5);transition:border-color .15s}
+.composer-box:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.composer-box input{flex:1;min-width:0;border:0;background:transparent;color:var(--tx);font:inherit;font-size:13px;outline:none;padding:6px 0}
+.composer-box input::placeholder{color:var(--tx-3)}
+.c-send{width:34px;height:34px;border-radius:12px;border:0;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+.c-send:hover{background:var(--accent-2);color:#fff}
+.dock-hint{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--tx-3);padding:0 6px}
+.dock-hint .ic{width:11px;height:11px}
+.done-bar{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 12px;border-radius:14px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);font-size:12px;flex-wrap:wrap}
+.done-bar .ic{color:var(--accent)}
+.done-bar b{font-weight:650;color:var(--accent)}
+.done-bar small{color:var(--tx-2);font-size:11px;flex:1;min-width:140px}
+
+/* create view */
+.create-scroll{flex:1;min-height:0;overflow-y:auto}
+.create{max-width:740px;margin:0 auto;padding:44px 26px 40px}
+.create-top{display:flex;align-items:center;gap:8px;margin-bottom:26px}
+.create-top b{font-size:13px;font-weight:650}
+.create-top .grow{flex:1}
+.create h1{margin:0 0 6px;font-size:26px;line-height:1.35;font-weight:700;letter-spacing:-.02em}
+.create .lede{margin:0 0 22px;font-size:13px;color:var(--tx-2);line-height:1.7}
+.big-box{border:1px solid var(--line-2);border-radius:20px;background:var(--panel);padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 14px 40px -24px rgba(0,0,0,.55)}
+.big-box:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.big-box textarea{width:100%;min-height:88px;resize:vertical;border:0;background:transparent;color:var(--tx);font:inherit;font-size:14px;line-height:1.7;outline:none;padding:2px 2px}
+.big-box textarea::placeholder{color:var(--tx-3)}
+.big-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tool-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border-radius:9px;border:0;background:var(--well);color:var(--tx-2);font-size:11.5px;font-weight:500;cursor:pointer}
+.tool-btn:hover{background:var(--well-2);color:var(--tx)}
+.tool-btn.ai{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.big-tools .grow{flex:1}
+.go-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:11px;border:0;background:var(--accent);color:var(--accent-ink);font-size:12.5px;font-weight:700;cursor:pointer}
+.go-btn:hover{background:var(--accent-2);color:#fff}
+.create-label{font-size:11.5px;font-weight:600;color:var(--tx-3);margin:22px 0 8px}
+.docs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.add-doc{display:inline-flex;align-items:center;gap:5px;border:1px dashed var(--line-2);background:transparent;color:var(--tx-2);font-size:11px;padding:3px 9px;border-radius:7px;cursor:pointer}
+.add-doc:hover{color:var(--tx);border-color:var(--tx-3)}
+.turn.suggest{display:grid;grid-template-columns:28px minmax(0,1fr);gap:11px;padding:0;margin:16px 0 0;border-radius:0}
+.sug-card{border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));background:linear-gradient(135deg,var(--accent-soft),transparent 75%);border-radius:4px 16px 16px 16px;padding:11px 13px;display:flex;flex-direction:column;gap:5px}
+.sug-head{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:var(--accent)}
+.sug-head .grow{flex:1}
+.sug-card p{margin:0;font-size:12.5px;line-height:1.7}
+.sug-card small{font-size:11px;color:var(--tx-3);line-height:1.55}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.select{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);padding:8px 11px;font-size:12px;font-weight:600}
+.select small{color:var(--tx-3);font-weight:500;font-size:11px;margin-left:auto}
+.boundary{margin-top:18px;display:flex;align-items:flex-start;gap:8px;font-size:11.5px;color:var(--tx-3);line-height:1.65}
+.boundary .ic{width:13px;height:13px;margin-top:2px;color:var(--accent)}
+
+@media (max-width:1200px){.head-id{display:none}}
+@media (max-width:900px){
+  .rail{width:216px}.thread,.dock,.create{padding-left:16px;padding-right:16px}
+  .t-when{display:none}
+}
+@media (max-width:700px){
+  .rail{display:none}.head{padding:10px 14px}.row2{grid-template-columns:1fr}
+  .head-actions .btn span.lbl{display:none}
+}
+</style>
+</head>
+<body data-state="paused" data-view="detail">
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-2.6-6.4M21 3v6h-6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19.5 6.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-6.5 18-3.5-7.5L3.5 10z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 14.5a2 2 0 01-2 2H7.5L3 20.5V5a2 2 0 012-2h14a2 2 0 012 2z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0zM12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3.5V11c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5.5z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/></symbol>
+</svg>
+
+<header class="pv">
+  <span class="pv-tag">方案 C</span>
+  <span class="pv-name">对话流 · Agent Thread</span>
+  <span class="pv-sub">聊天原生 · 无卡片 · 底部固定输入与暂停条</span>
+  <span class="pv-sp"></span>
+  <div class="pv-seg">
+    <button data-view-btn="detail" class="on">运行详情</button>
+    <button data-view-btn="create">新建任务</button>
+  </div>
+  <div class="pv-seg pv-state">
+    <button data-state-btn="running">运行中</button>
+    <button data-state-btn="paused" class="on">预算暂停</button>
+    <button data-state-btn="done">已完成</button>
+  </div>
+  <button class="pv-btn" data-theme-btn>☾ 深色</button>
+  <nav class="pv-nav"><a href="index.html">总览</a><a href="a.html">A</a><a href="b.html">B</a><a href="c.html" class="on">C</a><a href="d.html">D</a></nav>
+</header>
+
+<div class="stage">
+  <div class="win">
+    <!-- RAIL -->
+    <aside class="rail">
+      <div class="rail-head">
+        <b>自动任务</b><small>4</small>
+        <span class="grow"></span>
+        <button class="new-btn" data-view-btn="create"><svg class="ic" style="width:11px;height:11px"><use href="#i-plus"/></svg>新建</button>
+      </div>
+      <div class="rail-search"><svg class="ic" style="width:12px;height:12px"><use href="#i-search"/></svg>搜索任务…</div>
+      <div class="runs">
+        <div class="runs-label">今天</div>
+        <button class="run on">
+          <span class="run-state amber"><svg class="ic"><use href="#i-pause"/></svg></span>
+          <span class="run-body">
+            <span class="run-title">继续 Phase 2 重构，把 universal-session.ts 拆成分层模块…</span>
+            <span class="run-meta">PI-WEB-UI <i></i> 5 分钟前</span>
+          </span>
+        </button>
+        <button class="run">
+          <span class="run-state blue"><svg class="ic"><use href="#i-play"/></svg></span>
+          <span class="run-body">
+            <span class="run-title">迁移鉴权中间件到新的 session 存储，并补齐回归测试</span>
+            <span class="run-meta">APP-SERVER <i></i> 刚刚</span>
+          </span>
+        </button>
+        <button class="run">
+          <span class="run-state green"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span class="run-body">
+            <span class="run-title">补齐 设置 → 自动任务 面板与预算上限</span>
+            <span class="run-meta">APP-WEB <i></i> 2 小时前</span>
+          </span>
+        </button>
+        <div class="runs-label">较早</div>
+        <button class="run">
+          <span class="run-state gray"><svg class="ic"><use href="#i-msg"/></svg></span>
+          <span class="run-body">
+            <span class="run-title">给自动任务补充问题卡默认策略文档</span>
+            <span class="run-meta">APP-DOCS <i></i> 昨天</span>
+          </span>
+        </button>
+        <button class="run">
+          <span class="run-state green"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span class="run-body">
+            <span class="run-title">拆分 apps/web 的样式表并清理未使用的 token</span>
+            <span class="run-meta">APP-WEB <i></i> 12 月 16 日</span>
+          </span>
+        </button>
+      </div>
+      <div class="rail-foot"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg> 影子工作区 · 不触碰真实工作区</div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="main">
+      <!-- ============ DETAIL ============ -->
+      <div class="view view-detail">
+        <div class="head">
+          <div class="head-status">
+            <span class="pill warn" data-show="paused"><span class="pulse"></span>已暂停 · 预算上限</span>
+            <span class="pill live" data-show="running"><span class="pulse"></span>运行中 · 阶段 M2</span>
+            <span class="pill ok" data-show="done"><svg class="ic" style="width:11px;height:11px"><use href="#i-check"/></svg>已完成 · 待审阅</span>
+            <span class="head-pill">PI-WEB-UI</span>
+            <span class="head-pill">阶段 M2 / M3</span>
+            <span class="head-pill">章程 v2</span>
+            <span class="head-id">auto_ead0ff32b37f</span>
+          </div>
+          <div class="head-actions">
+            <button class="ibtn" title="刷新"><svg class="ic"><use href="#i-refresh"/></svg></button>
+            <button class="btn sm" data-show="running"><svg class="ic"><use href="#i-pause"/></svg><span class="lbl">暂停</span></button>
+            <button class="btn ghost sm" data-show="paused"><svg class="ic"><use href="#i-edit"/></svg><span class="lbl">编辑章程</span></button>
+            <button class="btn ghost sm" data-show="paused running"><svg class="ic"><use href="#i-stop"/></svg><span class="lbl">取消</span></button>
+            <button class="ibtn" title="丢弃" data-show="paused running done"><svg class="ic"><use href="#i-trash"/></svg></button>
+          </div>
+        </div>
+
+        <div class="scroll">
+          <div class="thread">
+            <div class="task-chip"><svg class="ic"><use href="#i-layers"/></svg> 自动任务 · 从目标到交付报告自主迭代</div>
+            <h1 class="goal">继续 Phase 2 重构，按同样的方法将 <code>server/universal/universal-session.ts</code> 这个最大的模块拆分为分层模块，使 <code>universal-session.ts</code> 只保留对外入口；同时保持 ACP 与通用会话的单测语义、行为完全不变，并让相关守卫测试和 typecheck 通过，再把拆分结果和剩余大文件清单更新到 <code>docs/project-outline.md</code>。</h1>
+            <div class="meta-row">
+              <span class="doc-chip"><svg class="ic"><use href="#i-file"/></svg>docs/project-outline.md</span>
+              <span class="doc-chip"><svg class="ic"><use href="#i-file"/></svg>docs/design-philosophy.md</span>
+              <i></i><span>AUTO-SUBQ-SAVANT-1.4-FREE</span><i></i><span>5 分钟前更新</span>
+            </div>
+
+            <div class="progress">
+              <div class="prog-bars">
+                <span class="done"></span>
+                <span class="active"></span>
+                <span></span>
+              </div>
+              <div class="prog-labels">
+                <span><b>M1 基础拆分</b> · 审计 met</span>
+                <span class="on"><b>M2 分层模块与守卫测试</b> · 进行中</span>
+                <span><b>M3 文档与收尾</b> · 待开始</span>
+              </div>
+            </div>
+
+            <div class="usage-row">
+              <span class="usage over" data-show="paused"><b>3.06M / 3.00M</b> tokens <span class="umb"><i style="width:100%"></i></span></span>
+              <span class="usage" data-show="paused">总时长 <b>128 / 360 分钟</b> <span class="umb"><i style="width:36%"></i></span></span>
+              <span class="usage" data-show="paused">迭代 <b>6 / 40</b> <span class="umb"><i style="width:15%"></i></span></span>
+              <span class="usage" data-show="paused">本轮 #6 <b>5m 32s</b></span>
+
+              <span class="usage" data-show="running"><b>1.82M / 3.00M</b> tokens <span class="umb"><i style="width:61%"></i></span></span>
+              <span class="usage" data-show="running">总时长 <b>128 / 360 分钟</b> <span class="umb"><i style="width:36%"></i></span></span>
+              <span class="usage" data-show="running">迭代 <b>6 / 40</b> <span class="umb"><i style="width:15%"></i></span></span>
+              <span class="usage" data-show="running">本轮 #6 <b>5m 32s</b></span>
+
+              <span class="usage" data-show="done"><b>2.41M / 3.00M</b> tokens <span class="umb"><i style="width:80%"></i></span></span>
+              <span class="usage" data-show="done">总时长 <b>214 / 360 分钟</b> <span class="umb"><i style="width:59%"></i></span></span>
+              <span class="usage" data-show="done">迭代 <b>11 / 40</b> <span class="umb"><i style="width:28%"></i></span></span>
+              <span class="usage" data-show="done">已冻结 <b>3 个阶段</b></span>
+            </div>
+
+            <!-- report (done) -->
+            <div class="report" data-show="done">
+              <div class="rep-head">
+                <span class="av ai"><svg class="ic"><use href="#i-check"/></svg></span>
+                <span class="rep-title">全部阶段完成 · 交付报告</span>
+                <span class="pill ok">机械验收通过 · 待你审阅应用</span>
+                <span class="rep-cost">输入 2.41M · 输出 148k · 用时 214 分钟</span>
+              </div>
+              <div>
+                <div class="sub">最终验收检查</div>
+                <div class="checks">
+                  <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m3-docs</span><span class="chk-desc">project-outline 已包含新模块目录与剩余大文件清单</span><span class="chk-meta">通过 · 0.4s</span></div>
+                  <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m3-final</span><span class="chk-desc">typecheck + 全量单测通过</span><span class="chk-meta">通过 · 41.2s</span><button>查看输出</button></div>
+                </div>
+              </div>
+              <div>
+                <div class="sub">反证（变异 / 基线回退）</div>
+                <div class="proofs">
+                  <div class="proof"><span class="p-id">m2-guard</span><span class="pill ok">proven</span><span class="p-detail">变异体导致 2 条守卫用例失败，还原后全部通过</span></div>
+                  <div class="proof"><span class="p-id">m3-final</span><span class="pill ok">proven</span><span class="p-detail">移除文档条目后 m3-docs 失败，还原后通过</span></div>
+                </div>
+              </div>
+              <div>
+                <div class="sub">待你复核</div>
+                <ul class="bullets">
+                  <li>终局审计（advisory）：整体符合章程；<code>docs/project-outline.md</code> 的目录条目可以再精简一行。</li>
+                  <li>M2 的 <code>ToolBridge</code> 迁移保留了 2 个仅测试使用的旧导出，应用后可另行清理。</li>
+                </ul>
+              </div>
+              <div>
+                <div class="sub" style="display:flex;align-items:center;gap:8px">影子工作区与审阅命令 <span style="flex:1"></span><button class="btn ghost sm" style="height:24px"><svg class="ic"><use href="#i-copy"/></svg>复制命令</button></div>
+                <pre class="pre">git -C ~/.app/auto-runs/auto_ead0ff32b37f/work diff baseline..auto/head
+bash ~/.app/auto-runs/auto_ead0ff32b37f/apply.sh</pre>
+              </div>
+            </div>
+
+            <div class="divider">最近进展</div>
+
+            <div class="turns">
+              <!-- #6 running -->
+              <div class="turn">
+                <span class="av run"><svg class="ic"><use href="#i-play"/></svg></span>
+                <div class="t-main">
+                  <div class="t-head">
+                    <span class="t-name">执行 · M2</span><span class="t-idx">#6</span>
+                    <span class="pill live"><span class="pulse"></span>进行中</span>
+                    <span class="t-when">5m 32s · ↑ 142k ↓ 8.1k</span>
+                    <span class="t-right"><button class="btn ghost sm" style="height:24px;padding:0 7px;font-size:11px"><svg class="ic" style="width:11px;height:11px"><use href="#i-eye"/></svg>查看会话</button></span>
+                  </div>
+                  <div class="t-body">
+                    <p>已读取 <code>m2-guard</code> 的 4 条用例，2 条旧断言仍指向 <code>universal-session.ts</code> 的内部导出。正在改为从新模块导入，并同步迁移 ToolBridge 的构造参数。</p>
+                    <details class="fold" open>
+                      <summary>检查结果 <small>1 / 3 通过</small></summary>
+                      <div class="fold-body well">
+                        <div class="checks">
+                          <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m2-typecheck</span><span class="chk-desc">tsc --noEmit 全仓通过</span><span class="chk-meta">通过 · 11.2s</span></div>
+                          <div class="chk fail"><span class="chk-ic"><svg class="ic"><use href="#i-x"/></svg></span><span class="chk-id">m2-guard</span><span class="chk-desc">2 / 4 条守卫用例失败</span><span class="chk-meta">未通过 · 3.8s</span><button>查看输出</button></div>
+                          <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m2-unit</span><span class="chk-desc">182 / 182 单测通过</span><span class="chk-meta">通过 · 6.4s</span></div>
+                        </div>
+                      </div>
+                    </details>
+                    <details class="fold" id="sessionFold">
+                      <summary>查看完整会话 <small>9 条消息 · 显示模式跟随对话 · 每 2 秒刷新</small></summary>
+                      <div class="fold-body well">
+                        <div class="chat">
+                          <div class="sysline"><svg class="ic" style="width:11px;height:11px"><use href="#i-chev"/></svg> 系统提示词 · 约 4.2k tokens（已折叠）</div>
+                          <div class="msg"><span class="m-av">AI</span><div class="m-body"><p>开始处理 #6：先确认 <code>m2-guard</code> 里未迁移的 2 条用例，再决定 ToolBridge 的迁移顺序。</p></div></div>
+                          <div class="msg"><span class="m-av tool"><svg class="ic" style="width:12px;height:12px"><use href="#i-term"/></svg></span><div class="m-body">
+                            <div class="toolrow"><span class="tname">bash</span><span class="targ">pnpm -F @app/server test:m2-guard</span><span class="tout">退出码 1 · 2 失败</span></div>
+                            <div class="toolrow"><span class="tname">read_file</span><span class="targ">server/universal/__tests__/m2-guard.test.ts</span><span class="tout">已读取 212 行</span></div>
+                          </div></div>
+                          <div class="msg"><span class="m-av">AI</span><div class="m-body"><p>失败的两条断言都还在引用旧的内部路径 <code>session/lifecycle.ts</code>。我会把它们改为从 <code>universal-session.ts</code> 的公开入口导入。</p></div></div>
+                          <div class="msg user"><div class="m-body"><p>先把 m2-guard 里未迁移的 2 条用例补上，再动 ToolBridge。</p></div><span class="m-av you">你</span></div>
+                          <div class="msg"><span class="m-av">AI</span><div class="m-body"><p>收到，先补用例：把 2 条断言的导入路径切到公开入口，并保留旧导出作为 re-export。</p></div></div>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
+              <!-- #5 failed -->
+              <div class="turn">
+                <span class="av warn"><svg class="ic"><use href="#i-clock"/></svg></span>
+                <div class="t-main">
+                  <div class="t-head">
+                    <span class="t-name">执行 · M2</span><span class="t-idx">#5</span>
+                    <span class="pill warn">超时中止</span>
+                    <span class="t-when">20m 0s · ↑ 4.09M ↓ 58.1k</span>
+                  </div>
+                  <div class="t-body">
+                    <p class="err">单轮超过时间上限（20 分钟）被中止；未完成改动已保存为 wip 提交（9c41e2a），下一轮会自动继续。</p>
+                    <p class="dim" style="margin-top:5px">已抽出 Lifecycle 与 Store 适配层；universal-session.ts 从 2,140 行降到 1,180 行；守卫测试还差 2 条未迁移。</p>
+                    <details class="fold">
+                      <summary>交接单与检查结果 <small>2 / 3 通过</small></summary>
+                      <div class="fold-body well">
+                        <div class="kvs">
+                          <div><b>决定</b>保留旧导出作为 re-export</div>
+                          <div><b>下一步</b>补 m2-guard 中 2 条用例；把 ToolBridge 迁到 bridge/ 目录</div>
+                        </div>
+                        <div class="checks" style="margin-top:8px">
+                          <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m2-typecheck</span><span class="chk-desc">tsc --noEmit 全仓通过</span><span class="chk-meta">通过 · 11.4s</span></div>
+                          <div class="chk fail"><span class="chk-ic"><svg class="ic"><use href="#i-x"/></svg></span><span class="chk-id">m2-guard</span><span class="chk-desc">2 / 4 条守卫用例失败</span><span class="chk-meta">未通过 · 3.9s</span><button>查看输出</button></div>
+                          <div class="chk pass"><span class="chk-ic"><svg class="ic"><use href="#i-check"/></svg></span><span class="chk-id">m2-unit</span><span class="chk-desc">182 / 182 单测通过</span><span class="chk-meta">通过 · 6.1s</span></div>
+                        </div>
+                      </div>
+                    </details>
+                    <button class="btn ghost sm" data-open-session style="height:24px;padding:0 7px;font-size:11px;margin-top:4px"><svg class="ic" style="width:11px;height:11px"><use href="#i-eye"/></svg>查看会话</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- #4 audit -->
+              <div class="turn">
+                <span class="av audit"><svg class="ic"><use href="#i-eye"/></svg></span>
+                <div class="t-main">
+                  <div class="t-head">
+                    <span class="t-name">审计 · M1</span><span class="t-idx">#4</span>
+                    <span class="pill ok">met · 阶段达成</span>
+                    <span class="t-when">2m 10s · ↑ 108k ↓ 4.8k</span>
+                  </div>
+                  <div class="t-body">
+                    <p class="dim">拆分保持了公共导出与行为不变，2 项检查全部通过，diff 仅涉及 <code>server/universal/</code> 与其测试。范围外：无。</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="divider"><svg class="ic"><use href="#i-check"/></svg> 阶段 M1 已冻结 · 进入 M2</div>
+
+              <!-- #3 executor mini -->
+              <div class="turn mini">
+                <span class="av run"><svg class="ic"><use href="#i-check"/></svg></span>
+                <div class="mini-line">
+                  <b>执行 · M1</b><span class="t-idx">#3</span>
+                  <span class="txt">抽出事件映射与类型定义 · 2 / 2 检查通过</span>
+                  <span class="ms">12m 41s · ↑ 980k ↓ 41k</span>
+                </div>
+              </div>
+
+              <!-- #0 draft mini -->
+              <div class="turn mini">
+                <span class="av plan"><svg class="ic"><use href="#i-spark"/></svg></span>
+                <div class="mini-line">
+                  <b>规划</b><span class="t-idx">#0</span>
+                  <span class="txt">起草章程 V1 · 3 个阶段 / 5 项检查 · 确认后启动</span>
+                  <span class="ms">9m 54s · ↑ 66k ↓ 5.2k</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMPOSER DOCK -->
+        <div class="dock">
+          <div class="dock-inner">
+            <!-- paused bar -->
+            <div class="pause-bar" data-show="paused">
+              <svg class="ic"><use href="#i-alert"/></svg>
+              <div class="pause-txt">
+                <b>已暂停 · token 用量已达上限 3,000,000（当前 3,062,418）</b>
+                <small>突破后上限自动抬高到 7,000,000（总时长 → 480 分钟），并接着往下跑；也可以先编辑章程手动改预算。</small>
+              </div>
+              <div class="pause-actions">
+                <button class="btn amber sm"><svg class="ic"><use href="#i-zap"/></svg>突破上限并继续</button>
+                <button class="btn ghost sm"><svg class="ic"><use href="#i-edit"/></svg>编辑章程</button>
+              </div>
+            </div>
+            <!-- done bar -->
+            <div class="done-bar" data-show="done">
+              <svg class="ic"><use href="#i-check"/></svg>
+              <b>任务已完成</b>
+              <small>机械验收通过 · 3 个阶段 / 11 轮迭代 · 待你审阅并应用 diff</small>
+              <button class="btn sm" style="height:26px"><svg class="ic"><use href="#i-copy"/></svg>复制审阅命令</button>
+            </div>
+            <!-- steer composer -->
+            <div data-show="running paused">
+              <div class="composer-box">
+                <input placeholder="给运行留言…（运行中注入当前会话，空闲时进入下一轮提示词）">
+                <button class="c-send" title="发送"><svg class="ic"><use href="#i-send"/></svg></button>
+              </div>
+              <div class="dock-hint"><svg class="ic"><use href="#i-msg"/></svg> 你的留言会出现在下一轮上下文里；已有会话中会即时注入</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ CREATE ============ -->
+      <div class="view view-create">
+        <div class="create-scroll">
+          <div class="create">
+            <div class="create-top">
+              <b>新建自动任务</b>
+              <span class="pill muted">只读规划会话先起草章程 · 确认后才开始</span>
+              <span class="grow"></span>
+              <button class="btn ghost sm" data-view-btn="detail"><svg class="ic"><use href="#i-x"/></svg>取消</button>
+            </div>
+            <h1>要自动完成什么？</h1>
+            <p class="lede">像发一条消息一样描述你的目标——可以只写个大概想法，也可以让 AI 参考工作区和选中的文档帮你整理。</p>
+
+            <div class="big-box">
+              <textarea placeholder="例如：按迁移文档继续做阶段 2.1；或者留空，让 AI 参考工作区帮你提一个目标">继续 Phase 2 重构，把 universal-session.ts 拆成分层模块</textarea>
+              <div class="big-tools">
+                <button class="tool-btn ai"><svg class="ic" style="width:12px;height:12px"><use href="#i-spark"/></svg>AI 帮我生成目标</button>
+                <button class="tool-btn"><svg class="ic" style="width:12px;height:12px"><use href="#i-clip"/></svg>选择参考文档…</button>
+                <span class="grow"></span>
+                <button class="go-btn"><svg class="ic"><use href="#i-play"/></svg>创建并起草章程</button>
+              </div>
+            </div>
+
+            <div class="turn suggest">
+              <span class="av ai"><svg class="ic"><use href="#i-spark"/></svg></span>
+              <div class="sug-card">
+                <div class="sug-head">AI 建议的目标<span class="grow"></span><button class="btn primary sm" style="height:24px"><svg class="ic"><use href="#i-check"/></svg>采用并替换</button></div>
+                <p>继续 Phase 2 重构，按同样的方法将 <code>server/universal/universal-session.ts</code> 这个最大的模块拆分为分层模块，使 <code>universal-session.ts</code> 只保留对外入口；同时保持 ACP 与通用会话的单测语义、行为完全不变，并让相关守卫测试和 typecheck 通过，再把拆分结果和剩余大文件清单更新到 <code>docs/project-outline.md</code>。</p>
+                <small>依据：project-outline.md 的阶段划分与 design-philosophy.md 的零依赖约束。这是目标建议：创建后仍会由规划会话生成章程并等你确认。</small>
+              </div>
+            </div>
+
+            <div class="create-label">参考文档（可选 · 可多次添加）</div>
+            <div class="docs">
+              <span class="doc-chip"><svg class="ic"><use href="#i-file"/></svg>docs/project-outline.md</span>
+              <span class="doc-chip"><svg class="ic"><use href="#i-file"/></svg>docs/design-philosophy.md</span>
+              <button class="add-doc"><svg class="ic" style="width:11px;height:11px"><use href="#i-plus"/></svg>选择文件…</button>
+            </div>
+
+            <div class="row2">
+              <div>
+                <div class="create-label" style="margin-top:0">工作区</div>
+                <div class="select">PI-WEB-UI <small>切换后清空已选文档</small><svg class="ic" style="width:12px;height:12px;color:var(--tx-3)"><use href="#i-chev"/></svg></div>
+              </div>
+              <div>
+                <div class="create-label" style="margin-top:0">执行模型</div>
+                <div class="select">AUTO-SUBQ-SAVANT-1.4-FREE <small>默认思考</small><svg class="ic" style="width:12px;height:12px;color:var(--tx-3)"><use href="#i-chev"/></svg></div>
+              </div>
+            </div>
+
+            <div class="boundary"><svg class="ic"><use href="#i-shield"/></svg><span>真实工作区全程不会被修改：每次迭代提交在影子工作区，阶段完成由独立审计会话验收并冻结检查文件；交付时给你报告与 <code>git diff</code> 命令。预算上限默认读取 设置 → 自动任务。</span></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const state = { view: "detail", run: "paused", theme: "dark" };
+function apply() {
+  document.body.dataset.view = state.view;
+  document.body.dataset.state = state.run;
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelectorAll("[data-view-btn]").forEach(b => b.classList.toggle("on", b.dataset.viewBtn === state.view));
+  document.querySelectorAll("[data-state-btn]").forEach(b => b.classList.toggle("on", b.dataset.stateBtn === state.run));
+  document.querySelectorAll("[data-show]").forEach(el => { el.hidden = !el.dataset.show.split(" ").includes(state.run); });
+  document.querySelector("[data-theme-btn]").textContent = state.theme === "dark" ? "☾ 深色" : "☀ 浅色";
+}
+document.addEventListener("click", e => {
+  const v = e.target.closest("[data-view-btn]"); if (v) { state.view = v.dataset.viewBtn; apply(); }
+  const s = e.target.closest("[data-state-btn]"); if (s) { state.run = s.dataset.stateBtn; apply(); }
+  const t = e.target.closest("[data-theme-btn]"); if (t) { state.theme = state.theme === "dark" ? "light" : "dark"; apply(); }
+  if (e.target.closest("[data-open-session]")) { const f = document.getElementById("sessionFold"); if (f) { f.open = true; f.scrollIntoView({ block: "nearest" }); } }
+});
+apply();
+</script>
+</body>
+</html>

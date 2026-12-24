@@ -1,0 +1,54 @@
+/* ==========================================================================
+   App web UI stylesheet entry.
+   Modules live in ./styles/ and are imported in cascade order (base → views →
+   settings → feature overrides). Edit the module that owns a block instead of
+   appending overrides here.
+   ========================================================================== */
+
+@import "./styles/01-tokens.css";
+@import "./styles/02-topbar.css";
+@import "./styles/03-layout.css";
+@import "./styles/04-sidebar.css";
+@import "./styles/05-statusbar.css";
+@import "./styles/06-chat-messages.css";
+@import "./styles/07-composer.css";
+@import "./styles/08-controls.css";
+@import "./styles/09-views-files.css";
+@import "./styles/10-views-schedules.css";
+@import "./styles/11-views-magpie.css";
+@import "./styles/12-modals.css";
+@import "./styles/13-scm.css";
+@import "./styles/14-terminal.css";
+@import "./styles/15-tooltips-hover.css";
+@import "./styles/16-settings-prompts-skills.css";
+@import "./styles/17-right-git.css";
+@import "./styles/18-settings.css";
+@import "./styles/19-terminal-sidebar.css";
+@import "./styles/20-resizers.css";
+@import "./styles/21-modal-close.css";
+@import "./styles/22-project-dialog.css";
+@import "./styles/23-files-selection.css";
+@import "./styles/24-tooltip-global.css";
+@import "./styles/25-tool-details.css";
+@import "./styles/26-right-preview.css";
+@import "./styles/27-composer-refs.css";
+@import "./styles/28-question.css";
+@import "./styles/29-subagent-card.css";
+@import "./styles/30-inbox.css";
+@import "./styles/31-settings-extras.css";
+@import "./styles/32-file-preview-lines.css";
+@import "./styles/33-todo-approval.css";
+@import "./styles/34-tool-refs.css";
+@import "./styles/35-selectors.css";
+@import "./styles/36-capsule-flow.css";
+@import "./styles/37-subagent-conversation.css";
+@import "./styles/38-no-nested-scrollbars.css";
+@import "./styles/39-send-capsule.css";
+@import "./styles/40-chat-turn-polish.css";
+@import "./styles/41-background-tasks.css";
+@import "./styles/42-archive.css";
+@import "./styles/43-import.css";
+@import "./styles/44-attachments.css";
+@import "./styles/45-file-blocks.css";
+@import "./styles/46-rich-blocks.css";
+@import "./styles/47-auto.css";

@@ -1,0 +1,176 @@
+import { Icon } from "../Icon";
+
+export interface CollaborationPanelProps {
+	subagentMaxDepth: number;
+	onSubagentMaxDepthChange: (value: number) => void;
+	subagentAutoContinue: boolean;
+	onSubagentAutoContinueChange: (value: boolean) => void;
+	linkCrossWorkspace: boolean;
+	onLinkCrossWorkspaceChange: (value: boolean) => void;
+	linkAutoContinue: boolean;
+	onLinkAutoContinueChange: (value: boolean) => void;
+	query: string;
+}
+
+const MAX_DEPTH = 6;
+
+/** Settings → 协作: subagent nesting depth, auto-continue for background agents, cross-workspace conversation links. */
+export function CollaborationPanel(props: CollaborationPanelProps) {
+	const {
+		subagentMaxDepth,
+		onSubagentMaxDepthChange,
+		subagentAutoContinue,
+		onSubagentAutoContinueChange,
+		linkCrossWorkspace,
+		onLinkCrossWorkspaceChange,
+		linkAutoContinue,
+		onLinkAutoContinueChange,
+		query,
+	} = props;
+	const q = query.trim().toLowerCase();
+	const matches = (...texts: string[]) => !q || texts.some((text) => text.toLowerCase().includes(q));
+
+	const clampDepth = (value: number) => Math.max(0, Math.min(MAX_DEPTH, Math.round(value || 0)));
+	const depthChain =
+		subagentMaxDepth === 0
+			? "当前已禁止派发子代理（spawn_subagent 会直接报错）。"
+			: `主对话(0) → ${Array.from({ length: subagentMaxDepth }, (_, i) => `子代理(${i + 1})`).join(" → ")}`;
+
+	const toggleRow = (
+		id: string,
+		title: string,
+		desc: string,
+		checked: boolean,
+		onChange: (value: boolean) => void,
+	) => (
+		<div className="settings-row" key={id} data-collab-row={id}>
+			<div className="row-main">
+				<div className="row-title-line">
+					<span className="row-title">{title}</span>
+					<span className={`badge ${checked ? "green" : ""}`}>{checked ? "已开启" : "已关闭"}</span>
+				</div>
+				<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
+					{desc}
+				</div>
+			</div>
+			<div className="row-side">
+				<button
+					type="button"
+					role="switch"
+					aria-checked={checked}
+					aria-label={title}
+					className={`switch${checked ? " on" : ""}`}
+					onClick={() => onChange(!checked)}
+				/>
+			</div>
+		</div>
+	);
+
+	return (
+		<div className="settings-panel collab-panel">
+			<header className="settings-main-head">
+				<div className="settings-title-wrap">
+					<h2 className="settings-title">协作</h2>
+					<span className="settings-tok">子代理 · 对话间交流</span>
+				</div>
+			</header>
+
+			{depthSectionVisible(subagentMaxDepth, query, matches) && (
+				<section className="settings-group">
+					<div className="settings-group-head">
+						<span className="settings-group-title">子代理</span>
+						<span className="settings-group-meta">spawn_subagent / cancel_subagent / list_subagents / wait_subagent</span>
+					</div>
+					<div className="settings-rows">
+						<div className="settings-row" data-collab-row="subagent-depth">
+							<div className="row-main">
+								<div className="row-title-line">
+									<span className="row-title">子代理嵌套深度上限</span>
+									<span className="badge accent">深度 {subagentMaxDepth}</span>
+								</div>
+								<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
+									主对话可以派发子代理，子代理也可以继续派发下级子代理，最多嵌套到这一层。设为 0 表示禁止派发子代理。默认 3，修改后下一轮对话生效。
+								</div>
+								<div className="faint mono" style={{ fontSize: 11.5, marginTop: 4 }}>
+									{depthChain}
+								</div>
+							</div>
+							<div className="row-side">
+								<div className="collab-depth-control">
+									<button
+										type="button"
+										className="icon-btn sm"
+										aria-label="减少嵌套深度"
+										disabled={subagentMaxDepth <= 0}
+										onClick={() => onSubagentMaxDepthChange(clampDepth(subagentMaxDepth - 1))}
+									>
+										<Icon name="minus" size={12} />
+									</button>
+									<input
+										className="input collab-depth-input"
+										type="number"
+										min={0}
+										max={MAX_DEPTH}
+										step={1}
+										value={subagentMaxDepth}
+										aria-label="子代理嵌套深度上限"
+										onChange={(e) => onSubagentMaxDepthChange(clampDepth(Number(e.target.value)))}
+									/>
+									<button
+										type="button"
+										className="icon-btn sm"
+										aria-label="增加嵌套深度"
+										disabled={subagentMaxDepth >= MAX_DEPTH}
+										onClick={() => onSubagentMaxDepthChange(clampDepth(subagentMaxDepth + 1))}
+									>
+										<Icon name="plus" size={12} />
+									</button>
+								</div>
+							</div>
+						</div>
+						{matches("自动继续", "后台子代理", "通知", "subagent", "background", "auto") &&
+							toggleRow(
+								"subagent-auto",
+								"后台子代理完成后自动继续主对话",
+								"后台子代理（background: true）结束时，把结果投入当前对话并自动发起一轮对话，让主代理据此继续推进或向用户汇报。关闭后只在输入框上方提示「待处理通知」，点击「继续对话」才会交给主代理。",
+								subagentAutoContinue,
+								onSubagentAutoContinueChange,
+							)}
+					</div>
+				</section>
+			)}
+
+			{matches("对话间", "跨工作区", "对话回复", "link", "conversation", "workspace", "自动继续", "通知") && (
+				<section className="settings-group">
+					<div className="settings-group-head">
+						<span className="settings-group-title">对话间交流</span>
+						<span className="settings-group-meta">list_conversations / read_conversation / send_to_conversation / start_conversation</span>
+					</div>
+					<div className="settings-rows">
+						{toggleRow(
+							"link-cross",
+							"允许跨工作区对话交流",
+							"关闭时，代理只能发现并联系同一工作区内的对话；开启后，list_conversations / read_conversation / send_to_conversation / start_conversation 可以跨项目（包括远程 SSH 项目）使用。无论开关如何，每封来信都会以「对话来信」的形式显示在目标对话里，用户始终可见。",
+							linkCrossWorkspace,
+							onLinkCrossWorkspaceChange,
+						)}
+						{toggleRow(
+							"link-auto",
+							"异步对话回复到达后自动继续对话",
+							"wait:false 发出的消息、或等待超时/中止后才到达的回复会进入当前对话的收件箱；开启时自动发起一轮对话让代理处理回复，关闭时只在输入框上方提示未读通知。",
+							linkAutoContinue,
+							onLinkAutoContinueChange,
+						)}
+					</div>
+				</section>
+			)}
+		</div>
+	);
+}
+
+function depthSectionVisible(maxDepth: number, query: string, matches: (...texts: string[]) => boolean): boolean {
+	return (
+		maxDepth >= 0 &&
+		(matches("子代理", "嵌套", "深度", "subagent", "depth", "spawn") || query.trim().length === 0)
+	);
+}

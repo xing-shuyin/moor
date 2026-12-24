@@ -1,0 +1,84 @@
+/* ------------------------------ Top bar 后台任务 button + modal ------------------------------ */
+.bg-tasks-btn { position: relative; }
+.bg-tasks-badge {
+	position: absolute;
+	top: -4px;
+	right: -4px;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: var(--accent);
+	color: var(--on-accent, #08130f);
+	font-size: 9.5px;
+	font-weight: 700;
+	line-height: 15px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+.bg-tasks-body { display: flex; flex-direction: column; gap: 8px; }
+.bg-tasks-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 34px 16px;
+	color: var(--text-faint);
+	font-size: 12.5px;
+	text-align: center;
+}
+.bg-tasks-empty small { max-width: 360px; font-size: 11px; line-height: 1.55; }
+.bg-task-list { display: flex; flex-direction: column; gap: 6px; }
+.bg-task-card {
+	border: 1px solid var(--border-soft);
+	border-radius: 10px;
+	background: var(--glow-03);
+	overflow: hidden;
+}
+.bg-task-card.running { border-color: color-mix(in srgb, var(--accent) 28%, var(--border-soft)); }
+.bg-task-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.bg-task-row-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 0;
+	background: none;
+	border: none;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.bg-task-status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--text-faint); }
+.bg-task-status-dot.running { background: var(--accent); box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent); animation: pulse 1.6s ease-in-out infinite; }
+.bg-task-status-dot.exited { background: var(--green); }
+.bg-task-status-dot.failed { background: var(--red); }
+.bg-task-status-dot.stopped { background: var(--text-faint); }
+.bg-task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bg-task-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bg-task-name { font-size: 12.5px; font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bg-task-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--text-faint); }
+.bg-task-state.running { color: var(--accent); }
+.bg-task-state.exited { color: var(--green); }
+.bg-task-state.failed { color: var(--red-text); }
+.bg-task-id { font-size: 10px; opacity: 0.75; }
+.bg-task-cmd { font-size: 11px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-task-error { font-size: 11px; color: var(--red-text); }
+.bg-task-expand { flex: none; margin-top: 3px; color: var(--icon-muted); }
+.bg-task-row-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.bg-task-detail { border-top: 1px solid var(--border-soft); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--code-bg); }
+.bg-task-detail-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 10.5px; color: var(--text-faint); }
+.bg-task-output {
+	margin: 0;
+	font-family: var(--mono);
+	font-size: 11.5px;
+	line-height: 1.55;
+	color: var(--code-text);
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-height: 260px;
+	overflow: auto;
+}
+.bg-tasks-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }

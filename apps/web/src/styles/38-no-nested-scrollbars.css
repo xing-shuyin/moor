@@ -1,0 +1,60 @@
+/* ------------------------------ No nested scrollbars: expanded details grow with the page scroll ------------------------------ */
+/* Chat message detail cards (normal full cards + capsule inline cards): no inner vertical scrolling.
+   Exception: tool argument/result blocks and thinking text keep a bounded max-height and scroll inside
+   (see 25-tool-details.css), so long outputs never stretch a card without limit; copy still copies the full text. */
+.block-body,
+.block-body.detail-body {
+	max-height: none;
+	overflow: visible;
+}
+.capsule-body.tool-detail-card {
+	max-height: none;
+	overflow: visible;
+}
+.capsule-body.thinking-card {
+	max-height: none;
+	overflow: hidden;
+}
+.subagent-summary pre {
+	max-height: none;
+	overflow: visible;
+}
+
+/* Task list strip grows instead of clipping with its own scrollbar. */
+.todo-list {
+	max-height: none;
+	overflow: visible;
+}
+
+/* Settings detail blocks: let the settings panel do the scrolling. */
+.row-content,
+.tool-schema {
+	max-height: none;
+	overflow: visible;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.tool-schema {
+	max-height: none;
+	white-space: pre-wrap;
+}
+
+/* File preview (inline sidebar + fullscreen dialog): only the preview body scrolls; code/markdown grow inside it. */
+.right-preview-body .code-view,
+.file-fullscreen-content .code-view {
+	overflow: visible;
+	flex: 1 0 auto;
+	min-height: auto;
+}
+.right-preview-body .preview-surface,
+.file-fullscreen-content .preview-surface {
+	overflow: visible;
+	flex: 1 0 auto;
+	min-height: auto;
+}
+.right-preview-body .preview-surface .md-body,
+.file-fullscreen-content .preview-surface .md-body {
+	overflow-y: visible;
+	flex: none;
+	min-height: 0;
+}

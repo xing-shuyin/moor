@@ -1,0 +1,53 @@
+/* ==========================================================================
+   File list: selection actions ("引用到对话 / 复制路径 / 复制名称")
+   ========================================================================== */
+.file-row.selected .row-actions {
+	display: inline-flex;
+}
+.right-selection-bar {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	margin: 0 8px 6px;
+	padding: 3px 3px 3px 8px;
+	border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+	border-radius: 7px;
+	background: var(--accent-soft);
+	color: var(--text-dim);
+	min-width: 0;
+}
+.right-selection-bar > svg {
+	flex: none;
+}
+.right-selection-bar .ellipsis {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	color: var(--text);
+	margin-left: 3px;
+}
+
+/* Bottom bar display-mode text (plain text trigger, opens the mode menu upward) */
+.statusbar .display-mode-dropdown .chip {
+	background: transparent;
+	border-color: transparent;
+	padding: 0;
+	gap: 3px;
+	height: auto;
+	border-radius: 4px;
+	color: var(--text-faint);
+	font-family: var(--sans);
+	font-size: inherit;
+	line-height: 1.35;
+}
+.statusbar .display-mode-dropdown .chip:hover:not(:disabled) {
+	background: transparent;
+	border-color: transparent;
+	color: var(--text);
+}
+.display-mode-text {
+	white-space: nowrap;
+}

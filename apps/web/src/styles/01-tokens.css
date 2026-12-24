@@ -1,0 +1,312 @@
+/* ==========================================================================
+   App web UI — Pure Flow theme system (Silk Dark / Silk Light, ported from the
+   original app/pi-web-ui themes) + layout & component styles.
+   All colors come from tokens; components must not hardcode surface colors.
+   ========================================================================== */
+
+:root,
+:root[data-theme="silk-dark"] {
+	color-scheme: dark;
+	--flow-mesh-a: rgba(52, 211, 153, 0.08);
+	--flow-mesh-b: rgba(148, 163, 184, 0.08);
+	--flow-glass-edge: rgba(255, 255, 255, 0.08);
+	--bg: #15171c;
+	--bg-elev: #1d2027;
+	--bg-elev2: #242830;
+	--border: rgba(255, 255, 255, 0.08);
+	--border-soft: rgba(255, 255, 255, 0.045);
+	--text: #f3f4f6;
+	--text-strong: #ffffff;
+	--text-dim: #b6bdc8;
+	--text-faint: #9ba3b0;
+	/* Icon ink: near-pure white on dark (near-black on light) so glyphs stay crisp against muted text. */
+	--icon: #f3f4f6;
+	--icon-strong: #ffffff;
+	--icon-muted: #c9d0da;
+	--accent: #34d399;
+	--accent-hover: #6ee7b7;
+	--accent-contrast: #06281e;
+	--accent-soft: rgba(52, 211, 153, 0.14);
+	--green: #34d399;
+	--green-soft: rgba(52, 211, 153, 0.14);
+	--red: #f87171;
+	--red-text: #f87171;
+	--red-soft: rgba(248, 113, 113, 0.14);
+	--amber: #fbbf24;
+	--amber-text: #fbbf24;
+	--amber-soft: rgba(251, 191, 36, 0.12);
+	--blue: #60a5fa;
+	--blue-soft: rgba(96, 165, 250, 0.15);
+	--info-blue: #60a5fa;
+	--plugin-purple: #c084fc;
+	--link: #34d399;
+	--link-hover: #6ee7b7;
+	--md-strong: #ffffff;
+	--md-code-head: #171a20;
+	--md-inline-bg: rgba(255, 255, 255, 0.07);
+	--md-inline-border: rgba(255, 255, 255, 0.07);
+	--md-quote-bg: rgba(52, 211, 153, 0.07);
+	--md-table-head: rgba(255, 255, 255, 0.055);
+	--md-table-stripe: rgba(255, 255, 255, 0.022);
+	--md-mark-bg: rgba(251, 191, 36, 0.28);
+	--md-canvas-bg: #1a1d23;
+	--code-bg: #101216;
+	--code-text: #f3f4f6;
+	--tooltip-bg: #242830;
+	--scroll-thumb: rgba(255, 255, 255, 0.18);
+	--scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+	--bg-elev3: rgba(255, 255, 255, 0.06);
+	--sunken-bg: rgba(0, 0, 0, 0.45);
+	--glow-015: rgba(255, 255, 255, 0.02);
+	--glow-025: rgba(255, 255, 255, 0.04);
+	--glow-03: rgba(255, 255, 255, 0.05);
+	--glow-04: rgba(255, 255, 255, 0.07);
+	--glow-05: rgba(255, 255, 255, 0.09);
+	--glow-12: rgba(255, 255, 255, 0.14);
+	--glow-18: rgba(255, 255, 255, 0.2);
+	--glow-22: rgba(255, 255, 255, 0.26);
+	--glow-38: rgba(255, 255, 255, 0.42);
+	--control-fg: #f3f4f6;
+	--control-bg: rgba(36, 40, 48, 0.85);
+	--control-border: rgba(255, 255, 255, 0.1);
+	--topbar-bg: rgba(21, 23, 28, 0.72);
+	--statusbar-bg: rgba(21, 23, 28, 0.72);
+	--panel-bg: rgba(21, 23, 28, 0.7);
+	--card-bg: rgba(29, 32, 39, 0.76);
+	--chip-bg: rgba(255, 255, 255, 0.055);
+	--inputbox-bg: rgba(29, 32, 39, 0.74);
+	--menu-bg: rgba(27, 30, 37, 0.94);
+	--send-blue: #34d399;
+	--on-send-blue: #06281e;
+	--send-blue-hover: #6ee7b7;
+	--stop-red: #ef4444;
+	--on-stop-red: #ffffff;
+	--stop-red-hover: #dc2626;
+	--switch-bg-off: #2e333d;
+	--switch-border-off: #4b5563;
+	--switch-knob: #f3f4f6;
+	--brand-grad-a: #f3f4f6;
+	--brand-grad-b: #34d399;
+	--hl-keyword: #f472b6;
+	--hl-title: #38bdf8;
+	--hl-attr: #fbbf24;
+	--hl-string: #34d399;
+	--hl-builtin: #c084fc;
+	--hl-comment: #8b929e;
+	--hl-tag: #60a5fa;
+	--shadow-color: rgba(0, 0, 0, 0.5);
+	--term-bg: #121419;
+	--term-fg: #f3f4f6;
+	--term-cursor: #34d399;
+	--term-selection: rgba(52, 211, 153, 0.25);
+	--term-black: #1d2027;
+	--term-red: #f87171;
+	--term-green: #34d399;
+	--term-yellow: #fbbf24;
+	--term-blue: #60a5fa;
+	--term-magenta: #c084fc;
+	--term-cyan: #38bdf8;
+	--term-white: #f3f4f6;
+	--term-bright-black: #6b7280;
+	--term-bright-red: #fca5a5;
+	--term-bright-green: #6ee7b7;
+	--term-bright-yellow: #fde68a;
+	--term-bright-blue: #93c5fd;
+	--term-bright-magenta: #e9d5ff;
+	--term-bright-cyan: #7dd3fc;
+	--term-bright-white: #ffffff;
+}
+
+:root[data-theme="silk-light"] {
+	color-scheme: light;
+	--flow-mesh-a: rgba(16, 185, 129, 0.08);
+	--flow-mesh-b: rgba(100, 116, 139, 0.09);
+	--flow-glass-edge: rgba(255, 255, 255, 0.9);
+	--bg: #fafafa;
+	--bg-elev: #ffffff;
+	--bg-elev2: #f4f4f5;
+	--border: rgba(17, 24, 39, 0.08);
+	--border-soft: rgba(17, 24, 39, 0.045);
+	--text: #111827;
+	--text-strong: #0b1220;
+	--text-dim: #3f4a5a;
+	--text-faint: #5c6878;
+	--icon: #111827;
+	--icon-strong: #000000;
+	--icon-muted: #374151;
+	--accent: #059669;
+	--accent-hover: #047857;
+	--accent-contrast: #ffffff;
+	--accent-soft: rgba(5, 150, 105, 0.1);
+	--green: #047857;
+	--green-soft: rgba(5, 150, 105, 0.12);
+	--red: #dc2626;
+	--red-text: #dc2626;
+	--red-soft: rgba(220, 38, 38, 0.1);
+	--amber: #b45309;
+	--amber-text: #b45309;
+	--amber-soft: rgba(180, 83, 9, 0.1);
+	--blue: #1d4ed8;
+	--blue-soft: rgba(29, 78, 216, 0.1);
+	--info-blue: #1d4ed8;
+	--plugin-purple: #6d28d9;
+	--link: #047857;
+	--link-hover: #065f46;
+	--md-strong: #111827;
+	--md-code-head: #e9eaee;
+	--md-inline-bg: rgba(17, 24, 39, 0.055);
+	--md-inline-border: rgba(17, 24, 39, 0.06);
+	--md-quote-bg: rgba(5, 150, 105, 0.06);
+	--md-table-head: rgba(17, 24, 39, 0.045);
+	--md-table-stripe: rgba(17, 24, 39, 0.018);
+	--md-mark-bg: rgba(250, 204, 21, 0.45);
+	--md-canvas-bg: #f6f7f9;
+	--code-bg: #f1f2f4;
+	--code-text: #111827;
+	--tooltip-bg: #ffffff;
+	--scroll-thumb: rgba(17, 24, 39, 0.14);
+	--scroll-thumb-hover: rgba(17, 24, 39, 0.28);
+	--bg-elev3: rgba(17, 24, 39, 0.045);
+	--sunken-bg: rgba(15, 23, 42, 0.06);
+	--glow-015: rgba(17, 24, 39, 0.015);
+	--glow-025: rgba(17, 24, 39, 0.025);
+	--glow-03: rgba(17, 24, 39, 0.03);
+	--glow-04: rgba(17, 24, 39, 0.04);
+	--glow-05: rgba(17, 24, 39, 0.05);
+	--glow-12: rgba(17, 24, 39, 0.1);
+	--glow-18: rgba(17, 24, 39, 0.14);
+	--glow-22: rgba(17, 24, 39, 0.18);
+	--glow-38: rgba(17, 24, 39, 0.28);
+	--control-fg: #111827;
+	--control-bg: rgba(255, 255, 255, 0.85);
+	--control-border: rgba(17, 24, 39, 0.08);
+	--topbar-bg: rgba(250, 250, 250, 0.72);
+	--statusbar-bg: rgba(250, 250, 250, 0.72);
+	--panel-bg: rgba(250, 250, 250, 0.7);
+	--card-bg: rgba(255, 255, 255, 0.78);
+	--chip-bg: rgba(17, 24, 39, 0.04);
+	--inputbox-bg: rgba(255, 255, 255, 0.76);
+	--menu-bg: rgba(255, 255, 255, 0.94);
+	--send-blue: #059669;
+	--on-send-blue: #ffffff;
+	--send-blue-hover: #047857;
+	--stop-red: #dc2626;
+	--on-stop-red: #ffffff;
+	--stop-red-hover: #b91c1c;
+	--switch-bg-off: #7c8695;
+	--switch-border-off: #66707d;
+	--switch-knob: #ffffff;
+	--brand-grad-a: #111827;
+	--brand-grad-b: #059669;
+	--hl-keyword: #be185d;
+	--hl-title: #0369a1;
+	--hl-attr: #b45309;
+	--hl-string: #047857;
+	--hl-builtin: #6d28d9;
+	--hl-comment: #6b7280;
+	--hl-tag: #1d4ed8;
+	--shadow-color: rgba(15, 23, 42, 0.18);
+	--term-bg: #f8fafc;
+	--term-fg: #111827;
+	--term-cursor: #059669;
+	--term-selection: rgba(5, 150, 105, 0.18);
+	--term-black: #1e293b;
+	--term-red: #dc2626;
+	--term-green: #059669;
+	--term-yellow: #b45309;
+	--term-blue: #2563eb;
+	--term-magenta: #7c3aed;
+	--term-cyan: #0891b2;
+	--term-white: #f8fafc;
+	--term-bright-black: #64748b;
+	--term-bright-red: #ef4444;
+	--term-bright-green: #10b981;
+	--term-bright-yellow: #d97706;
+	--term-bright-blue: #3b82f6;
+	--term-bright-magenta: #8b5cf6;
+	--term-bright-cyan: #06b6d4;
+	--term-bright-white: #ffffff;
+}
+
+:root {
+	/* Prefer variable-weight system faces first (Segoe UI Variable / PingFang SC / Noto Sans SC)
+	   so medium (500) and semibold (600+) weights render as real weights instead of snapping to bold. */
+	--sans:
+		"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "PingFang SC", "Hiragino Sans GB",
+		"Noto Sans SC", "Microsoft YaHei", Helvetica, Arial, sans-serif;
+	--mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+	--fs-9-5: 9.5px;
+	--fs-10: 10px;
+	--fs-10-5: 10.5px;
+	--fs-11: 11px;
+	--fs-11-5: 11.5px;
+	--fs-12: 12px;
+	--fs-12-5: 12.5px;
+	--fs-13: 13px;
+	--fs-13-5: 13.5px;
+	--fs-14: 14px;
+	--fs-14-5: 14.5px;
+	--topbar-h: 44px;
+	--left-w: 240px;
+	--right-w: 240px;
+	/* Chat transcript optical alignment: structural markers / card borders sit on a left rail (x = 0),
+	   all prose, list bodies, pills and card contents start on the body axis at --chat-rail. */
+	--chat-rail: 18px;
+	--chat-optical: 2px;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: var(--fs-14);
+	font-weight: 500;
+	line-height: 1.6;
+	overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+	font-family: inherit;
+	font-weight: inherit;
+}
+
+::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--scroll-thumb);
+	border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--scroll-thumb-hover);
+}
+
+.app {
+	height: 100vh;
+	display: flex;
+	flex-direction: column;
+	background:
+		radial-gradient(860px 620px at 78% 15%, var(--flow-mesh-a), transparent 62%),
+		radial-gradient(760px 580px at 18% 85%, var(--flow-mesh-b), transparent 60%),
+		var(--bg);
+	color: var(--text);
+	overflow: hidden;
+}

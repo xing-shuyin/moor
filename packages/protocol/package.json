@@ -1,0 +1,16 @@
+{
+	"name": "@app/protocol",
+	"version": "0.1.0",
+	"description": "Shared request/response/event contracts between the App server and web client.",
+	"type": "module",
+	"license": "MIT",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		}
+	},
+	"dependencies": {
+		"zod": "^3.25.0"
+	}
+}

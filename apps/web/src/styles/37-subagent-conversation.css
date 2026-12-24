@@ -1,0 +1,36 @@
+/* ------------------------------ Subagent as a normal conversation (main-area view) ------------------------------ */
+.subagent-conversation { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.subagent-view-head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--border-soft);
+	background: var(--panel-bg);
+}
+.subagent-view-head .spacer { flex: 1; }
+.subagent-view-icon { color: var(--plugin-purple); flex: none; }
+.subagent-view-title { font-size: 13px; font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.subagent-view-meta { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+.subagent-conversation .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.subagent-composer { display: flex; flex-direction: column; gap: 2px; }
+.subagent-composer-input {
+	width: 100%;
+	border: none;
+	outline: none;
+	background: transparent;
+	resize: none;
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	line-height: 1.55;
+	padding: 8px 12px 2px;
+	min-height: 44px;
+	max-height: 160px;
+}
+.subagent-composer-input::placeholder { color: var(--text-faint); }
+.subagent-composer .composer-tools { padding: 0 8px 6px; }
+.subagent-error-banner { align-items: center; margin: 6px 0; }
+.subagent-error-banner .btn { flex: none; display: inline-flex; align-items: center; gap: 4px; }

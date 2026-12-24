@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对话列表条目 · 样式提案</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --chat-rail:18px; --chat-optical:2px;
+  --mono:"Cascadia Code","JetBrains Mono",Consolas,"SFMono-Regular",Menlo,monospace;
+  --sans:"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#131519; --card:#181b21; --surface:#1c1f26;
+  --border:rgba(255,255,255,.085); --border-soft:rgba(255,255,255,.05);
+  --text:#f3f4f6; --text-strong:#ffffff; --text-dim:#b6bdc8; --text-faint:#8d95a3;
+  --accent:#34d399; --accent-soft:rgba(52,211,153,.14);
+  --md-inline-bg:rgba(255,255,255,.07); --md-inline-border:rgba(255,255,255,.07);
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#eef0f3; --card:#ffffff; --surface:#fafafa;
+  --border:rgba(17,24,39,.09); --border-soft:rgba(17,24,39,.055);
+  --text:#111827; --text-strong:#0b1220; --text-dim:#3f4a5a; --text-faint:#5c6878;
+  --accent:#059669; --accent-soft:rgba(5,150,105,.1);
+  --md-inline-bg:rgba(17,24,39,.055); --md-inline-border:rgba(17,24,39,.06);
+}
+html,body{margin:0}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;min-height:100vh}
+
+/* ---------- page chrome (preview only, not part of the design) ---------- */
+.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 22px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--border-soft)}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 40%,#38bdf8));display:inline-flex;align-items:center;justify-content:center;color:#06281e;flex:none}
+.logo svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
+.bar h1{margin:0;font-size:14.5px;font-weight:650;letter-spacing:-.01em}
+.bar p{margin:1px 0 0;font-size:11.5px;color:var(--text-faint)}
+.bar .grow{flex:1}
+.btn{font:inherit;font-size:11.5px;font-weight:600;color:var(--text);background:color-mix(in srgb,var(--text) 6%,transparent);border:1px solid var(--border);border-radius:9px;padding:6px 11px;cursor:pointer;transition:.15s}
+.btn:hover{background:color-mix(in srgb,var(--text) 10%,transparent)}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-dim);cursor:pointer;user-select:none;padding:6px 8px;border-radius:9px}
+.chk:hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
+.chk input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+@media (max-width:680px){.bar p{display:none}.bar{padding:10px 14px}}
+
+main{max-width:1400px;margin:0 auto;padding:18px 22px 40px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:18px}
+@media (max-width:520px){main{padding:12px 10px 28px}.grid{grid-template-columns:1fr}}
+
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.card.rec{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 14%,transparent),0 24px 46px -32px color-mix(in srgb,var(--accent) 55%,transparent)}
+.card-top{padding:14px 16px 0}
+.card-t{display:flex;align-items:center;gap:9px;min-width:0}
+.k{width:24px;height:24px;border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);display:inline-flex;align-items:center;justify-content:center;font:700 12px var(--mono);flex:none}
+.cname{font-size:13.5px;font-weight:650;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cname small{font-weight:500;color:var(--text-faint);font-size:11.5px;margin-left:5px}
+.chip-rec{margin-left:auto;flex:none;font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--accent);background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);padding:2px 7px;border-radius:999px}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.tags span{font-size:10.5px;color:var(--text-dim);background:color-mix(in srgb,var(--text) 5%,transparent);border:1px solid var(--border-soft);padding:2px 8px;border-radius:999px;white-space:nowrap}
+.desc{margin:8px 0 0;font-size:11.8px;line-height:1.68;color:var(--text-dim)}
+.excerpt-wrap{padding:12px 14px 14px;flex:1;display:flex}
+.excerpt{position:relative;flex:1;min-width:0;background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:16px 18px 18px 16px;overflow:hidden}
+body.guides .excerpt::after{content:"";position:absolute;z-index:5;top:0;bottom:0;left:calc(16px + var(--chat-rail) - 1px);border-left:1px dashed color-mix(in srgb,#f43f5e 62%,transparent);pointer-events:none}
+
+details.hint{margin:0 14px 14px;border-top:1px dashed var(--border-soft);padding-top:10px}
+details.hint summary{cursor:pointer;font-size:11px;color:var(--text-faint);list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
+details.hint summary::-webkit-details-marker{display:none}
+details.hint summary::before{content:"▸";font-size:10px;transition:transform .15s}
+details.hint[open] summary::before{transform:rotate(90deg)}
+details.hint pre{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border-soft);font:11px/1.65 var(--mono);color:var(--text-dim);overflow-x:auto;white-space:pre}
+.note{margin:22px auto 0;max-width:900px;text-align:center;font-size:11.5px;line-height:1.8;color:var(--text-faint)}
+.note code{font-family:var(--mono);font-size:10.8px;background:color-mix(in srgb,var(--text) 6%,transparent);padding:1px 5px;border-radius:4px}
+
+/* ---------- shared markdown mock (mirrors 06-chat-messages.css) ---------- */
+.md{position:relative;padding-left:var(--chat-rail);font-size:14px;line-height:1.62;letter-spacing:.012em;color:var(--text);word-break:break-word}
+.md>:first-child{margin-top:0}
+.md>:last-child{margin-bottom:0}
+.md h2,.md h3{margin:1.02em 0 .48em;line-height:1.4;font-weight:650;color:var(--text-strong);letter-spacing:.01em}
+.md h2{position:relative;font-size:1.26em;padding-bottom:.3em;border-bottom:1px solid var(--border-soft)}
+.md h2::before{content:"";position:absolute;left:calc(-1 * var(--chat-rail));top:.2em;bottom:.52em;width:3px;border-radius:3px;background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 30%,transparent))}
+.md h3{font-size:1.1em}
+.md p{margin:.62em 0;line-height:1.72}
+.md strong{font-weight:650;color:var(--text-strong)}
+.md code{font-family:var(--mono);font-size:.88em}
+.md :not(pre)>code{background:var(--md-inline-bg);border:1px solid var(--md-inline-border);border-radius:5px;padding:.1em .4em;color:color-mix(in srgb,var(--text) 88%,var(--accent));margin-left:calc(-1 * var(--chat-optical));white-space:break-spaces;word-break:break-word}
+.md ul,.md ol{margin:.55em 0;padding:0;list-style:none}
+.md li{position:relative;margin:.3em 0;line-height:1.7}
+
+/* =====================================================================
+   A · 轨道刻度 Rail Tick  (recommended)
+   ===================================================================== */
+.md.vA ul{margin:.6em 0}
+.md.vA ul>li{margin:.66em 0}
+.md.vA ul>li::before{content:"";position:absolute;left:calc(1.5px - var(--chat-rail) - 1px);top:.26em;bottom:.26em;width:2px;border-radius:2px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 88%,transparent),color-mix(in srgb,var(--accent) 36%,transparent))}
+.md.vA ol{margin:.6em 0}
+.md.vA ol>li{margin:.5em 0}
+.md.vA ol>li::before{content:counter(list-item) ".";position:absolute;right:calc(100% + 3px);top:0;color:color-mix(in srgb,var(--accent) 92%,var(--text));font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* =====================================================================
+   B · 圆点细线 Dot & Divider
+   ===================================================================== */
+.md.vB ul,.md.vB ol{margin:.35em 0}
+.md.vB li{margin:0;padding:.54em 0}
+.md.vB li + li::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--text) 13%,transparent),color-mix(in srgb,var(--text) 4%,transparent) 55%,transparent 92%)}
+.md.vB ul>li::before{content:"";position:absolute;left:calc(1.5px - var(--chat-rail) - 3px);top:calc(.54em + .85em - 3px);width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
+.md.vB ol>li::before{content:counter(list-item) ".";position:absolute;right:calc(100% + 3px);top:.54em;color:color-mix(in srgb,var(--accent) 92%,var(--text));font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* =====================================================================
+   C · 圆点导引 Dot & Leader
+   ===================================================================== */
+.md.vC ul,.md.vC ol{margin:.62em 0}
+.md.vC li{margin:.58em 0}
+.md.vC ul>li::before{content:"";position:absolute;left:calc(1.5px - var(--chat-rail) - 3px);top:calc(.85em - 3px);width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}
+.md.vC ul>li::after{content:"";position:absolute;left:calc(8px - var(--chat-rail));top:calc(.85em - .5px);width:calc(var(--chat-rail) - 10px);height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 55%,transparent),color-mix(in srgb,var(--accent) 8%,transparent))}
+.md.vC ol>li::before{content:counter(list-item) ".";position:absolute;right:calc(100% + 3px);top:0;color:color-mix(in srgb,var(--accent) 92%,var(--text));font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* =====================================================================
+   D · 条目卡片 Item Cards
+   ===================================================================== */
+.md.vD ul,.md.vD ol{margin:.68em 0}
+.md.vD li{margin:.42em 0;margin-left:calc(4px - var(--chat-rail));padding:7px 11px 7px 14px;border-radius:10px;background:color-mix(in srgb,var(--text) 3.4%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 5.5%,transparent);transition:background .15s ease}
+.md.vD li:hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
+.md.vD ul>li::before{content:"";position:absolute;left:3px;top:calc(7px + .85em - 3px);width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2.5px color-mix(in srgb,var(--accent) 14%,transparent)}
+.md.vD ol>li::before{content:counter(list-item) ".";position:absolute;right:calc(100% - 12px);top:7px;color:color-mix(in srgb,var(--accent) 92%,var(--text));font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* =====================================================================
+   E · 序号徽标 Number Badges
+   ===================================================================== */
+.md.vE ul,.md.vE ol{margin:.68em 0}
+.md.vE li{margin:.55em 0}
+.md.vE ul>li::before,.md.vE ol>li::before{content:counter(list-item);position:absolute;left:calc(-1 * var(--chat-rail));top:4px;width:15px;height:16px;display:flex;align-items:center;justify-content:center;border-radius:5px;background:color-mix(in srgb,var(--accent) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 26%,transparent);color:var(--accent);font-family:var(--mono);font-size:10px;font-weight:650;line-height:1;font-variant-numeric:tabular-nums}
+
+/* =====================================================================
+   F · 时间线导轨 Timeline Rail
+   ===================================================================== */
+.md.vF ul{position:relative;margin:.68em 0}
+.md.vF ul::before{content:"";position:absolute;left:calc(1px - var(--chat-rail));top:.35em;bottom:.35em;width:1px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--text) 16%,transparent) 12%,color-mix(in srgb,var(--text) 16%,transparent) 88%,transparent)}
+.md.vF ul>li{margin:.58em 0}
+.md.vF ul>li::before{content:"";position:absolute;left:calc(1.5px - var(--chat-rail) - 3px);top:calc(.85em - 3px);width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2.5px var(--surface)}
+.md.vF ol{margin:.62em 0}
+.md.vF ol>li{margin:.5em 0}
+.md.vF ol>li::before{content:counter(list-item) ".";position:absolute;right:calc(100% + 3px);top:0;color:color-mix(in srgb,var(--accent) 92%,var(--text));font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="logo"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
+  <div>
+    <h1>对话列表条目 · 样式提案</h1>
+    <p>同一段真实内容 · 6 个方向 · 正文全部保持 18px 左对齐轴，只重构条目的标记与间距</p>
+  </div>
+  <span class="grow"></span>
+  <label class="chk"><input type="checkbox" id="guideChk"><span>显示正文轴</span></label>
+  <button class="btn" id="themeBtn" type="button">浅色预览</button>
+</header>
+
+<main>
+  <div class="grid">
+
+    <section class="card rec">
+      <div class="card-top">
+        <div class="card-t"><span class="k">A</span><div class="cname">轨道刻度<small>Rail Tick</small></div><span class="chip-rec">推荐</span></div>
+        <div class="tags"><span>左轨道渐隐竖条</span><span>换行自动成组</span><span>与标题竖线同语言</span></div>
+        <p class="desc">把圆点换成一根贴着条目高度的 2px 渐隐竖条：多行条目从首行到末行都在竖条右侧，条目之间的留白把竖条自然断开。延续 h2 装饰条 / 引用竖线的「左轨道」语言，最克制，也最不会看串行。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vA"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>ul > li { margin: .66em 0; }
+ul > li::before {
+  position: absolute;
+  left: calc(1.5px - var(--chat-rail) - 1px); /* 中心落在 1.5px 轨道轴 */
+  top: .26em; bottom: .26em;
+  width: 2px; border-radius: 2px;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--accent) 88%, transparent),
+    color-mix(in srgb, var(--accent) 36%, transparent));
+}</pre></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div class="card-t"><span class="k">B</span><div class="cname">圆点细线<small>Dot &amp; Divider</small></div></div>
+        <div class="tags"><span>6px 光晕圆点</span><span>渐隐细分隔线</span><span>边界最明确</span></div>
+        <p class="desc">圆点略放大并加一圈柔光，条目之间画一条从正文轴向右渐隐的 1px 细线。边界一眼可见，像规格表一样整齐；代价是行间多了一层水平线。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vB"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>li { padding: .54em 0; margin: 0; }
+li + li::after {           /* 分隔线 */
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--text) 13%, transparent),
+    transparent 92%);
+}
+ul > li::before {          /* 圆点 + 光晕 */
+  left: calc(1.5px - var(--chat-rail) - 3px);
+  top: calc(.54em + .85em - 3px);
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}</pre></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div class="card-t"><span class="k">C</span><div class="cname">圆点导引<small>Dot &amp; Leader</small></div></div>
+        <div class="tags"><span>圆点 + 短引线</span><span>加大条目间距</span><span>最轻量</span></div>
+        <p class="desc">圆点与正文之间补一条 8px 的渐隐细引线，把标记和这一条的首行明确连起来；条目标记仍悬浮在轨道上，续行靠间距归属。最轻，不加任何分隔线或底色。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vC"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>li { margin: .58em 0; }
+ul > li::before { /* 6px 圆点 + 3px 光晕，top: calc(.85em - 3px) */ }
+ul > li::after {  /* 指向正文的短引线 */
+  content: ""; position: absolute;
+  left: calc(8px - var(--chat-rail));
+  top: calc(.85em - .5px);
+  width: calc(var(--chat-rail) - 10px); height: 1px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--accent) 55%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent));
+}</pre></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div class="card-t"><span class="k">D</span><div class="cname">条目卡片<small>Item Cards</small></div></div>
+        <div class="tags"><span>浅底圆角面板</span><span>文字仍在 18px 轴</span><span>区分度最高</span></div>
+        <p class="desc">每个条目是一张极浅的圆角面板：从轨道内 4px 延伸到右侧，圆点收进卡片里，正文通过 14px 内边距仍然落在 18px 正文轴。适合行内代码很多、内容密集的改动清单；视觉重量也最大。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vD"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>li {
+  margin: .42em 0; margin-left: calc(4px - var(--chat-rail));
+  padding: 7px 11px 7px 14px;          /* 4 + 14 = 18px 正文轴 */
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 3.4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 5.5%, transparent);
+}
+ul > li::before {
+  left: 3px; top: calc(7px + .85em - 3px);   /* 6px 圆点 + 光晕 */
+}</pre></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div class="card-t"><span class="k">E</span><div class="cname">序号徽标<small>Number Badges</small></div></div>
+        <div class="tags"><span>15px 等宽数字</span><span>软底徽标</span><span>定位最快</span></div>
+        <p class="desc">轨道里放 15px 的等宽数字小徽标，无序列也编号（用原生 counter(list-item)，有序列表同样适配）。每个条目自带序号，扫读定位最快；但真正无序的并列项可能会被读成步骤。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vE"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>li::before {
+  content: counter(list-item);
+  position: absolute; left: calc(-1 * var(--chat-rail)); top: 4px;
+  width: 15px; height: 16px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent);
+  font: 650 10px/1 var(--mono); font-variant-numeric: tabular-nums;
+}</pre></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div class="card-t"><span class="k">F</span><div class="cname">时间线导轨<small>Timeline Rail</small></div></div>
+        <div class="tags"><span>贯通轨道细线</span><span>节点圆点</span><span>时间线感</span></div>
+        <p class="desc">整组列表共用一条渐隐的轨道细线，每个条目在首行落一个带底色描边的节点，像一条紧凑的时间线。整体感强；条目很多或列表很长时，线条会一直延伸到末尾。</p>
+      </div>
+      <div class="excerpt-wrap"><div class="excerpt"><div class="md vF"></div></div></div>
+      <details class="hint"><summary>关键 CSS</summary><pre>ul { position: relative; }
+ul::before {               /* 贯通细线 */
+  content: ""; position: absolute;
+  left: calc(1px - var(--chat-rail));
+  top: .35em; bottom: .35em; width: 1px;
+  background: linear-gradient(180deg, transparent,
+    color-mix(in srgb, var(--text) 16%, transparent) 12%,
+    color-mix(in srgb, var(--text) 16%, transparent) 88%,
+    transparent);
+}
+ul > li::before {          /* 节点：用面板底色描边把线“断开” */
+  left: calc(1.5px - var(--chat-rail) - 3px); top: calc(.85em - 3px);
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--surface);
+}</pre></details>
+    </section>
+
+  </div>
+  <p class="note">共同点：不改 Markdown 结构，只用 <code>li</code> 与其 <code>::before / ::after</code>；<code>li</code> 正文始终与段落、标题共用 <code>--chat-rail: 18px</code> 正文轴，换行续行也落在同一轴上。颜色全部取现有 token（<code>--accent</code> / <code>--text</code> / <code>--surface</code>），深色、浅色主题通用。</p>
+</main>
+
+<template id="tpl">
+  <h2>本轮改动</h2>
+  <p><strong>新文件</strong> <code>server/universal/turn-checkpoint.ts</code></p>
+  <ul>
+    <li><code>checkpointTurn(host, turn)</code>：把在飞的流式段（去空思考块、按需去标记）与待定工具结果以 <code>updatedAt: now</code> 落盘；只对当前回合、非临时对话、未销毁时生效</li>
+    <li><code>scheduleTurnCheckpoint(host, turn)</code>：2s 防抖，已有计时器不重复安排</li>
+    <li>端口 <code>TurnCheckpointHost</code>（<code>isDisposed</code> / <code>isCurrentTurn</code> / <code>store</code>）</li>
+    <li><code>UniversalSession</code> 两个方法变为委托</li>
+  </ul>
+  <p><strong>一处判断</strong>：扫描时发现 10 个「只出现一次」的私有方法看似死代码，但它们是 <code>const host = this as unknown as UniversalTurnRunHost</code> 这类结构化端口的一部分，由其它文件动态调用——确认后未删除。</p>
+  <h3>棘轮与文档</h3>
+  <ul>
+    <li>行数棘轮基线 3024 → <strong>3000</strong>（正好 3000 行）</li>
+    <li><code>docs/project-outline.md</code> 与设计记录已更新</li>
+  </ul>
+  <ol>
+    <li>落盘内容：写入检查点并更新 <code>updatedAt</code></li>
+    <li>跳过条件：临时对话 / 已销毁 / 非当前回合</li>
+    <li>2s 防抖：已有计时器不重复安排</li>
+  </ol>
+</template>
+
+<script>
+(function(){
+  var tpl = document.getElementById('tpl').innerHTML;
+  document.querySelectorAll('.md').forEach(function(el){ el.innerHTML = tpl; });
+  var root = document.documentElement;
+  var btn = document.getElementById('themeBtn');
+  function syncBtn(){ btn.textContent = root.dataset.theme === 'dark' ? '浅色预览' : '深色预览'; }
+  btn.addEventListener('click', function(){
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    syncBtn();
+  });
+  syncBtn();
+  document.getElementById('guideChk').addEventListener('change', function(e){
+    document.body.classList.toggle('guides', e.target.checked);
+  });
+})();
+</script>
+</body>
+</html>

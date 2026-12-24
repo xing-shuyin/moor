@@ -1,0 +1,49 @@
+/* ==========================================================================
+   Sidebar drag-resize handles (left + right sidebars)
+   ========================================================================== */
+.panel-resizer {
+	position: relative;
+	width: 0;
+	flex: none;
+	z-index: 60;
+	cursor: col-resize;
+	touch-action: none;
+}
+.panel-resizer::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -1px;
+	width: 2px;
+	background: transparent;
+	transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.panel-resizer::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -5px;
+	width: 10px;
+}
+.panel-resizer:hover::before,
+.panel-resizer.dragging::before {
+	background: var(--accent);
+	box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+body.panel-resizing,
+body.panel-resizing * {
+	cursor: col-resize !important;
+	user-select: none !important;
+}
+.panel-resize-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 900;
+	cursor: col-resize;
+}
+/* A user-dragged right sidebar keeps its width for every tab, including the terminal tab. */
+.layout.right-custom .right-panel.terminal-active {
+	width: var(--right-w);
+}

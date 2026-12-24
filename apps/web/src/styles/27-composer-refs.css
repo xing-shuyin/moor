@@ -1,0 +1,140 @@
+/* ==========================================================================
+   Composer references: tag row above the editor + atomic inline tokens
+   ========================================================================== */
+.composer-editor {
+	display: block;
+	overflow-y: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	cursor: text;
+	outline: none;
+}
+.composer-editor:empty::before {
+	content: attr(data-placeholder);
+	color: var(--text-faint);
+	pointer-events: none;
+}
+.composer-editor[contenteditable="false"] {
+	opacity: 0.65;
+	cursor: default;
+}
+.composer-refs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+	margin-bottom: 2px;
+}
+.composer-ref-tag {
+	display: inline-flex;
+	align-items: center;
+	height: 23px;
+	max-width: 240px;
+	min-width: 0;
+	border-radius: 7px;
+	border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border-soft));
+	background: var(--accent-soft);
+	color: var(--text-dim);
+	overflow: hidden;
+}
+.composer-ref-tag.kind-dir {
+	border-color: color-mix(in srgb, var(--amber) 25%, var(--border-soft));
+	background: var(--amber-soft);
+}
+.composer-ref-tag.kind-other {
+	border-color: var(--border);
+	background: var(--glow-04);
+}
+.ref-tag-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	height: 100%;
+	padding: 0 3px 0 7px;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font-family: var(--sans);
+	font-size: 11.5px;
+	line-height: 1;
+	cursor: pointer;
+}
+.ref-tag-main:hover {
+	color: var(--text);
+}
+.composer-ref-tag.kind-dir .ref-tag-main,
+.composer-ref-tag.kind-other .ref-tag-main {
+	cursor: default;
+}
+.ref-tag-main > svg {
+	flex: none;
+	color: var(--accent);
+}
+.composer-ref-tag.kind-dir .ref-tag-main > svg {
+	color: var(--amber-text);
+}
+.ref-tag-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+.ref-tag-remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 100%;
+	flex: none;
+	border: none;
+	background: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+.ref-tag-remove:hover {
+	color: var(--red-text);
+	background: var(--red-soft);
+}
+.ref-token {
+	display: inline-block;
+	white-space: nowrap;
+	padding: 0 5px;
+	margin: 0 1px;
+	border-radius: 5px;
+	border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+	background: var(--accent-soft);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 11.5px;
+	line-height: 1.55;
+	vertical-align: baseline;
+	cursor: pointer;
+	user-select: none;
+}
+.ref-token.kind-dir {
+	color: var(--amber-text);
+	border-color: color-mix(in srgb, var(--amber) 25%, transparent);
+	background: var(--amber-soft);
+	cursor: default;
+}
+.ref-token.kind-other {
+	color: var(--text-dim);
+	border-color: var(--border);
+	background: var(--glow-04);
+	cursor: default;
+}
+
+.composer-ref-tag.kind-conversation {
+	border-color: color-mix(in srgb, var(--accent) 28%, var(--border-soft));
+	background: var(--accent-soft);
+}
+.ref-token.kind-conversation {
+	color: var(--accent-text);
+	border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+	background: var(--accent-soft);
+	cursor: pointer;
+}
+.composer-ref-tag.kind-conversation .ref-tag-main {
+	cursor: pointer;
+}

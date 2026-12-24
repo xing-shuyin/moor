@@ -1,0 +1,16 @@
+{
+	"name": "@app/engine",
+	"version": "0.1.0",
+	"description": "App standalone agent engine — micro-kernel + ports runtime. Host injects every IO port (including ModelTransport).",
+	"type": "module",
+	"license": "MIT",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		}
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	}
+}

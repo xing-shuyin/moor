@@ -1,0 +1,38 @@
+/* ==========================================================================
+   Global auto-positioned tooltip (replaces CSS pseudo-element tooltips)
+   ========================================================================== */
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+	content: none !important;
+	display: none !important;
+}
+.global-tooltip {
+	position: fixed;
+	z-index: 1200;
+	max-width: min(320px, calc(100vw - 12px));
+	padding: 4px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--border-soft);
+	background: var(--tooltip-bg);
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 11.5px;
+	font-weight: 500;
+	line-height: 1.4;
+	letter-spacing: 0;
+	text-transform: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+	box-shadow: 0 6px 18px var(--shadow-color);
+	animation: tip-in 0.06s ease-out;
+}
+.sidebar-footer .foot-tools {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 4px 6px;
+	margin-bottom: 2px;
+	border-bottom: 1px solid var(--border-soft);
+}

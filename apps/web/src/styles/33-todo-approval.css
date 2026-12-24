@@ -1,0 +1,108 @@
+/* ------------------------------ Todo strip / approval card / line drag ------------------------------ */
+.todo-strip {
+	margin-bottom: 8px;
+	border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+	border-radius: 12px;
+	background: var(--card-bg);
+	padding: 6px 10px 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+.todo-strip-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+}
+.todo-strip-toggle {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1;
+	min-width: 0;
+	background: none;
+	border: none;
+	color: var(--text-strong);
+	font-size: 12px;
+	padding: 2px 0;
+	cursor: pointer;
+	text-align: left;
+}
+.todo-strip-toggle > svg:first-child { color: var(--accent); flex: none; }
+.todo-strip-close {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: none;
+	border-radius: 6px;
+	background: none;
+	color: var(--text-dim);
+	cursor: pointer;
+}
+.todo-strip-close:hover:not(:disabled) {
+	background: var(--glow-04);
+	color: var(--text-strong);
+}
+.todo-strip-close:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.todo-strip-error {
+	flex: none;
+	font-size: 11px;
+	color: var(--red);
+	white-space: nowrap;
+}
+.todo-strip-title { font-weight: 600; }
+.todo-strip-count { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.todo-progress { flex: none; width: 90px; height: 4px; border-radius: 999px; background: var(--glow-04); overflow: hidden; }
+.todo-progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s ease; }
+.todo-strip-toggle .spacer { flex: 1; }
+.todo-list { display: flex; flex-direction: column; gap: 3px; max-height: 148px; overflow: auto; padding-right: 2px; }
+.todo-item { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; line-height: 1.5; color: var(--text); padding: 1px 0; }
+.todo-mark {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	margin-top: 1px;
+	border-radius: 50%;
+	border: 1.5px solid var(--control-border);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--accent-contrast);
+}
+.todo-item.in_progress .todo-mark { border-color: var(--accent); color: var(--accent); }
+.todo-item.completed .todo-mark { background: var(--accent); border-color: var(--accent); }
+.todo-item.completed .todo-text { color: var(--text-faint); text-decoration: line-through; }
+.todo-item.in_progress .todo-text { color: var(--text-strong); font-weight: 500; }
+.todo-text { min-width: 0; word-break: break-word; }
+
+.approval-card { border-color: color-mix(in srgb, var(--amber) 46%, var(--border)); }
+.approval-head { color: var(--amber); }
+.approval-body { display: flex; flex-direction: column; gap: 6px; }
+.approval-reason { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--amber-text); line-height: 1.5; }
+.approval-reason > svg { flex: none; margin-top: 2px; }
+.approval-command {
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--sunken-bg);
+	border: 1px solid var(--border-soft);
+	color: var(--code-text);
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-height: 140px;
+	overflow: auto;
+}
+
+.code-lines,
+.code-line { user-select: none; -webkit-user-select: none; }

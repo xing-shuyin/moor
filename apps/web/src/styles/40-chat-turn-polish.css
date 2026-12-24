@@ -1,0 +1,11 @@
+.retry-hint { color: var(--amber); }
+
+/* Capsule (极简) assistant turn: tight flow across rows and across tool steps. */
+.msg.msg-assistant.assistant-flow { margin: 2px 0 0; }
+.assistant-flow .capsule-flow { gap: 4px 5px; margin-top: 0; margin-bottom: 0; }
+.assistant-flow .capsule-flow > .capsule-body { margin-bottom: 4px; }
+.assistant-flow .text-block + .capsule-flow { margin-top: 1px; }
+.assistant-flow .capsule-flow + .text-block { margin-top: 3px; }
+.assistant-flow .capsule-flow + .text-block + .capsule-flow { margin-top: 1px; }
+.assistant-flow .text-block + .capsule-flow + .capsule-flow { margin-top: 1px; }
+.assistant-flow .msg-actions { margin-top: 0; min-height: 20px; }

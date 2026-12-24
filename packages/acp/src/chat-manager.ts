@@ -1,0 +1,877 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import type * as acp from "@agentclientprotocol/sdk";
+import { startAcpChatWorker, type ChatWorkerHandle, type StartChatWorkerOptions } from "./chat-runner.js";
+import { defaultHome } from "./config.js";
+import { extractPermissionWarning, normalizeDialectUpdate } from "./dialects.js";
+import { GatewayError, errorMessage } from "./errors.js";
+import type { RunOutcome } from "./runner.js";
+import { normalizeChatConfigOptions } from "./session-config.js";
+import { JsonStore } from "./store.js";
+import type {
+	AcpChatRecord,
+	ApprovalOption,
+	ChatApprovalRecord,
+	ChatTurnRecord,
+	GatewayConfig,
+	PermissionPolicy,
+	ProfileConfig,
+	TaskEvent,
+	TaskStatus,
+	ToolCallRecord,
+} from "./types.js";
+
+export interface CreateChatInput {
+	agent: string;
+	prompt: string;
+	cwd?: string;
+	/** Optional per-chat turn timeout override (ms); defaults to config.limits.taskTimeoutMs. */
+	timeoutMs?: number;
+	/** Optional permission policy override for this chat; defaults to the profile's permissionPolicy. */
+	permissionPolicy?: PermissionPolicy;
+}
+
+export interface RespondChatApprovalInput {
+	optionId?: string;
+	cancel?: boolean;
+}
+
+export interface ChatManagerOptions {
+	/** Test/embedding seam: replace the persistent worker factory. */
+	workerFactory?: (options: StartChatWorkerOptions) => ChatWorkerHandle;
+}
+
+interface ActiveTurnState {
+	chatId: string;
+	turnId: string;
+	cancelReason: "user" | "timeout" | "shutdown" | null;
+	timeout: NodeJS.Timeout | null;
+	timeoutMs: number;
+}
+
+interface ApprovalWaiter {
+	resolve: (response: acp.RequestPermissionResponse) => void;
+	timer: NodeJS.Timeout;
+}
+
+const CHAT_LIMIT_MAX = 500;
+const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "error", "cancelled"]);
+
+function isTerminal(status: TaskStatus): boolean {
+	return TERMINAL_STATUSES.has(status);
+}
+
+function newId(prefix: string): string {
+	return `${prefix}_${randomBytes(8).toString("hex")}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function asString(value: unknown): string | undefined {
+	return typeof value === "string" ? value : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function titleFromPrompt(prompt: string): string {
+	const line = (prompt.trim().split(/\r?\n/, 1)[0] ?? "").replace(/\s+/g, " ").trim();
+	if (!line) return "ACP 对话";
+	return line.length > 72 ? `${line.slice(0, 72)}…` : line;
+}
+
+function autoPermissionResponse(options: ApprovalOption[], policy: "allow" | "deny"): acp.RequestPermissionResponse {
+	const prefs = policy === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
+	const prefix = policy === "allow" ? "allow" : "reject";
+	let picked: ApprovalOption | undefined;
+	for (const kind of prefs) {
+		picked = options.find((option) => option.kind === kind);
+		if (picked) break;
+	}
+	if (!picked) picked = options.find((option) => option.kind.startsWith(prefix));
+	if (!picked) return { outcome: { outcome: "cancelled" } };
+	return { outcome: { outcome: "selected", optionId: picked.optionId } };
+}
+
+function appendCapped(current: string, addition: string, max: number): string {
+	if (!addition) return current;
+	if (addition.length >= max) return addition.slice(-max);
+	const next = current + addition;
+	return next.length > max ? next.slice(-max) : next;
+}
+
+/**
+ * Independent ACP chat manager: persistent worker session per chat, multi-turn transcripts, native
+ * approvals and its own ledger (`chats.json`). It never touches GatewayManager tasks, ChatRuntime,
+ * the App engine, the event bus or the user's normal conversation transcripts.
+ */
+export class ChatManager {
+	private readonly chats = new Map<string, AcpChatRecord>();
+	private readonly workers = new Map<string, ChatWorkerHandle>();
+	private readonly chatPolicies = new Map<string, PermissionPolicy>();
+	private readonly chatTimeouts = new Map<string, number>();
+	private readonly activeTurns = new Map<string, ActiveTurnState>();
+	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
+	private readonly store: JsonStore<AcpChatRecord[]>;
+	private readonly home: string;
+	private readonly workerFactory: (options: StartChatWorkerOptions) => ChatWorkerHandle;
+	private saveTimer: NodeJS.Timeout | null = null;
+	private initialized = false;
+	private shuttingDown = false;
+
+	constructor(
+		public readonly config: GatewayConfig,
+		home = defaultHome(),
+		options: ChatManagerOptions = {},
+	) {
+		this.home = home;
+		this.workerFactory = options.workerFactory ?? startAcpChatWorker;
+		this.store = new JsonStore<AcpChatRecord[]>(resolve(home, "chats.json"), () => []);
+	}
+
+	async init(): Promise<void> {
+		const saved = await this.store.read().catch((error) => {
+			console.warn(`[acp-gateway] failed to read chat ledger: ${errorMessage(error)}`);
+			return [] as AcpChatRecord[];
+		});
+		const now = Date.now();
+		let changed = false;
+		if (Array.isArray(saved)) {
+			for (const raw of saved) {
+				const chat = this.normalizeStoredChat(raw, now);
+				if (!chat || this.chats.has(chat.id)) continue;
+				this.chats.set(chat.id, chat);
+				for (const turn of chat.turns) {
+					if (isTerminal(turn.status)) continue;
+					turn.status = "error";
+					turn.error = "service restarted before turn completed";
+					turn.finishedAt = now;
+					turn.result = turn.output;
+					this.emitTurn(chat, turn, { kind: "task_failed", status: "error", text: turn.error });
+					changed = true;
+				}
+				for (const approval of chat.approvals) {
+					if (approval.status !== "pending") continue;
+					approval.status = "cancelled";
+					approval.response = { outcome: "cancelled" };
+					changed = true;
+				}
+			}
+		}
+		this.initialized = true;
+		if (changed) await this.flushSave();
+	}
+
+	private normalizeTurn(raw: Record<string, unknown>, now: number): ChatTurnRecord | null {
+		if (typeof raw.id !== "string") return null;
+		const status: TaskStatus = raw.status === "queued" || raw.status === "running" || raw.status === "done" || raw.status === "error" || raw.status === "cancelled" ? raw.status : "error";
+		const turn: ChatTurnRecord = {
+			id: raw.id,
+			prompt: asString(raw.prompt) ?? "",
+			status,
+			createdAt: asNumber(raw.createdAt) ?? now,
+			output: asString(raw.output) ?? "",
+			thinking: asString(raw.thinking) ?? "",
+			tools: Array.isArray(raw.tools) ? (raw.tools.filter(isRecord) as unknown as ToolCallRecord[]) : [],
+			events: Array.isArray(raw.events) ? (raw.events as TaskEvent[]).filter((event) => event && typeof event === "object" && typeof event.seq === "number") : [],
+		};
+		const startedAt = asNumber(raw.startedAt);
+		const finishedAt = asNumber(raw.finishedAt);
+		const stopReason = asString(raw.stopReason);
+		const error = asString(raw.error);
+		const result = asString(raw.result);
+		if (startedAt !== undefined) turn.startedAt = startedAt;
+		if (finishedAt !== undefined) turn.finishedAt = finishedAt;
+		if (raw.plan !== undefined) turn.plan = raw.plan;
+		if (raw.usage !== undefined) turn.usage = raw.usage;
+		if (stopReason !== undefined) turn.stopReason = stopReason;
+		if (error !== undefined) turn.error = error;
+		if (result !== undefined) turn.result = result;
+		return turn;
+	}
+
+	private normalizeApproval(raw: Record<string, unknown>, chatId: string): ChatApprovalRecord | null {
+		if (typeof raw.id !== "string") return null;
+		const status: ChatApprovalRecord["status"] =
+			raw.status === "pending" || raw.status === "answered" || raw.status === "cancelled" || raw.status === "timeout" ? raw.status : "cancelled";
+		const options: ApprovalOption[] = Array.isArray(raw.options)
+			? raw.options
+					.filter(isRecord)
+					.map((item) => ({ optionId: String(item.optionId ?? ""), name: String(item.name ?? item.optionId ?? ""), kind: String(item.kind ?? "") }))
+					.filter((option) => option.optionId.length > 0)
+			: [];
+		const approval: ChatApprovalRecord = {
+			id: raw.id,
+			chatId,
+			turnId: asString(raw.turnId) ?? "",
+			sessionId: asString(raw.sessionId) ?? "",
+			title: asString(raw.title) ?? "Permission request",
+			options,
+			createdAt: asNumber(raw.createdAt) ?? Date.now(),
+			status,
+		};
+		if (raw.toolCall !== undefined) approval.toolCall = raw.toolCall;
+		const warning = asString(raw.warning);
+		if (warning && warning.trim()) approval.warning = warning;
+		if (raw.response && typeof raw.response === "object") approval.response = raw.response as ChatApprovalRecord["response"];
+		return approval;
+	}
+
+	private normalizeStoredChat(raw: unknown, now: number): AcpChatRecord | null {
+		if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.agent !== "string") return null;
+		const turns = Array.isArray(raw.turns)
+			? raw.turns
+					.filter(isRecord)
+					.map((turn) => this.normalizeTurn(turn, now))
+					.filter((turn): turn is ChatTurnRecord => Boolean(turn))
+			: [];
+		const approvals = Array.isArray(raw.approvals)
+			? raw.approvals
+					.filter(isRecord)
+					.map((approval) => this.normalizeApproval(approval, raw.id as string))
+					.filter((approval): approval is ChatApprovalRecord => Boolean(approval))
+			: [];
+		const chat: AcpChatRecord = {
+			id: raw.id,
+			agent: raw.agent,
+			title: asString(raw.title)?.trim() || "ACP 对话",
+			cwd: asString(raw.cwd) ?? this.config.cwd,
+			createdAt: asNumber(raw.createdAt) ?? now,
+			updatedAt: asNumber(raw.updatedAt) ?? now,
+			turns,
+			approvals,
+		};
+		const sessionId = asString(raw.sessionId);
+		const protocolVersion = asNumber(raw.protocolVersion);
+		const configOptions = normalizeChatConfigOptions(raw.configOptions);
+		if (sessionId) chat.sessionId = sessionId;
+		if (protocolVersion !== undefined) chat.protocolVersion = protocolVersion;
+		if (configOptions.length > 0) chat.configOptions = configOptions;
+		return chat;
+	}
+
+	private getProfile(agent: string): ProfileConfig | undefined {
+		return this.config.profiles.find((profile) => profile.id === agent);
+	}
+
+	private requireChat(chatId: string): AcpChatRecord {
+		const chat = this.chats.get(chatId);
+		if (!chat) throw new GatewayError(404, `chat not found: ${chatId}`);
+		return chat;
+	}
+
+	private isBusy(chat: AcpChatRecord): boolean {
+		return chat.turns.some((turn) => turn.status === "queued" || turn.status === "running");
+	}
+
+	// ---------------------------------------------------------------------
+	// Public read / control API
+
+	listChats(limit = 100): AcpChatRecord[] {
+		const max = Math.min(Math.max(Math.floor(Number.isFinite(limit) ? limit : 100), 1), CHAT_LIMIT_MAX);
+		return [...this.chats.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, max);
+	}
+
+	getChat(chatId: string): AcpChatRecord | null {
+		return this.chats.get(chatId) ?? null;
+	}
+
+	createChat(input: CreateChatInput): AcpChatRecord {
+		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
+		const agent = typeof input.agent === "string" ? input.agent.trim() : "";
+		const prompt = typeof input.prompt === "string" ? input.prompt : "";
+		if (!agent) throw new GatewayError(400, 'missing required field "agent"');
+		const profile = this.getProfile(agent);
+		if (!profile) {
+			const ids = this.config.profiles.map((item) => item.id).join(", ") || "none configured";
+			throw new GatewayError(400, `unknown agent profile "${agent}" (available: ${ids})`);
+		}
+		if (!prompt.trim()) throw new GatewayError(400, 'missing required field "prompt"');
+
+		const base = resolve(this.config.cwd);
+		const requested = typeof input.cwd === "string" && input.cwd.trim() ? input.cwd.trim() : profile.cwd ? profile.cwd : base;
+		const cwd = resolve(base, requested);
+		if (!existsSync(cwd)) throw new GatewayError(400, `working directory does not exist: ${cwd}`);
+		let isDirectory = false;
+		try {
+			isDirectory = statSync(cwd).isDirectory();
+		} catch {}
+		if (!isDirectory) throw new GatewayError(400, `working directory is not a directory: ${cwd}`);
+
+		const rawTimeout = input.timeoutMs;
+		let timeoutMs: number | undefined;
+		if (rawTimeout !== undefined && rawTimeout !== null) {
+			if (typeof rawTimeout !== "number" || !Number.isFinite(rawTimeout)) {
+				throw new GatewayError(400, 'field "timeoutMs" must be a positive number');
+			}
+			timeoutMs = Math.min(Math.max(Math.round(rawTimeout), 1_000), 24 * 60 * 60 * 1000);
+		}
+		const policy = input.permissionPolicy;
+		if (policy !== undefined && policy !== "ask" && policy !== "allow" && policy !== "deny") {
+			throw new GatewayError(400, 'field "permissionPolicy" must be "ask" | "allow" | "deny"');
+		}
+
+		const now = Date.now();
+		const chat: AcpChatRecord = {
+			id: newId("chat"),
+			agent: profile.id,
+			title: titleFromPrompt(prompt),
+			cwd,
+			createdAt: now,
+			updatedAt: now,
+			turns: [],
+			approvals: [],
+		};
+		this.chats.set(chat.id, chat);
+		if (policy !== undefined) this.chatPolicies.set(chat.id, policy);
+		if (timeoutMs !== undefined) this.chatTimeouts.set(chat.id, timeoutMs);
+		this.enqueueTurn(chat, prompt, timeoutMs);
+		return chat;
+	}
+
+	sendPrompt(chatId: string, promptRaw: string): AcpChatRecord {
+		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
+		const chat = this.requireChat(chatId);
+		const prompt = typeof promptRaw === "string" ? promptRaw : "";
+		if (!prompt.trim()) throw new GatewayError(400, 'missing required field "prompt"');
+		if (chat.turns.some((turn) => turn.status === "queued" || turn.status === "running")) {
+			throw new GatewayError(409, "chat is busy; wait for the current turn to finish or cancel it");
+		}
+		this.enqueueTurn(chat, prompt);
+		return chat;
+	}
+
+	cancelChat(chatId: string): AcpChatRecord {
+		const chat = this.requireChat(chatId);
+		const turn = [...chat.turns].reverse().find((item) => item.status === "queued" || item.status === "running");
+		if (!turn) return chat;
+		const state = this.activeTurns.get(turn.id);
+		if (!state || state.cancelReason) return chat;
+		state.cancelReason = "user";
+		this.cancelPendingApprovalsForTurn(chat, turn);
+		this.emitTurn(chat, turn, { kind: "cancel_requested", status: "cancelling", text: "cancel requested" });
+		this.workers.get(chat.id)?.cancel();
+		this.scheduleSave();
+		return chat;
+	}
+
+	/** Change one ACP session config option (model / effort / mode ...) on the live session. */
+	async setConfigOption(chatId: string, configId: string, value: string | boolean): Promise<AcpChatRecord> {
+		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
+		const chat = this.requireChat(chatId);
+		const id = typeof configId === "string" ? configId.trim() : "";
+		if (!id) throw new GatewayError(400, 'missing required field "configId"');
+		if (typeof value !== "string" && typeof value !== "boolean") {
+			throw new GatewayError(400, 'field "value" must be a string or boolean');
+		}
+		if (this.isBusy(chat)) throw new GatewayError(409, "chat is busy; wait for the current turn to finish before changing settings");
+		const profile = this.getProfile(chat.agent);
+		if (!profile) throw new GatewayError(400, `agent profile "${chat.agent}" no longer exists`);
+		const worker = this.ensureWorker(chat, profile);
+		let rawOptions: unknown;
+		try {
+			rawOptions = await worker.setConfigOption(id, value);
+		} catch (error) {
+			throw new GatewayError(400, `failed to set config option "${id}": ${errorMessage(error)}`);
+		}
+		const normalized = normalizeChatConfigOptions(rawOptions);
+		if (normalized.length > 0) chat.configOptions = normalized;
+		chat.updatedAt = Date.now();
+		this.scheduleSave();
+		return chat;
+	}
+
+	/**
+	 * Drop the live worker/session so the next turn starts a fresh agent session. Used after magpie
+	 * rewrites an agent's model configuration (the new process picks it up; the chat ledger is kept).
+	 */
+	restartWorker(chatId: string): AcpChatRecord {
+		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
+		const chat = this.requireChat(chatId);
+		if (this.isBusy(chat)) throw new GatewayError(409, "chat is busy; wait for the current turn to finish");
+		const worker = this.workers.get(chat.id);
+		if (worker) {
+			this.workers.delete(chat.id);
+			worker.close();
+		}
+		delete chat.sessionId;
+		chat.updatedAt = Date.now();
+		this.scheduleSave();
+		return chat;
+	}
+
+	/** Remove a chat from the ledger and close its worker (used for ephemeral host-driven sessions). */
+	deleteChat(chatId: string): boolean {
+		const chat = this.chats.get(chatId);
+		if (!chat) return false;
+		if (chat.turns.some((turn) => turn.status === "queued" || turn.status === "running")) this.cancelChat(chatId);
+		for (const turn of chat.turns) this.cancelPendingApprovalsForTurn(chat, turn);
+		const worker = this.workers.get(chatId);
+		if (worker) {
+			this.workers.delete(chatId);
+			worker.close();
+		}
+		this.chats.delete(chatId);
+		this.chatPolicies.delete(chatId);
+		this.chatTimeouts.delete(chatId);
+		this.scheduleSave();
+		return true;
+	}
+
+	respondApproval(chatId: string, approvalId: string, input: RespondChatApprovalInput): AcpChatRecord {
+		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
+		const chat = this.requireChat(chatId);
+		const approval = chat.approvals.find((item) => item.id === approvalId);
+		if (!approval) throw new GatewayError(404, `approval not found: ${approvalId}`);
+		if (approval.status !== "pending") throw new GatewayError(409, `approval is already ${approval.status}`);
+		let response: acp.RequestPermissionResponse;
+		let selectedOptionId: string | undefined;
+		if (input.cancel) {
+			response = { outcome: { outcome: "cancelled" } };
+		} else {
+			const optionId = typeof input.optionId === "string" ? input.optionId : "";
+			if (!optionId) throw new GatewayError(400, 'missing required field "optionId" (or set "cancel": true)');
+			if (!approval.options.some((option) => option.optionId === optionId)) {
+				throw new GatewayError(400, `unknown optionId "${optionId}" for approval ${approvalId}`);
+			}
+			selectedOptionId = optionId;
+			response = { outcome: { outcome: "selected", optionId } };
+		}
+		approval.status = "answered";
+		approval.response = selectedOptionId !== undefined ? { outcome: "selected", optionId: selectedOptionId } : { outcome: "cancelled" };
+		const waiter = this.approvalWaiters.get(approval.id);
+		if (waiter) {
+			clearTimeout(waiter.timer);
+			this.approvalWaiters.delete(approval.id);
+			waiter.resolve(response);
+		}
+		const turn = chat.turns.find((item) => item.id === approval.turnId);
+		if (turn) {
+			this.emitTurn(chat, turn, {
+				kind: "approval_resolved",
+				approvalId: approval.id,
+				title: approval.title,
+				status: selectedOptionId !== undefined ? "answered" : "cancelled",
+				...(selectedOptionId !== undefined ? { optionId: selectedOptionId } : {}),
+			});
+		}
+		this.scheduleSave();
+		return chat;
+	}
+
+	// ---------------------------------------------------------------------
+	// Turn execution
+
+	private enqueueTurn(chat: AcpChatRecord, prompt: string, timeoutOverrideMs?: number): void {
+		const now = Date.now();
+		const turn: ChatTurnRecord = {
+			id: newId("turn"),
+			prompt,
+			status: "running",
+			createdAt: now,
+			startedAt: now,
+			output: "",
+			thinking: "",
+			tools: [],
+			events: [],
+		};
+		chat.turns.push(turn);
+		chat.updatedAt = now;
+		this.emitTurn(chat, turn, { kind: "task_started", status: "running", text: `started on ${chat.agent}` });
+
+		const timeoutMs = timeoutOverrideMs ?? this.chatTimeouts.get(chat.id) ?? this.config.limits.taskTimeoutMs;
+		const state: ActiveTurnState = { chatId: chat.id, turnId: turn.id, cancelReason: null, timeout: null, timeoutMs };
+		state.timeout = setTimeout(() => {
+			const current = this.activeTurns.get(turn.id);
+			if (!current || current.cancelReason) return;
+			current.cancelReason = "timeout";
+			this.cancelPendingApprovalsForTurn(chat, turn);
+			this.workers.get(chat.id)?.cancel();
+		}, timeoutMs);
+		state.timeout.unref?.();
+		this.activeTurns.set(turn.id, state);
+		this.scheduleSave();
+		void this.runTurn(chat, turn).catch((error) => console.error(`[acp-gateway] chat turn failed: ${errorMessage(error)}`));
+	}
+
+	private ensureWorker(chat: AcpChatRecord, profile: ProfileConfig, turn?: ChatTurnRecord): ChatWorkerHandle {
+		const existing = this.workers.get(chat.id);
+		if (existing) return existing;
+		const worker = this.workerFactory({
+			agent: profile.id,
+			profile,
+			cwd: chat.cwd,
+			onInit: (info) => {
+				chat.protocolVersion = info.protocolVersion;
+				if (turn) {
+					this.emitTurn(chat, turn, {
+						kind: "agent_initialized",
+						raw: { protocolVersion: info.protocolVersion, agentInfo: info.agentInfo, authMethods: info.authMethods },
+					});
+				}
+				this.scheduleSave();
+			},
+			onSession: (sessionId) => {
+				chat.sessionId = sessionId;
+				if (turn) this.emitTurn(chat, turn, { kind: "session_created", text: sessionId });
+				this.scheduleSave();
+			},
+			onConfigOptions: (rawOptions) => {
+				const configOptions = normalizeChatConfigOptions(rawOptions);
+				if (configOptions.length > 0) chat.configOptions = configOptions;
+				if (turn && chat.turns.includes(turn)) {
+					this.emitTurn(chat, turn, {
+						kind: "config_option_update",
+						text: configOptions.map((option) => `${option.id}=${String(option.currentValue)}`).join(", "),
+					});
+				}
+				this.scheduleSave();
+			},
+		});
+		this.workers.set(chat.id, worker);
+		const cleanup = () => {
+			if (this.workers.get(chat.id) === worker) this.workers.delete(chat.id);
+		};
+		worker.closed.then(cleanup, cleanup);
+		return worker;
+	}
+
+	private async runTurn(chat: AcpChatRecord, turn: ChatTurnRecord): Promise<void> {
+		try {
+			const state = this.activeTurns.get(turn.id);
+			if (!state || state.cancelReason) {
+				this.completeTurn(chat, turn, { ok: false, error: "turn cancelled before start" });
+				return;
+			}
+			const profile = this.getProfile(chat.agent);
+			if (!profile) throw new Error(`agent profile "${chat.agent}" no longer exists`);
+			const worker = this.ensureWorker(chat, profile, turn);
+			const outcome = await worker.prompt({
+				prompt: turn.prompt,
+				onUpdate: (update) => this.applyUpdate(chat, turn, update),
+				onPermission: (params) => this.requestPermission(chat, turn, params),
+			});
+			this.completeTurn(chat, turn, { ok: true, outcome });
+		} catch (error) {
+			this.completeTurn(chat, turn, { ok: false, error: errorMessage(error) });
+		}
+	}
+
+	private completeTurn(chat: AcpChatRecord, turn: ChatTurnRecord, result: { ok: true; outcome: RunOutcome } | { ok: false; error: string }): void {
+		const state = this.activeTurns.get(turn.id);
+		if (!state) return;
+		if (state.timeout) clearTimeout(state.timeout);
+		this.activeTurns.delete(turn.id);
+		this.cancelPendingApprovalsForTurn(chat, turn);
+		const reason = state.cancelReason;
+		const now = Date.now();
+		turn.finishedAt = now;
+		chat.updatedAt = now;
+
+		if (reason === "timeout") {
+			turn.status = "error";
+			turn.error = `turn timed out after ${state.timeoutMs}ms`;
+			if (result.ok) turn.stopReason = result.outcome.stopReason;
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_failed", status: "error", text: turn.error });
+		} else if (reason === "user") {
+			turn.status = "cancelled";
+			turn.stopReason = result.ok ? result.outcome.stopReason : "cancelled";
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_cancelled", status: "cancelled", text: "turn cancelled" });
+		} else if (reason === "shutdown") {
+			turn.status = "cancelled";
+			turn.stopReason = "cancelled";
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_cancelled", status: "cancelled", text: "service shut down" });
+		} else if (!result.ok) {
+			turn.status = "error";
+			turn.error = result.error;
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_failed", status: "error", text: result.error });
+		} else {
+			turn.status = "done";
+			turn.stopReason = result.outcome.stopReason;
+			if (result.outcome.protocolVersion) chat.protocolVersion = result.outcome.protocolVersion;
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_finished", status: "done", text: `stopReason=${result.outcome.stopReason}` });
+		}
+		this.scheduleSave();
+	}
+
+	// ---------------------------------------------------------------------
+	// ACP update normalization (per chat turn; mirrors the task ledger's event shapes)
+
+	private emitTurn(chat: AcpChatRecord, turn: ChatTurnRecord, event: Omit<TaskEvent, "seq" | "at">): TaskEvent {
+		const lastSeq = turn.events.length > 0 ? turn.events[turn.events.length - 1]!.seq : 0;
+		const next: TaskEvent = { seq: lastSeq + 1, at: Date.now(), ...event };
+		if (typeof next.text === "string" && next.text.length > 8000) next.text = `${next.text.slice(0, 8000)}…`;
+		turn.events.push(next);
+		const maxEvents = Math.max(1, this.config.limits.maxEvents);
+		if (turn.events.length > maxEvents) turn.events.splice(0, turn.events.length - maxEvents);
+		chat.updatedAt = Date.now();
+		return next;
+	}
+
+	private upsertTool(turn: ChatTurnRecord, update: Record<string, unknown>): ToolCallRecord {
+		const toolCallId = typeof update.toolCallId === "string" ? update.toolCallId : `tool_${turn.tools.length + 1}`;
+		let record = turn.tools.find((tool) => tool.toolCallId === toolCallId);
+		if (!record) {
+			record = { toolCallId, title: typeof update.title === "string" ? update.title : toolCallId };
+			turn.tools.push(record);
+		}
+		if (typeof update.title === "string") record.title = update.title;
+		if ("name" in update && (typeof update.name === "string" || update.name === null)) record.name = typeof update.name === "string" ? update.name : undefined;
+		if ("kind" in update && (typeof update.kind === "string" || update.kind === null)) record.kind = typeof update.kind === "string" ? update.kind : undefined;
+		if ("status" in update && (typeof update.status === "string" || update.status === null)) record.status = typeof update.status === "string" ? update.status : undefined;
+		if ("content" in update) record.content = update.content ?? undefined;
+		if ("locations" in update) record.locations = update.locations ?? undefined;
+		if ("rawInput" in update) record.rawInput = update.rawInput;
+		if ("rawOutput" in update) record.rawOutput = update.rawOutput;
+		record.updatedAt = Date.now();
+		return record;
+	}
+
+	private applyUpdate(chat: AcpChatRecord, turn: ChatTurnRecord, rawUpdate: acp.SessionUpdate): void {
+		const profile = this.getProfile(chat.agent);
+		const update = normalizeDialectUpdate(profile?.dialect, rawUpdate as unknown as Record<string, unknown>);
+		const kind = typeof update?.sessionUpdate === "string" ? update.sessionUpdate : "unknown_update";
+		const limits = this.config.limits;
+		try {
+			switch (kind) {
+				case "agent_message_chunk": {
+					const content = update.content as Record<string, unknown> | undefined;
+					if (content && content.type === "text" && typeof content.text === "string") {
+						turn.output = appendCapped(turn.output, content.text, limits.maxOutputChars);
+						this.emitTurn(chat, turn, { kind, text: content.text });
+					} else {
+						this.emitTurn(chat, turn, { kind, raw: rawUpdate });
+					}
+					break;
+				}
+				case "agent_thought_chunk": {
+					const content = update.content as Record<string, unknown> | undefined;
+					if (content && content.type === "text" && typeof content.text === "string") {
+						turn.thinking = appendCapped(turn.thinking, content.text, limits.maxOutputChars);
+						this.emitTurn(chat, turn, { kind, text: content.text });
+					} else {
+						this.emitTurn(chat, turn, { kind, raw: rawUpdate });
+					}
+					break;
+				}
+				case "user_message_chunk": {
+					const content = update.content as Record<string, unknown> | undefined;
+					const text = content && content.type === "text" && typeof content.text === "string" ? content.text : undefined;
+					this.emitTurn(chat, turn, { kind, ...(text !== undefined ? { text } : { raw: rawUpdate }) });
+					break;
+				}
+				case "tool_call":
+				case "tool_call_update": {
+					const record = this.upsertTool(turn, update);
+					this.emitTurn(chat, turn, {
+						kind,
+						toolCallId: record.toolCallId,
+						title: record.title,
+						...(record.status ? { status: record.status } : {}),
+					});
+					break;
+				}
+				case "plan": {
+					turn.plan = update.entries ?? null;
+					this.emitTurn(chat, turn, { kind, text: `plan (${Array.isArray(update.entries) ? update.entries.length : 0} entries)` });
+					break;
+				}
+				case "plan_update": {
+					const plan = isRecord(update.plan) ? update.plan : undefined;
+					if (plan?.type === "items" && Array.isArray(plan.entries)) {
+						turn.plan = plan.entries;
+						this.emitTurn(chat, turn, { kind, text: `plan_update (${plan.entries.length} entries)` });
+					} else {
+						this.emitTurn(chat, turn, { kind, raw: rawUpdate });
+					}
+					break;
+				}
+				case "plan_removed": {
+					turn.plan = null;
+					this.emitTurn(chat, turn, { kind, text: "plan removed" });
+					break;
+				}
+				case "usage_update": {
+					const { sessionUpdate: _ignored, ...usage } = update;
+					turn.usage = usage;
+					this.emitTurn(chat, turn, { kind, raw: usage });
+					break;
+				}
+				case "config_option_update": {
+					const configOptions = normalizeChatConfigOptions(update.configOptions);
+					if (configOptions.length > 0) chat.configOptions = configOptions;
+					this.emitTurn(chat, turn, {
+						kind,
+						text: configOptions.map((option) => `${option.id}=${String(option.currentValue)}`).join(", "),
+						raw: rawUpdate,
+					});
+					this.scheduleSave();
+					break;
+				}
+				default: {
+					this.emitTurn(chat, turn, { kind, raw: rawUpdate });
+					break;
+				}
+			}
+		} catch (error) {
+			this.emitTurn(chat, turn, { kind: "update_normalization_error", text: errorMessage(error), raw: rawUpdate });
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Approvals
+
+	private async requestPermission(chat: AcpChatRecord, turn: ChatTurnRecord, params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+		const cancelled: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
+		const state = this.activeTurns.get(turn.id);
+		if (!state || turn.status !== "running" || state.cancelReason || this.shuttingDown) return cancelled;
+
+		const options: ApprovalOption[] = Array.isArray(params.options)
+			? params.options
+					.map((option) => ({ optionId: String(option?.optionId ?? ""), name: String(option?.name ?? option?.optionId ?? ""), kind: String(option?.kind ?? "") }))
+					.filter((option) => option.optionId.length > 0)
+			: [];
+		if (options.length === 0) return cancelled;
+
+		const profile = this.getProfile(chat.agent);
+		const warning = extractPermissionWarning(profile?.dialect, params);
+		const approval: ChatApprovalRecord = {
+			id: newId("apr"),
+			chatId: chat.id,
+			turnId: turn.id,
+			sessionId: params.sessionId || chat.sessionId || "",
+			title: params.toolCall?.title || "Permission request",
+			...(params.toolCall ? { toolCall: params.toolCall } : {}),
+			options,
+			...(warning ? { warning } : {}),
+			createdAt: Date.now(),
+			status: "pending",
+		};
+		chat.approvals.push(approval);
+		this.emitTurn(chat, turn, { kind: "approval_requested", approvalId: approval.id, title: approval.title, status: "pending" });
+		this.scheduleSave();
+
+		const policy = this.chatPolicies.get(chat.id) ?? profile?.permissionPolicy ?? "ask";
+		if (policy === "allow" || policy === "deny") {
+			const response = autoPermissionResponse(options, policy);
+			approval.status = "answered";
+			approval.response = response.outcome.outcome === "selected" ? { outcome: "selected", optionId: response.outcome.optionId } : { outcome: "cancelled" };
+			this.emitTurn(chat, turn, {
+				kind: "approval_resolved",
+				approvalId: approval.id,
+				title: approval.title,
+				status: "answered",
+				...(approval.response.outcome === "selected" ? { optionId: approval.response.optionId } : {}),
+			});
+			this.scheduleSave();
+			return response;
+		}
+
+		return new Promise<acp.RequestPermissionResponse>((resolvePromise) => {
+			const timer = setTimeout(() => {
+				if (approval.status !== "pending") return;
+				approval.status = "timeout";
+				this.approvalWaiters.delete(approval.id);
+				this.emitTurn(chat, turn, { kind: "approval_resolved", approvalId: approval.id, title: approval.title, status: "timeout" });
+				this.scheduleSave();
+				resolvePromise(cancelled);
+			}, this.config.limits.permissionTimeoutMs);
+			timer.unref?.();
+			this.approvalWaiters.set(approval.id, { resolve: resolvePromise, timer });
+		});
+	}
+
+	private cancelPendingApprovalsForTurn(chat: AcpChatRecord, turn: ChatTurnRecord): void {
+		for (const approval of chat.approvals) {
+			if (approval.turnId !== turn.id || approval.status !== "pending") continue;
+			approval.status = "cancelled";
+			approval.response = { outcome: "cancelled" };
+			const waiter = this.approvalWaiters.get(approval.id);
+			if (waiter) {
+				clearTimeout(waiter.timer);
+				this.approvalWaiters.delete(approval.id);
+				waiter.resolve({ outcome: { outcome: "cancelled" } });
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Persistence / lifecycle
+
+	private scheduleSave(): void {
+		if (!this.initialized) return;
+		if (this.saveTimer) return;
+		this.saveTimer = setTimeout(() => {
+			this.saveTimer = null;
+			void this.saveNow().catch((error) => console.error(`[acp-gateway] failed to persist chat ledger: ${errorMessage(error)}`));
+		}, 200);
+		this.saveTimer.unref?.();
+	}
+
+	private pruneLocked(): void {
+		const limit = Math.max(50, this.config.limits.retainTasks);
+		if (this.chats.size <= limit) return;
+		const candidates = [...this.chats.values()]
+			.filter((chat) => !chat.turns.some((turn) => turn.status === "queued" || turn.status === "running"))
+			.sort((a, b) => a.updatedAt - b.updatedAt);
+		while (this.chats.size > limit && candidates.length > 0) {
+			const removed = candidates.shift()!;
+			this.chats.delete(removed.id);
+			const worker = this.workers.get(removed.id);
+			if (worker) {
+				this.workers.delete(removed.id);
+				worker.close();
+			}
+		}
+	}
+
+	private async saveNow(): Promise<void> {
+		if (!this.initialized) return;
+		this.pruneLocked();
+		await this.store.write([...this.chats.values()]);
+	}
+
+	async flushSave(): Promise<void> {
+		if (this.saveTimer) {
+			clearTimeout(this.saveTimer);
+			this.saveTimer = null;
+		}
+		await this.saveNow();
+	}
+
+	async shutdown(): Promise<void> {
+		if (this.shuttingDown) return;
+		this.shuttingDown = true;
+		for (const state of this.activeTurns.values()) {
+			if (!state.cancelReason) state.cancelReason = "shutdown";
+		}
+		const workers = [...this.workers.values()];
+		for (const chat of this.chats.values()) {
+			for (const turn of chat.turns) {
+				if (turn.status === "queued" || turn.status === "running") this.cancelPendingApprovalsForTurn(chat, turn);
+			}
+		}
+		if (workers.length > 0) {
+			await Promise.race([Promise.allSettled(workers.map((worker) => worker.closed)), new Promise((resolvePromise) => setTimeout(resolvePromise, 700))]);
+			for (const worker of workers) worker.close();
+			await Promise.race([Promise.allSettled(workers.map((worker) => worker.closed)), new Promise((resolvePromise) => setTimeout(resolvePromise, 300))]);
+		}
+		for (const state of [...this.activeTurns.values()]) {
+			const chat = this.chats.get(state.chatId);
+			const turn = chat?.turns.find((item) => item.id === state.turnId);
+			if (chat && turn) this.completeTurn(chat, turn, { ok: false, error: "service shut down" });
+		}
+		for (const waiter of this.approvalWaiters.values()) clearTimeout(waiter.timer);
+		this.approvalWaiters.clear();
+		await this.flushSave();
+	}
+}

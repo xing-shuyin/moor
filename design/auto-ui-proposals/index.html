@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自动任务 · 样式方案总览</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:#0b0d11;color:#e6e8ec;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
+.top{display:flex;align-items:center;gap:12px;padding:13px 18px 9px;flex:none}
+.mark{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#34d399,#38bdf8);display:inline-flex;align-items:center;justify-content:center;color:#04231a;flex:none}
+.mark svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.top h1{margin:0;font-size:14.5px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.top p{margin:0;font-size:11.5px;color:#8b93a1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .grow{flex:1}
+.hint{font-size:11px;color:#8b93a1;white-space:nowrap}
+.hint b{color:#c9d0da;font-weight:600}
+.tabs{display:flex;gap:8px;padding:4px 18px 10px;flex:none;overflow-x:auto}
+.tab{flex:1;min-width:170px;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.035);color:#c9d0da;border-radius:12px;padding:9px 11px;cursor:pointer;transition:.15s;font:inherit}
+.tab:hover{background:rgba(255,255,255,.065)}
+.tab.on{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28);color:#fff}
+.tab .k{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:750;flex:none;background:rgba(255,255,255,.09);color:#fff}
+.tab.on .k{background:#fff;color:#0b0d11}
+.tab .n{display:flex;flex-direction:column;gap:1px;min-width:0}
+.tab .n b{font-size:12.5px;font-weight:650;white-space:nowrap}
+.tab .n small{font-size:10.5px;color:#8b93a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desc{flex:none;display:flex;align-items:center;gap:10px;padding:0 18px 10px;font-size:11.5px;color:#9aa3b2;min-height:28px}
+.desc .kw{display:flex;gap:5px;flex:none;flex-wrap:wrap}
+.desc .kw span{background:rgba(255,255,255,.07);color:#cdd4de;padding:2px 8px;border-radius:999px;font-size:10.5px;white-space:nowrap}
+.desc .txt{flex:1;min-width:0;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.desc a{flex:none;color:#9fb0ff;text-decoration:none;font-size:11px;border:1px solid rgba(255,255,255,.14);padding:4px 9px;border-radius:7px;white-space:nowrap}
+.desc a:hover{background:rgba(255,255,255,.07);color:#fff}
+.stage{flex:1;min-height:0;padding:0 14px 14px}
+.stage iframe{width:100%;height:100%;border:1px solid rgba(255,255,255,.09);border-radius:14px;background:#0b0d11;display:block}
+@media (max-width:900px){.top p,.hint{display:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="mark"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>
+  <h1>自动任务 · 样式方案提案</h1>
+  <p>4 个方向，同一份真实数据（PI-WEB-UI / Phase 2 重构 / 预算暂停）· 每版都可切 深色/浅色 · 运行中/预算暂停/已完成 · 运行详情/新建任务</p>
+  <span class="grow"></span>
+  <span class="hint">预览工具条不属于设计，仅用于对比：<b>状态 / 视图 / 主题</b></span>
+</div>
+<nav class="tabs" id="tabs">
+  <button class="tab on" data-k="a"><span class="k">A</span><span class="n"><b>静线 · Quiet Lines</b><small>单色细线 · 去卡片化 · 竖向时间线</small></span></button>
+  <button class="tab" data-k="b"><span class="k">B</span><span class="n"><b>流光 · Glow Bento</b><small>玻璃卡片 · Bento 网格 · 会话抽屉</small></span></button>
+  <button class="tab" data-k="c"><span class="k">C</span><span class="n"><b>对话流 · Agent Thread</b><small>聊天原生 · 线程消息 · 底部输入与暂停条</small></span></button>
+  <button class="tab" data-k="d"><span class="k">D</span><span class="n"><b>三栏工作台 · Command Center</b><small>标签页 · 常驻右侧检查器 · 石墨蓝紫</small></span></button>
+</nav>
+<div class="desc">
+  <div class="kw" id="kw"></div>
+  <div class="txt" id="txt"></div>
+  <a id="open" href="a.html" target="_blank" rel="noopener">在新标签页打开 ↗</a>
+</div>
+<div class="stage"><iframe id="frame" src="a.html" title="方案预览"></iframe></div>
+
+<script>
+const DATA = {
+  a: {
+    kw: ["单色细线", "去卡片化", "竖向时间线", "琥珀色只用于救援"],
+    txt: "最克制耐看的一版，接近 Linear 的 issue 详情：徽章减到最少，状态用彩色圆点 + 文字；阶段用三步进度线，时间线是一条竖线串起的节点；留言、章程、交付报告都是同一列里的安静小节。适合长时间盯着不累、希望自动任务“不抢戏”的偏好。"
+  },
+  b: {
+    kw: ["玻璃卡片", "Bento 网格", "渐变光晕", "右侧会话抽屉"],
+    txt: "强调一眼看清状态：顶部 Hero 卡放目标与主操作（暂停救援条就在卡内），中间时间线，右侧「用量与预算 / 阶段 / 留言 / 参考文档」各自成卡；查看会话从右侧滑出抽屉，不打断时间线。适合希望自动任务更像现代仪表盘、状态可视化和完成感更强。"
+  },
+  c: {
+    kw: ["聊天原生", "无卡片", "底部固定输入", "暂停救援条贴近输入", "新建即写第一条消息"],
+    txt: "把自动任务当成一个持续汇报的 AI 协作线程：每个迭代是一条带角色头像的消息，检查结果/交接单/完整会话都是行内折叠；底部固定留言输入，预算暂停时在输入框上方出现救援条（突破上限并继续 / 编辑章程）。与 app 的聊天产品形态最一致，也最容易复用现有对话组件。"
+  },
+  d: {
+    kw: ["三栏工作台", "标签页：时间线/会话/报告/章程", "常驻右侧检查器", "石墨蓝紫强调色"],
+    txt: "把长内容拆进标签页：中间只显示当前要看的（时间线 / 会话 / 报告 / 章程），点「查看会话」直接切到会话页；右侧常驻用量、阶段、留言、文档，不用来回滚动。适合任务周期长、迭代多、需要频繁对照会话与检查项的重度使用。"
+  }
+};
+const frame = document.getElementById("frame");
+const kw = document.getElementById("kw");
+const txt = document.getElementById("txt");
+const open = document.getElementById("open");
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (!b) return;
+  const k = b.dataset.k;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b));
+  frame.src = k + ".html";
+  kw.innerHTML = DATA[k].kw.map(s => `<span>${s}</span>`).join("");
+  txt.textContent = DATA[k].txt;
+  open.href = k + ".html";
+});
+kw.innerHTML = DATA.a.kw.map(s => `<span>${s}</span>`).join("");
+txt.textContent = DATA.a.txt;
+</script>
+</body>
+</html>

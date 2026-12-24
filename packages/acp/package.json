@@ -1,0 +1,19 @@
+{
+	"name": "@app/acp",
+	"version": "0.1.0",
+	"description": "App built-in ACP multi-agent component — runs Claude Code / Codex / Antigravity over ACP behind a small direct tool API (no MCP control plane).",
+	"type": "module",
+	"license": "MIT",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		}
+	},
+	"dependencies": {
+		"@agentclientprotocol/sdk": "^2.15.0"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	}
+}

@@ -1,0 +1,2587 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+	ChatEvent,
+	ChatEventPayload,
+	ChatMessage,
+	ContentBlock,
+	Conversation,
+	ConversationDetail,
+	ConversationEntriesPage,
+	ConversationPermission,
+	FileEntry,
+	InboxItem,
+	InteractionView,
+	MagpieModel,
+	MagpieStatus,
+	PendingUserMessage,
+	QuestionAnswers,
+	SubagentRun,
+	ThinkingLevel,
+	TodoItem,
+	ToolResultMessage,
+	Workspace,
+} from "@app/protocol";
+import { api, errorText } from "../../api";
+import { copyTextDetailed } from "../../clipboard";
+import { playSoundEvent, soundEventForTurnEnd } from "../../sound";
+import { notifyEvent } from "../../notify";
+import { socket } from "../../ws";
+import { Icon } from "../../components/Icon";
+import { Modal } from "../../components/Modal";
+import { Slot } from "../../slots";
+import { toQuietSettings, type DisplaySettings } from "../../display";
+import { entryKey, foldQuiet, plainTextOfMessage, summarizeFold, type MessageEntryRef, type QuietDisplayItem, type QuietSettings } from "../../quiet";
+import { ModelSelect, PermissionSelect } from "../../components/selectors";
+import { nonZeroExitCodeOfToolResult } from "./tool-result";
+import { AssistantFlow, DISABLED_NOCOPY_ACTIONS, LiveBlock, LiveElapsed, LiveThinkingCapsule, LiveToolCapsule, MessageItem, type AssistantLiveTail, type LiveCapsuleTool, type LiveToolMap, type LiveToolState, type MessageItemActions, type MessageDisplay } from "./MessageItem";
+import { LiveThinkingText } from "./ThinkingMarkdown";
+import { MarkdownBody } from "./MarkdownBody";
+import { buildCapsuleRenderItems, finalAssistantEntryIds } from "./capsule-blocks";
+import { ApprovalCard, QuestionCard } from "./QuestionCard";
+import { TodoStrip } from "./TodoStrip";
+import { MessageText } from "./text-refs";
+import { uploadFilesToWorkspace } from "./uploads";
+import { attachmentRawUrl, dataUrlToFile, isImageAttachmentPath } from "../attachments/attachments";
+import { AttachmentPreviewModal } from "../attachments/AttachmentPreviewModal";
+import { useStickyScroll } from "./useStickyScroll";
+import {
+	earliestLoadedSeq,
+	interleaveCompactionMarks,
+	loadedServerCount,
+	mergeCompactionMarks,
+	mergeEarlierEntries,
+	mergeLatestEntries,
+} from "./entry-pages";
+import { CompactionDivider } from "./CompactionDivider";
+import { ScrollJumpButton } from "./ScrollJumpButton";
+import { ComposerMenu, type ComposerMenuRow } from "./ComposerMenu";
+import { ensureBuiltinComposerExtensions } from "./composer-builtins";
+import {
+	getSlashCommand,
+	listSlashCommands,
+	searchMentions,
+	type MentionSuggestion,
+	type SlashCommandContext,
+	type SlashCommandDefinition,
+} from "./composer-registry";
+import { detectComposerTrigger, filterSlashCommands, parseSlashInvocation } from "./composer-triggers";
+import { resolveComposerCapture } from "./composer-focus-capture";
+import { cloneComposerRefs, fetchPromptHistory, recordPromptHistory, type PromptHistoryEntry } from "./prompt-history";
+import { deriveSessionStats, type SessionStats } from "./session-stats";
+import { shortModelName } from "../../format";
+import {
+	caretOffsetInEditor,
+	clearEditor,
+	focusEditorEnd,
+	insertRefToken,
+	insertTextAtCaret,
+	makeComposerRef,
+	makeConversationRef,
+	makeLineRef,
+	newComposerRefId,
+	normalizeEmptyEditor,
+	refIdsInEditor,
+	refKey,
+	removeRefTokenFromEditor,
+	replaceEditorRange,
+	restoreEditor,
+	serializeEditor,
+	type ComposerRef,
+	type ComposerRefRange,
+} from "./composer-refs";
+
+ensureBuiltinComposerExtensions();
+
+const SLASH_SOURCE_LABELS: Record<string, string> = {
+	builtin: "内置",
+	prompt: "模板",
+	skill: "技能",
+	plugin: "插件",
+	extension: "扩展",
+};
+
+type ComposerMenuState =
+	| {
+			kind: "slash";
+			start: number;
+			end: number;
+			query: string;
+			items: SlashCommandDefinition[];
+			index: number;
+	  }
+	| {
+			kind: "at";
+			start: number;
+			end: number;
+			query: string;
+			items: MentionSuggestion[];
+			index: number;
+			loading: boolean;
+	  };
+
+function refsWithFreshIds(refs: readonly ComposerRef[]): ComposerRef[] {
+	return cloneComposerRefs(refs).map((ref) => ({ ...ref, id: newComposerRefId() }));
+}
+
+const NON_TEXT_INPUT_TYPES: ReadonlySet<string> = new Set([
+	"checkbox",
+	"radio",
+	"button",
+	"submit",
+	"reset",
+	"file",
+	"range",
+	"color",
+	"hidden",
+	"image",
+]);
+
+function isTextEditingElement(el: HTMLElement | null): boolean {
+	if (!el) return false;
+	if (el.isContentEditable) return true;
+	if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+	if (el.tagName === "INPUT") return !NON_TEXT_INPUT_TYPES.has((el as HTMLInputElement).type);
+	return Boolean(el.closest("[contenteditable='true']"));
+}
+
+function isSearchInputElement(el: HTMLElement | null): boolean {
+	if (!el || el.tagName !== "INPUT") return false;
+	const input = el as HTMLInputElement;
+	return input.type === "search" || input.hasAttribute("data-search-input");
+}
+
+interface LiveTool {
+	callId: string;
+	name: string;
+	args?: Record<string, unknown>;
+	argsText: string;
+	status: "preparing" | "running" | "done";
+	output?: string;
+	isError?: boolean;
+	/** Timestamp (ms) when tool execution started — duration ticks until the tool ends. */
+	startedAt?: number;
+	/** Final execution duration once the tool finished. */
+	durationMs?: number;
+}
+
+interface LiveState {
+	text: string;
+	thinking: string;
+	tools: LiveTool[];
+	/** Thinking timing for the current step (starts at first thinking delta, ends at first other activity). */
+	thinkingStartedAt?: number;
+	thinkingMs?: number;
+}
+
+const EMPTY_LIVE: LiveState = { text: "", thinking: "", tools: [] };
+
+type PendingDelta =
+	| { type: "text"; delta: string }
+	| { type: "thinking"; delta: string; at: number }
+	| { type: "tool"; callId: string; name: string; delta: string };
+
+/** Mark the in-progress thinking phase as finished (records its duration once). */
+function finalizeThinking(l: LiveState): LiveState {
+	if (l.thinkingStartedAt === undefined || l.thinkingMs !== undefined) return l;
+	return { ...l, thinkingMs: Math.max(0, Date.now() - l.thinkingStartedAt), thinkingStartedAt: undefined };
+}
+
+function toolSummary(args: Record<string, unknown> | undefined): string {
+	if (!args) return "";
+	const path =
+		typeof args.path === "string"
+			? args.path
+			: typeof args.command === "string"
+				? args.command
+				: typeof args.pattern === "string"
+					? args.pattern
+					: "";
+	return path.length > 60 ? `${path.slice(0, 60)}…` : path;
+}
+
+export function QuietFoldRow({
+	item,
+	style,
+	expanded,
+	onToggle,
+	renderEntry,
+}: {
+	item: Extract<QuietDisplayItem, { kind: "fold" }>;
+	style: QuietSettings["style"];
+	expanded: boolean;
+	onToggle: () => void;
+	renderEntry: (entry: MessageEntryRef) => React.ReactNode;
+}) {
+	const summary = summarizeFold(item.entries);
+	const label = `已隐藏 ${summary.total} 条中间过程`;
+	const actionText =
+		summary.actions.length > 0
+			? summary.actions.length <= 3
+				? summary.actions.join(", ")
+				: `${summary.actions.slice(0, 3).join(", ")} +${summary.actions.length - 3}`
+			: summary.thinking > 0
+				? "思考"
+				: "";
+	const display = actionText ? `${label} · ${actionText}` : label;
+	const chips: string[] = [];
+	if (summary.thinking) chips.push(`思考 ${summary.thinking}`);
+	if (summary.tools) chips.push(`工具调用 ${summary.tools}`);
+	if (summary.results) chips.push(`工具结果 ${summary.results}`);
+	const title = chips.length > 0 ? `${display}（${chips.join(" · ")}）` : display;
+
+	return (
+		<>
+			{style === "fold" ? (
+				<button
+					type="button"
+					className={`quiet-fold-toggle${expanded ? " is-open" : ""}`}
+					aria-expanded={expanded}
+					title={title}
+					onClick={onToggle}
+				>
+					<span className="quiet-summary">{display}</span>
+					<Icon name="chevron-right" size={13} className="quiet-fold-chevron" />
+				</button>
+			) : (
+				<div
+					className="quiet-gap"
+					role="button"
+					tabIndex={0}
+					aria-expanded={expanded}
+					aria-label={title}
+					title={title}
+					onClick={onToggle}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" || e.key === " ") {
+							e.preventDefault();
+							onToggle();
+						}
+					}}
+				/>
+			)}
+			{expanded && <div className="turn-tools-trail">{item.entries.map(renderEntry)}</div>}
+		</>
+	);
+}
+
+export interface ChatViewProps {
+	conversationId: string | null;
+	workspace: Workspace | undefined;
+	activeModel: string | null;
+	models: MagpieModel[];
+	onModelChange: (id: string) => void;
+	thinking: ThinkingLevel;
+	onThinkingChange: (level: ThinkingLevel) => void;
+	display: DisplaySettings;
+	magpie: MagpieStatus | null;
+	onOpenMagpie: () => void;
+	onOpenWorkspaces: () => void;
+	onCreateConversation: (permission?: ConversationPermission) => Promise<Conversation>;
+	onSelectConversation: (id: string) => void;
+	onRefreshConversations: () => void;
+	onForkEntry: (entryId: string) => void;
+	notify: (text: string, kind?: "ok" | "error" | "info") => void;
+	onStreamingChange: (streaming: boolean) => void;
+	/** A turn finished in this conversation (including a very fast one the sidebar poll never saw running). */
+	onTurnEnd?: (conversationId: string) => void;
+	/** "引用到对话" from the file list / file preview: insert a reference token (new id triggers the insert). */
+	composerInsert?: { id: number; path: string; kind: "file" | "dir" | "lines" | "conversation"; label?: string; ranges?: ComposerRefRange[] } | null;
+	/** Clicking a referenced file (tag or inline token) previews it in the right sidebar (same preview component). */
+	onPreviewFile?: (path: string) => void;
+	/** Jump from an `acp_start` / `acp_wait` tool detail to the matching ACP conversation viewer. */
+	onOpenAcpTask?: (taskId: string) => void;
+	/** Called after files were uploaded from the composer so the file tree can refresh. */
+	onFilesUploaded?: () => void;
+	/** Open a subagent as a normal conversation in the main area (no modal). */
+	onViewSubagent?: (run: SubagentRun) => void;
+	/** Push derived status-bar stats (context / speeds / cache hit rate) up to the app shell. */
+	onStatsChange?: (stats: SessionStats) => void;
+	/** `/new` slash command: return to a blank new conversation. */
+	onNewConversation?: () => void;
+}
+
+export function ChatView({
+	conversationId,
+	workspace,
+	activeModel,
+	models,
+	onModelChange,
+	thinking,
+	onThinkingChange,
+	display,
+	magpie,
+	onOpenMagpie,
+	onOpenWorkspaces,
+	onCreateConversation,
+	onSelectConversation,
+	onRefreshConversations,
+	onForkEntry,
+	notify,
+	onStreamingChange,
+	onTurnEnd,
+	composerInsert,
+	onPreviewFile,
+	onOpenAcpTask,
+	onFilesUploaded,
+	onViewSubagent,
+	onStatsChange,
+	onNewConversation,
+}: ChatViewProps) {
+	const [detail, setDetail] = useState<ConversationDetail | null>(null);
+	const [loading, setLoading] = useState(false);
+	const [loadingEarlier, setLoadingEarlier] = useState(false);
+	const loadingEarlierRef = useRef(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
+	const [streaming, setStreaming] = useState(false);
+	const [permission, setPermissionState] = useState<ConversationPermission>("workspace");
+	const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
+	const [turnError, setTurnError] = useState<string | null>(null);
+	/** Transient model failure (e.g. magpie gateway restarting): the failed step is being retried from scratch. */
+	const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxRetries: number; delayMs: number; errorMessage: string } | null>(null);
+	/** Composer references: file/folder/future refs kept in sync with the inline tokens in the editor. */
+	const [refs, setRefs] = useState<ComposerRef[]>([]);
+	const [plainText, setPlainText] = useState("");
+	const [sending, setSending] = useState(false);
+	const [sendingModel, setSendingModel] = useState(false);
+	const [uploading, setUploading] = useState(false);
+	const [attachmentPreview, setAttachmentPreview] = useState<{ path: string; name?: string } | null>(null);
+	const [expandedFolds, setExpandedFolds] = useState<Set<string>>(new Set());
+	/** Pending `question` interaction for this conversation (answered via the card above the composer). */
+	const [pendingInteraction, setPendingInteraction] = useState<InteractionView | null>(null);
+	const [interactionBusy, setInteractionBusy] = useState(false);
+	/** Subagent runs of this conversation tree (cards inside transcripts + live updates). */
+	const [subagentRuns, setSubagentRuns] = useState<SubagentRun[]>([]);
+	/** Undelivered inbox notices (background subagent completions / async link replies). */
+	const [inbox, setInbox] = useState<InboxItem[]>([]);
+	const [inboxBusy, setInboxBusy] = useState(false);
+	/** Inbox notices are collapsed by default so long notification bodies never push the composer off-screen. */
+	const [inboxOpen, setInboxOpen] = useState(false);
+	const [expandedInboxId, setExpandedInboxId] = useState<string | null>(null);
+	/** Task checklist written by `todo_write` (GET /api/conversations/:id/todos). */
+	const [todos, setTodos] = useState<TodoItem[]>([]);
+	/** User messages accepted while a turn is running (steer = injected into this turn, follow_up = next turn). */
+	const [pendingUser, setPendingUser] = useState<PendingUserMessage[]>([]);
+	/** Live first-token latency for the running model step (cleared once the persisted message timing arrives). */
+	const [liveResponseMs, setLiveResponseMs] = useState<number | null>(null);
+
+	const currentIdRef = useRef<string | null>(conversationId);
+	currentIdRef.current = conversationId;
+	const detailRef = useRef<ConversationDetail | null>(null);
+	const stepStartedAtRef = useRef<number | null>(null);
+	// Streaming deltas are buffered and applied once per animation frame instead of re-rendering per token.
+	const pendingDeltasRef = useRef<PendingDelta[]>([]);
+	const pendingDeltaOwnerRef = useRef<string | null>(null);
+	const deltaRafRef = useRef<number | null>(null);
+	// Refs keep transcript-derived callbacks stable so memoized message rows don't re-render per token.
+	const entriesRef = useRef<MessageEntryRef[]>([]);
+	const streamingRef = useRef(streaming);
+	streamingRef.current = streaming;
+	const activeModelRef = useRef(activeModel);
+	activeModelRef.current = activeModel;
+	const thinkingRef = useRef(thinking);
+	thinkingRef.current = thinking;
+	const permissionRef = useRef(permission);
+	permissionRef.current = permission;
+	const onForkEntryRef = useRef(onForkEntry);
+	onForkEntryRef.current = onForkEntry;
+	/** Last pending interaction that already played its sound (prevents duplicates if a pending event is re-delivered). */
+	const lastSoundInteractionRef = useRef<string | null>(null);
+	const {
+		ref: scrollRef,
+		contentRef: scrollContentRef,
+		onScroll: handleChatScroll,
+		jumpToBottom,
+		following,
+		captureAnchor,
+		preserveAnchor,
+		stopFollowing,
+	} = useStickyScroll<HTMLDivElement>();
+	const editorRef = useRef<HTMLDivElement>(null);
+	const refsRef = useRef<ComposerRef[]>(refs);
+	refsRef.current = refs;
+	const fileInputRef = useRef<HTMLInputElement>(null);
+	const [composerMenu, setComposerMenu] = useState<ComposerMenuState | null>(null);
+	const [commandHelpOpen, setCommandHelpOpen] = useState(false);
+	const menuRequestRef = useRef(0);
+	const menuTimerRef = useRef<number | null>(null);
+	const historyIndexRef = useRef(-1);
+	const historyDraftRef = useRef<{ text: string; refs: ComposerRef[] }>({ text: "", refs: [] });
+	/** Workspace-scoped server history (loaded from /api/prompt-history; no browser storage). */
+	const promptHistoryRef = useRef<PromptHistoryEntry[]>([]);
+	const historySeqRef = useRef(0);
+	const workspaceIdRef = useRef(workspace?.id);
+	workspaceIdRef.current = workspace?.id;
+
+	const closeComposerMenu = useCallback(() => {
+		menuRequestRef.current += 1;
+		if (menuTimerRef.current !== null) {
+			window.clearTimeout(menuTimerRef.current);
+			menuTimerRef.current = null;
+		}
+		setComposerMenu(null);
+	}, []);
+
+	/** Recompute `/` or `@` suggestions from serialized text + caret offset (slash only for whole-input token). */
+	const refreshCompletions = useCallback(
+		(text: string, caret: number) => {
+			const trigger = detectComposerTrigger(text, caret);
+			if (!trigger) {
+				menuRequestRef.current += 1;
+				if (menuTimerRef.current !== null) {
+					window.clearTimeout(menuTimerRef.current);
+					menuTimerRef.current = null;
+				}
+				setComposerMenu(null);
+				return;
+			}
+			if (trigger.kind === "slash") {
+				menuRequestRef.current += 1;
+				if (menuTimerRef.current !== null) {
+					window.clearTimeout(menuTimerRef.current);
+					menuTimerRef.current = null;
+				}
+				const items = filterSlashCommands(listSlashCommands(), trigger.query);
+				setComposerMenu(
+					items.length > 0
+						? { kind: "slash", start: trigger.start, end: trigger.end, query: trigger.query, items, index: 0 }
+						: null,
+				);
+				return;
+			}
+			const req = ++menuRequestRef.current;
+			if (menuTimerRef.current !== null) window.clearTimeout(menuTimerRef.current);
+			setComposerMenu({
+				kind: "at",
+				start: trigger.start,
+				end: trigger.end,
+				query: trigger.query,
+				items: [],
+				index: 0,
+				loading: true,
+			});
+			const run = async () => {
+				const items = await searchMentions(trigger.query, { workspace });
+				if (menuRequestRef.current !== req) return;
+				setComposerMenu(
+					items.length > 0
+						? {
+								kind: "at",
+								start: trigger.start,
+								end: trigger.end,
+								query: trigger.query,
+								items,
+								index: 0,
+								loading: false,
+							}
+						: null,
+				);
+			};
+			if (!trigger.query) {
+				void run();
+			} else {
+				menuTimerRef.current = window.setTimeout(() => {
+					menuTimerRef.current = null;
+					void run();
+				}, 90);
+			}
+		},
+		[workspace],
+	);
+
+	const applyComposerState = useCallback(
+		(text: string, nextRefs: readonly ComposerRef[]) => {
+			const editor = editorRef.current;
+			if (!editor) return;
+			const fresh = refsWithFreshIds(nextRefs);
+			restoreEditor(editor, text, fresh);
+			refsRef.current = fresh;
+			setRefs(fresh);
+			setPlainText(text);
+			closeComposerMenu();
+			focusEditorEnd(editor);
+		},
+		[closeComposerMenu],
+	);
+
+	const navigateHistory = useCallback(
+		(direction: "older" | "newer", history: readonly PromptHistoryEntry[]): boolean => {
+			if (direction === "older") {
+				if (history.length === 0) return false;
+				if (historyIndexRef.current === -1) {
+					const editor = editorRef.current;
+					if (!editor) return false;
+					historyDraftRef.current = {
+						text: serializeEditor(editor),
+						refs: cloneComposerRefs(refsRef.current),
+					};
+					historyIndexRef.current = history.length - 1;
+					const entry = history[historyIndexRef.current]!;
+					applyComposerState(entry.text, entry.refs);
+					return true;
+				}
+				if (historyIndexRef.current > 0) {
+					historyIndexRef.current -= 1;
+					const entry = history[historyIndexRef.current]!;
+					applyComposerState(entry.text, entry.refs);
+				} else {
+					const editor = editorRef.current;
+					if (editor) focusEditorEnd(editor);
+				}
+				return true;
+			}
+			if (historyIndexRef.current === -1) return false;
+			const next = historyIndexRef.current + 1;
+			if (next < history.length) {
+				historyIndexRef.current = next;
+				const entry = history[next]!;
+				applyComposerState(entry.text, entry.refs);
+				return true;
+			}
+			historyIndexRef.current = -1;
+			const draft = historyDraftRef.current;
+			applyComposerState(draft.text, draft.refs);
+			return true;
+		},
+		[applyComposerState],
+	);
+
+	const restoreHistoryDraft = useCallback(() => {
+		if (historyIndexRef.current === -1) return;
+		historyIndexRef.current = -1;
+		const draft = historyDraftRef.current;
+		applyComposerState(draft.text, draft.refs);
+	}, [applyComposerState]);
+
+	// Load prompt history from the server whenever the active workspace changes.
+	useEffect(() => {
+		const workspaceId = workspace?.id;
+		const seq = ++historySeqRef.current;
+		let cancelled = false;
+		promptHistoryRef.current = [];
+		void fetchPromptHistory(workspaceId)
+			.then((entries) => {
+				if (cancelled || seq !== historySeqRef.current) return;
+				if (workspaceIdRef.current !== workspaceId) return;
+				promptHistoryRef.current = entries;
+			})
+			.catch(() => {
+				// History is non-critical; an unreachable server leaves the list empty.
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [workspace?.id]);
+
+	/** Persist one submitted entry (text + references) on the server and refresh the cached list. */
+	const recordHistory = useCallback(
+		(text: string, refs: readonly ComposerRef[]) => {
+			const workspaceId = workspace?.id;
+			const seq = ++historySeqRef.current;
+			void recordPromptHistory(workspaceId, text, refs)
+				.then((entries) => {
+					if (seq !== historySeqRef.current) return;
+					if (workspaceIdRef.current !== workspaceId) return;
+					promptHistoryRef.current = entries;
+				})
+				.catch(() => {
+					// Next workspace switch / page load will re-fetch from the server.
+				});
+		},
+		[workspace?.id],
+	);
+
+	useEffect(() => {
+		historyIndexRef.current = -1;
+		historyDraftRef.current = { text: "", refs: [] };
+		closeComposerMenu();
+	}, [conversationId, workspace?.id, closeComposerMenu]);
+
+	useEffect(
+		() => () => {
+			if (menuTimerRef.current !== null) window.clearTimeout(menuTimerRef.current);
+			menuRequestRef.current += 1;
+		},
+		[],
+	);
+
+	/** Read the editor DOM back: tokens removed in the editor drop their tags; text drives the send button. */
+	const syncEditor = useCallback(() => {
+		const editor = editorRef.current;
+		if (!editor) return;
+		normalizeEmptyEditor(editor);
+		const ids = refIdsInEditor(editor);
+		setRefs((prev) => {
+			const next = prev.filter((ref) => ids.has(ref.id));
+			return next.length === prev.length ? prev : next;
+		});
+		const text = serializeEditor(editor);
+		setPlainText(text);
+		historyIndexRef.current = -1;
+		refreshCompletions(text, caretOffsetInEditor(editor) ?? text.length);
+	}, [refreshCompletions]);
+
+	// Page-level type-to-focus-chat: when the main chat view is active and no modal/menu is open,
+	// printable keys focus the chat composer and insert there (including from main-page search boxes);
+	// Up/Down focus the composer and cycle history when no editable control is focused.
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return;
+			const editor = editorRef.current;
+			if (!editor) return;
+			const chatRoot = editor.closest(".chat") as HTMLElement | null;
+			if (!chatRoot || chatRoot.offsetParent === null) return;
+			if (document.querySelector(".modal-backdrop, [role='dialog'], .dropdown-menu, .context-menu")) return;
+			const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+			const action = resolveComposerCapture({
+				editable: isTextEditingElement(active),
+				searchInput: isSearchInputElement(active),
+				interactive: Boolean(active?.closest("button, a, summary, [role='button'], [role='tab']")),
+				key: event.key,
+				ctrlKey: event.ctrlKey,
+				metaKey: event.metaKey,
+				altKey: event.altKey,
+				shiftKey: event.shiftKey,
+				composing:
+					event.isComposing ||
+					event.keyCode === 229 ||
+					event.key === "Process" ||
+					event.key === "Unidentified",
+			});
+			if (!action) return;
+			if (action === "focus") {
+				// IME start key: move focus before composition begins, but keep the default action untouched
+				// so the IME can start Chinese/Japanese composition inside the composer.
+				if (document.activeElement !== editor) {
+					editor.focus();
+					focusEditorEnd(editor);
+				}
+				return;
+			}
+			if (action === "insert") {
+				event.preventDefault();
+				insertTextAtCaret(editor, event.key);
+				syncEditor();
+				return;
+			}
+			event.preventDefault();
+			if (action === "history-older") {
+				if (!navigateHistory("older", promptHistoryRef.current)) focusEditorEnd(editor);
+			} else if (!navigateHistory("newer", promptHistoryRef.current)) {
+				focusEditorEnd(editor);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [navigateHistory, syncEditor]);
+
+	/** Insert reference tokens at the composer caret as atomic inline units (dedupe by kind + path + line ranges). */
+	const insertComposerRefs = useCallback(
+		(items: ComposerRef[]) => {
+			const editor = editorRef.current;
+			if (!editor) return;
+			const added: ComposerRef[] = [];
+			for (const ref of items) {
+				const key = refKey(ref);
+				if (refsRef.current.some((r) => refKey(r) === key)) continue;
+				if (added.some((r) => refKey(r) === key)) continue;
+				if (insertRefToken(editor, ref)) added.push(ref);
+			}
+			if (added.length > 0) {
+				refsRef.current = [...refsRef.current, ...added];
+				setRefs(refsRef.current);
+				setPlainText(serializeEditor(editor));
+			}
+			closeComposerMenu();
+			focusEditorEnd(editor);
+		},
+		[closeComposerMenu],
+	);
+
+	/** Remove a reference as one whole unit (tag × or inline token deletion both land here). */
+	const removeComposerRef = useCallback(
+		(id: string) => {
+			const editor = editorRef.current;
+			if (editor) {
+				removeRefTokenFromEditor(editor, id);
+				syncEditor();
+				editor.focus();
+			}
+			setRefs((prev) => prev.filter((ref) => ref.id !== id));
+		},
+		[syncEditor],
+	);
+
+	const previewComposerRef = useCallback(
+		(ref: ComposerRef) => {
+			if (workspace && isImageAttachmentPath(ref.path)) {
+				setAttachmentPreview({ path: ref.path, name: ref.label });
+				return;
+			}
+			if (ref.kind === "file" || ref.kind === "lines") onPreviewFile?.(ref.path);
+		},
+		[onPreviewFile, workspace],
+	);
+
+	/** Accept a `/` command or `@` suggestion from the composer menu at `index` (defaults to active row). */
+	const acceptComposerMenu = (itemIndex?: number) => {
+		const menu = composerMenu;
+		const editor = editorRef.current;
+		if (!menu || !editor) return;
+		const index = itemIndex ?? menu.index;
+		if (menu.kind === "slash") {
+			const command = menu.items[index];
+			if (!command) return;
+			clearEditor(editor);
+			insertTextAtCaret(editor, `/${command.name} `);
+			refsRef.current = [];
+			setRefs([]);
+			setPlainText(serializeEditor(editor));
+			closeComposerMenu();
+			historyIndexRef.current = -1;
+			return;
+		}
+		const suggestion = menu.items[index];
+		if (!suggestion) return;
+		if (suggestion.ref) {
+			const ref = suggestion.ref;
+			const ok = replaceEditorRange(editor, menu.start, menu.end, { ref });
+			if (!ok) {
+				closeComposerMenu();
+				return;
+			}
+			refsRef.current = [...refsRef.current, ref];
+			setRefs(refsRef.current);
+			setPlainText(serializeEditor(editor));
+		} else {
+			const ok = replaceEditorRange(editor, menu.start, menu.end, {
+				text: suggestion.text ?? `@${suggestion.title} `,
+			});
+			if (!ok) {
+				closeComposerMenu();
+				return;
+			}
+			setPlainText(serializeEditor(editor));
+		}
+		closeComposerMenu();
+		historyIndexRef.current = -1;
+	};
+
+	// "引用到对话" from the file list / preview: insert an atomic reference token and focus the composer.
+	useEffect(() => {
+		if (!composerInsert) return;
+		const ref =
+			composerInsert.kind === "conversation"
+				? makeConversationRef(composerInsert.path.slice("conv:".length), composerInsert.label)
+				: composerInsert.kind === "lines"
+				? makeLineRef(composerInsert.path, composerInsert.ranges ?? [])
+				: makeComposerRef(composerInsert.path, composerInsert.kind);
+		if (ref) insertComposerRefs([ref]);
+	}, [composerInsert, insertComposerRefs]);
+
+	/** Upload files/images into the workspace (`.app/uploads/`) and insert them as reference tokens. */
+	const uploadComposerFiles = async (files: File[]): Promise<boolean> => {
+		if (!workspace) {
+			notify("请先打开一个工作区，再上传文件", "error");
+			return false;
+		}
+		if (files.length === 0) return false;
+		setUploading(true);
+		const { refs: uploadedRefs, failures } = await uploadFilesToWorkspace(workspace, files);
+		setUploading(false);
+		if (uploadedRefs.length > 0) {
+			insertComposerRefs(uploadedRefs);
+			onFilesUploaded?.();
+			notify(`已上传 ${uploadedRefs.length} 个文件到 .app/uploads 并加入引用`, "ok");
+		}
+		if (failures.length > 0) notify(`上传失败：${failures.join("；")}`, "error");
+		return uploadedRefs.length > 0;
+	};
+
+	/** "编辑并重问" attachment upload: same `.app/uploads/` flow, returned as references for the edit box. */
+	const uploadEditFiles = useCallback(
+		async (files: File[]): Promise<ComposerRef[]> => {
+			const { refs: uploaded, failures } = await uploadFilesToWorkspace(workspace, files);
+			if (uploaded.length > 0) {
+				onFilesUploaded?.();
+				notify(`已上传 ${uploaded.length} 个文件到 .app/uploads 并加入引用`, "ok");
+			}
+			if (failures.length > 0) notify(`上传失败：${failures.join("；")}`, "error");
+			return uploaded;
+		},
+		[workspace, notify, onFilesUploaded],
+	);
+
+	/** Paste: files/images are uploaded into `.app/uploads/` as reference tokens; plain text is inserted at caret. */
+	const handleEditorPaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+		if (streaming) return;
+		const files = Array.from(event.clipboardData?.files ?? []);
+		if (files.length > 0) {
+			event.preventDefault();
+			void uploadComposerFiles(files);
+			return;
+		}
+		const text = event.clipboardData?.getData("text/plain") ?? "";
+		event.preventDefault();
+		const editor = editorRef.current;
+		if (editor && text) {
+			insertTextAtCaret(editor, text);
+			syncEditor();
+		}
+	};
+
+	/** Single click on an inline reference token previews it (files use the same preview component as the file list). */
+	const handleEditorClick = (event: React.MouseEvent<HTMLDivElement>) => {
+		const token = (event.target as HTMLElement).closest?.(".ref-token") as HTMLElement | null;
+		if (token) {
+			const ref = refsRef.current.find((r) => r.id === token.dataset.refId);
+			closeComposerMenu();
+			if (ref) previewComposerRef(ref);
+			return;
+		}
+		// Clicking plain text can land on an existing `@…`/`/…` token: refresh after the selection settles.
+		window.requestAnimationFrame(() => {
+			const editor = editorRef.current;
+			if (!editor) return;
+			const text = serializeEditor(editor);
+			refreshCompletions(text, caretOffsetInEditor(editor) ?? text.length);
+		});
+	};
+
+	useEffect(() => {
+		onStreamingChange(streaming);
+	}, [streaming, onStreamingChange]);
+
+	const refreshDetail = useCallback(async (id: string, silent = false, syncRunning = false) => {
+		if (!silent) setLoading(true);
+		setLoadError(null);
+		try {
+			// Metadata + the latest page only: the server paginates transcript entries by seq, so opening a
+			// very long conversation never downloads the whole history.
+			const [meta, page] = await Promise.all([
+				api.get<ConversationDetail>(`/api/conversations/${id}`),
+				api.get<ConversationEntriesPage>(`/api/conversations/${id}/entries?limit=80`),
+			]);
+			if (currentIdRef.current !== id) return;
+			setDetail((prev) => {
+				const base: ConversationDetail = {
+					...meta,
+					messages: [],
+					entries: page.entries,
+					compactions: page.compactions ?? [],
+					preview: page.preview ?? meta.preview,
+					messageCount: page.messageCount,
+					hasEarlier: page.hasEarlier,
+					nextBeforeSeq: page.nextBeforeSeq,
+					totalEntries: page.totalEntries,
+					leafId: page.leafId,
+					stats: page.stats ?? meta.stats ?? null,
+				};
+				if (!prev || prev.id !== id || !silent) return base;
+				const merged = mergeLatestEntries(prev.entries, page.entries);
+				const serverCount = loadedServerCount(merged);
+				const hasEarlier = serverCount < page.totalEntries;
+				return {
+					...base,
+					entries: merged,
+					compactions: mergeCompactionMarks(prev.compactions ?? [], page.compactions ?? []),
+					hasEarlier,
+					nextBeforeSeq: hasEarlier ? (earliestLoadedSeq(merged) ?? page.nextBeforeSeq) : null,
+				};
+			});
+			// Server truth for the running flag: used on initial load and WS reconnect so a turn that
+			// started elsewhere (or before a refresh) still exposes the stop button and steer/queue send.
+			if (syncRunning) {
+				if (meta.running !== undefined) setStreaming(meta.running);
+				setPermissionState(meta.permission ?? "workspace");
+			}
+		} catch (err) {
+			if (currentIdRef.current !== id) return;
+			setLoadError(errorText(err));
+		} finally {
+			if (currentIdRef.current === id) setLoading(false);
+		}
+	}, []);
+
+	const loadEarlier = useCallback(async () => {
+		const cid = currentIdRef.current;
+		if (!cid || loadingEarlierRef.current) return;
+		const cursor = detailRef.current?.nextBeforeSeq;
+		if (cursor === null || cursor === undefined) return;
+		loadingEarlierRef.current = true;
+		setLoadingEarlier(true);
+		try {
+			const page = await api.get<ConversationEntriesPage>(`/api/conversations/${cid}/entries?limit=80&beforeSeq=${cursor}`);
+			if (currentIdRef.current !== cid) return;
+			// Loading history is an explicit "read older" action: never let sticky-bottom re-pin to the
+			// bottom, and anchor the currently visible DOM node so prepending cannot move what's on screen.
+			stopFollowing();
+			captureAnchor();
+			setDetail((d) =>
+				d && d.id === cid
+					? {
+							...d,
+							entries: mergeEarlierEntries(page.entries, d.entries),
+							compactions: mergeCompactionMarks(d.compactions ?? [], page.compactions ?? []),
+							hasEarlier: page.hasEarlier,
+							nextBeforeSeq: page.nextBeforeSeq,
+							totalEntries: page.totalEntries,
+							messageCount: page.messageCount,
+							preview: page.preview ?? d.preview,
+							stats: page.stats ?? d.stats,
+						}
+					: d,
+			);
+		} catch (err) {
+			notify(`加载更早消息失败：${errorText(err)}`, "error");
+		} finally {
+			loadingEarlierRef.current = false;
+			setLoadingEarlier(false);
+		}
+	}, [captureAnchor, notify, stopFollowing]);
+
+	const refreshPendingInteraction = useCallback(async (id: string) => {
+		try {
+			const data = await api.get<InteractionView | null>(`/api/conversations/${id}/pending-interaction`);
+			if (currentIdRef.current !== id) return;
+			setPendingInteraction(data && data.status === "pending" ? data : null);
+		} catch {
+			// Non-critical.
+		}
+	}, []);
+
+	const refreshSubagents = useCallback(async (id: string) => {
+		try {
+			const data = await api.get<SubagentRun[]>(`/api/conversations/${id}/subagents`);
+			if (currentIdRef.current !== id) return;
+			setSubagentRuns(data);
+		} catch {
+			// Non-critical.
+		}
+	}, []);
+
+	const refreshInbox = useCallback(async (id: string) => {
+		try {
+			const data = await api.get<InboxItem[]>(`/api/conversations/${id}/inbox`);
+			if (currentIdRef.current !== id) return;
+			setInbox(data);
+		} catch {
+			// Non-critical.
+		}
+	}, []);
+
+	const refreshTodos = useCallback(async (id: string) => {
+		try {
+			const data = await api.get<TodoItem[]>(`/api/conversations/${id}/todos`);
+			if (currentIdRef.current !== id) return;
+			setTodos(data);
+		} catch {
+			// Non-critical.
+		}
+	}, []);
+
+	const clearTodos = useCallback(async () => {
+		const id = currentIdRef.current;
+		if (!id) return;
+		const data = await api.del<TodoItem[]>(`/api/conversations/${id}/todos`);
+		if (currentIdRef.current !== id) return;
+		setTodos(Array.isArray(data) ? data : []);
+	}, []);
+
+	const refreshQueue = useCallback(async (id: string) => {
+		try {
+			const data = await api.get<PendingUserMessage[]>(`/api/conversations/${id}/queue`);
+			if (currentIdRef.current !== id) return;
+			setPendingUser(data);
+		} catch {
+			// Non-critical.
+		}
+	}, []);
+
+	// Load when the active conversation changes.
+	useEffect(() => {
+		if (deltaRafRef.current !== null) {
+			window.cancelAnimationFrame(deltaRafRef.current);
+			deltaRafRef.current = null;
+		}
+		pendingDeltasRef.current = [];
+		pendingDeltaOwnerRef.current = null;
+		loadingEarlierRef.current = false;
+		setLoadingEarlier(false);
+		setDetail(null);
+		setLive(EMPTY_LIVE);
+		setTurnError(null);
+		setRetryInfo(null);
+		setStreaming(false);
+		setPermissionState("workspace");
+		setLoadError(null);
+		setExpandedFolds(new Set());
+		setPendingInteraction(null);
+		setSubagentRuns([]);
+		setInbox([]);
+		setInboxOpen(false);
+		setExpandedInboxId(null);
+		setTodos([]);
+		setPendingUser([]);
+		setLiveResponseMs(null);
+		stepStartedAtRef.current = null;
+		if (conversationId) {
+			void refreshDetail(conversationId, false, true);
+			void refreshPendingInteraction(conversationId);
+			void refreshSubagents(conversationId);
+			void refreshInbox(conversationId);
+			void refreshTodos(conversationId);
+			void refreshQueue(conversationId);
+		}
+	}, [conversationId, refreshDetail, refreshPendingInteraction, refreshSubagents, refreshInbox, refreshTodos, refreshQueue]);
+
+	// After the WebSocket reconnects we may have missed the start/end of a turn: resync from the server.
+	useEffect(() => {
+		return socket.onStatus((connected) => {
+			if (connected && currentIdRef.current) void refreshDetail(currentIdRef.current, true, true);
+		});
+	}, [refreshDetail]);
+
+	// Live events for the current conversation.
+	useEffect(() => {
+		const noteFirstOutput = () => {
+			const startedAt = stepStartedAtRef.current;
+			if (startedAt === null) return;
+			stepStartedAtRef.current = null;
+			setLiveResponseMs(Math.max(0, Date.now() - startedAt));
+		};
+		const flushDeltas = () => {
+			if (deltaRafRef.current !== null) {
+				window.cancelAnimationFrame(deltaRafRef.current);
+				deltaRafRef.current = null;
+			}
+			const queue = pendingDeltasRef.current;
+			const owner = pendingDeltaOwnerRef.current;
+			pendingDeltasRef.current = [];
+			pendingDeltaOwnerRef.current = null;
+			if (queue.length === 0) return;
+			// A conversation switch clears the queue, but discard defensively if the owner changed mid-frame.
+			if (owner !== currentIdRef.current) return;
+			setLive((l) => {
+				let text = l.text;
+				let thinking = l.thinking;
+				let thinkingStartedAt = l.thinkingStartedAt;
+				let thinkingMs = l.thinkingMs;
+				let tools = l.tools;
+				let toolsCopied = false;
+				const finalize = () => {
+					if (thinkingStartedAt !== undefined && thinkingMs === undefined) {
+						thinkingMs = Math.max(0, Date.now() - thinkingStartedAt);
+						thinkingStartedAt = undefined;
+					}
+				};
+				for (const item of queue) {
+					if (item.type === "text") {
+						finalize();
+						text += item.delta;
+					} else if (item.type === "thinking") {
+						thinking += item.delta;
+						if (thinkingStartedAt === undefined) thinkingStartedAt = item.at;
+					} else {
+						finalize();
+						if (!toolsCopied) {
+							tools = [...tools];
+							toolsCopied = true;
+						}
+						const idx = tools.findIndex((t) => t.callId === item.callId);
+						if (idx >= 0) {
+							tools[idx] = {
+								...tools[idx]!,
+								name: item.name || tools[idx]!.name,
+								argsText: tools[idx]!.argsText + item.delta,
+							};
+						} else {
+							tools.push({ callId: item.callId, name: item.name, argsText: item.delta, status: "preparing" });
+						}
+					}
+				}
+				const nextLive: LiveState = { text, thinking, tools };
+				if (thinkingStartedAt !== undefined) nextLive.thinkingStartedAt = thinkingStartedAt;
+				if (thinkingMs !== undefined) nextLive.thinkingMs = thinkingMs;
+				return nextLive;
+			});
+		};
+		const scheduleFlush = () => {
+			if (deltaRafRef.current !== null) return;
+			deltaRafRef.current = window.requestAnimationFrame(() => {
+				deltaRafRef.current = null;
+				flushDeltas();
+			});
+		};
+		const enqueueDelta = (event: ChatEvent, item: PendingDelta) => {
+			if (pendingDeltasRef.current.length === 0) pendingDeltaOwnerRef.current = event.conversationId;
+			pendingDeltasRef.current.push(item);
+			scheduleFlush();
+		};
+		const handle = (event: ChatEvent) => {
+			if (event.conversationId !== currentIdRef.current) return;
+			const payload: ChatEventPayload = event;
+			// Live turn output/tool events also imply the turn is running, even if its turn_start was
+			// missed (opened mid-turn, page refresh or socket reconnect).
+			switch (payload.type) {
+				case "turn_start":
+				case "text_delta":
+				case "thinking_delta":
+				case "tool_call_delta":
+				case "tool_exec_start":
+				case "tool_exec_end":
+				case "assistant_message":
+				case "model_retry":
+					setStreaming(true);
+					break;
+			}
+			if (payload.type === "text_delta") {
+				noteFirstOutput();
+				setRetryInfo(null);
+				enqueueDelta(event, { type: "text", delta: payload.delta });
+				return;
+			}
+			if (payload.type === "thinking_delta") {
+				noteFirstOutput();
+				setRetryInfo(null);
+				enqueueDelta(event, { type: "thinking", delta: payload.delta, at: Date.now() });
+				return;
+			}
+			if (payload.type === "tool_call_delta") {
+				noteFirstOutput();
+				setRetryInfo(null);
+				enqueueDelta(event, { type: "tool", callId: payload.callId, name: payload.name, delta: payload.delta });
+				return;
+			}
+			// Structural events must see all deltas that arrived before them in the same order.
+			flushDeltas();
+			switch (payload.type) {
+				case "queue_updated":
+					setPendingUser(payload.items);
+					break;
+				case "todos_updated":
+					setTodos(payload.todos);
+					break;
+				case "turn_start":
+					// A new step starts after the previous assistant/tool entries are committed: refresh from the transcript.
+					// Live tool state is an overlay on those entries (not a second copy), so it can simply stay until the next
+					// assistant message resets live state — no flash of a stale/duplicate pill while the fetch is in flight.
+					setRetryInfo(null);
+					stepStartedAtRef.current = Date.now();
+					setLiveResponseMs(null);
+					if (payload.step === 1) {
+						setLive(EMPTY_LIVE);
+						setTurnError(null);
+					}
+					void refreshDetail(event.conversationId, true);
+					break;
+				case "tool_exec_start":
+					setLive((l) => {
+						const next = finalizeThinking(l);
+						const tools = [...next.tools];
+						const idx = tools.findIndex((t) => t.callId === payload.callId);
+						const startedAt = Date.now();
+						if (idx >= 0) tools[idx] = { ...tools[idx]!, name: payload.name, args: payload.args, status: "running", startedAt };
+						else tools.push({ callId: payload.callId, name: payload.name, args: payload.args, argsText: "", status: "running", startedAt });
+						return { ...next, tools };
+					});
+					break;
+				case "tool_exec_end":
+					setLive((l) => {
+						const output = payload.content
+							.map((b) => (b.type === "text" ? b.text : ""))
+							.filter(Boolean)
+							.join("\n");
+						const tools = [...l.tools];
+						const idx = tools.findIndex((t) => t.callId === payload.callId);
+						const prev = idx >= 0 ? tools[idx] : undefined;
+						const durationMs = prev?.startedAt !== undefined ? Math.max(0, Date.now() - prev.startedAt) : undefined;
+						if (idx >= 0) {
+							tools[idx] = {
+								...tools[idx]!,
+								name: payload.name,
+								status: "done",
+								output,
+								isError: payload.isError,
+								...(durationMs !== undefined ? { durationMs } : {}),
+							};
+						} else {
+							tools.push({
+								callId: payload.callId,
+								name: payload.name,
+								argsText: "",
+								status: "done",
+								output,
+								isError: payload.isError,
+								...(durationMs !== undefined ? { durationMs } : {}),
+							});
+						}
+						return { ...l, tools };
+					});
+					if (payload.name === "todo_write" && currentIdRef.current) void refreshTodos(currentIdRef.current);
+					break;
+				case "model_retry":
+					// The interrupted step is discarded and re-requested: clear its partial live output and show the retry state.
+					stepStartedAtRef.current = Date.now() + Math.max(0, payload.delayMs);
+					setLiveResponseMs(null);
+					setRetryInfo({
+						attempt: payload.attempt,
+						maxRetries: payload.maxRetries,
+						delayMs: payload.delayMs,
+						errorMessage: payload.errorMessage,
+					});
+					setLive(EMPTY_LIVE);
+					setStreaming(true);
+					setTurnError(null);
+					break;
+				case "assistant_message": {
+					const message: ChatMessage = payload.message;
+					stepStartedAtRef.current = null;
+					setLiveResponseMs(null);
+					setDetail((d) =>
+						d
+							? {
+									...d,
+									entries: [...d.entries, { id: `live-${Date.now()}-${d.entries.length}`, message }],
+								}
+							: d,
+					);
+					setLive(EMPTY_LIVE);
+					setRetryInfo(null);
+					break;
+				}
+				case "context_compacted":
+					// The compaction node is already persisted in the transcript: refresh so the divider appears.
+					void refreshDetail(event.conversationId, true);
+					break;
+				case "turn_end": {
+					const eventId = soundEventForTurnEnd(payload);
+					playSoundEvent(eventId);
+					void notifyEvent(eventId);
+					stepStartedAtRef.current = null;
+					setLiveResponseMs(null);
+					setStreaming(false);
+					setRetryInfo(null);
+					setLive(EMPTY_LIVE);
+					if (payload.error) setTurnError(payload.error);
+					const id = event.conversationId;
+					void refreshDetail(id, true);
+					void refreshPendingInteraction(id);
+					void refreshSubagents(id);
+					void refreshInbox(id);
+					void refreshTodos(id);
+					void refreshQueue(id);
+					onTurnEnd?.(id);
+					onRefreshConversations();
+					break;
+				}
+			}
+		};
+		const off = socket.onEvent((event) => {
+			if (event.channel === "chat") {
+				handle(event);
+			} else if (event.channel === "interaction") {
+				if (event.conversationId !== currentIdRef.current) return;
+				const interaction = event.interaction;
+				setPendingInteraction(interaction.status === "pending" ? interaction : null);
+				if (interaction.status === "pending") {
+					const key = `${event.conversationId}:${interaction.id}`;
+					if (lastSoundInteractionRef.current !== key) {
+						lastSoundInteractionRef.current = key;
+						const eventId = interaction.kind === "approval" ? "approval" : "question";
+						playSoundEvent(eventId);
+						void notifyEvent(eventId);
+					}
+				}
+			} else if (event.channel === "subagent") {
+				if (event.parentConversationId !== currentIdRef.current) return;
+				const run = event.subagent;
+				setSubagentRuns((prev) => {
+					const idx = prev.findIndex((item) => item.id === run.id);
+					if (idx >= 0) {
+						const next = [...prev];
+						next[idx] = run;
+						return next;
+					}
+					return [...prev, run];
+				});
+			} else if (event.channel === "links") {
+				if (event.conversationId !== currentIdRef.current) return;
+				void refreshInbox(event.conversationId);
+			}
+		});
+		return () => {
+			off();
+			if (deltaRafRef.current !== null) {
+				window.cancelAnimationFrame(deltaRafRef.current);
+				deltaRafRef.current = null;
+			}
+			pendingDeltasRef.current = [];
+			pendingDeltaOwnerRef.current = null;
+		};
+	}, [refreshDetail, refreshPendingInteraction, refreshSubagents, refreshInbox, refreshTodos, refreshQueue, onRefreshConversations, onTurnEnd]);
+
+	const entries = useMemo<MessageEntryRef[]>(() => detail?.entries ?? [], [detail]);
+	entriesRef.current = entries;
+	detailRef.current = detail;
+	const contextWindow = useMemo(() => {
+		const modelId = activeModel ?? detail?.model ?? null;
+		if (!modelId) return null;
+		return models.find((model) => model.id === modelId)?.contextWindow ?? null;
+	}, [activeModel, detail?.model, models]);
+	const serverStats = detail?.stats;
+	const baseStats = useMemo<SessionStats>(() => {
+		if (serverStats) {
+			return {
+				contextTokens: serverStats.contextTokens,
+				contextWindow,
+				responseMs: serverStats.responseMs,
+				replyTokensPerSec: serverStats.replyTokensPerSec,
+				cacheHitRate: serverStats.cacheHitRate,
+				promptTokens: serverStats.promptTokens,
+				cacheReadTokens: serverStats.cacheReadTokens,
+				totalInputTokens: serverStats.totalInputTokens,
+				totalOutputTokens: serverStats.totalOutputTokens,
+				totalCacheWriteTokens: serverStats.totalCacheWriteTokens,
+				totalCostUSD: serverStats.totalCostUSD,
+				hasUsage: serverStats.hasUsage,
+			};
+		}
+		return deriveSessionStats(entries.map((entry) => entry.message), contextWindow);
+	}, [serverStats, contextWindow, entries]);
+	// Prepend/merge DOM updates: restore the captured visible anchor before paint (async image/rich-block
+	// height changes are also handled by the ResizeObserver inside useStickyScroll).
+	useLayoutEffect(() => {
+		preserveAnchor();
+	}, [detail?.entries, preserveAnchor]);
+	const sessionStats = useMemo<SessionStats>(
+		() => (liveResponseMs === null ? baseStats : { ...baseStats, responseMs: liveResponseMs }),
+		[baseStats, liveResponseMs],
+	);
+	useEffect(() => {
+		onStatsChange?.(sessionStats);
+	}, [sessionStats, onStatsChange]);
+	const mode = display.mode;
+	const quietEnabled = mode === "quiet";
+	const quiet: QuietSettings = toQuietSettings(display);
+	const messageDisplay: MessageDisplay = mode === "normal" ? "normal" : "capsule";
+
+	// Tool results by callId: capsule pills show ✓/✗ and expand to the output themselves.
+	const toolResults = useMemo(() => {
+		const map = new Map<string, ToolResultMessage>();
+		for (const entry of entries) {
+			if (entry.message.role === "tool_result") map.set(entry.message.callId, entry.message);
+		}
+		return map;
+	}, [entries]);
+
+	// Persisted call durations: tool result timestamp minus the assistant message timestamp (set when the
+	// stream finished, right before tools started executing). Parallel calls in one step share the batch time.
+	const toolDurations = useMemo(() => {
+		const map = new Map<string, number>();
+		for (let i = 0; i < entries.length; i++) {
+			const msg = entries[i]!.message;
+			if (msg.role !== "assistant") continue;
+			const calls = msg.content.filter((b): b is Extract<ContentBlock, { type: "tool_call" }> => b.type === "tool_call");
+			if (calls.length === 0) continue;
+			for (const call of calls) {
+				for (let j = i + 1; j < entries.length; j++) {
+					const next = entries[j]!.message;
+					if (next.role === "assistant" || next.role === "user") break;
+					if (next.role === "tool_result" && next.callId === call.callId) {
+						const ms = next.timestamp - msg.timestamp;
+						if (Number.isFinite(ms) && ms >= 0) map.set(call.callId, ms);
+						break;
+					}
+				}
+			}
+		}
+		return map;
+	}, [entries]);
+
+	const callIds = useMemo(() => {
+		const ids = new Set<string>();
+		for (const entry of entries) {
+			if (entry.message.role !== "assistant") continue;
+			for (const block of entry.message.content) if (block.type === "tool_call") ids.add(block.callId);
+		}
+		return ids;
+	}, [entries]);
+
+	const hasEarlier = Boolean(detail?.hasEarlier);
+	// A tool_result whose tool_call is already in the transcript is represented inside that call's card/pill
+	// in every display mode; standalone tool_result rows are only a fallback for orphan results. When a page
+	// boundary cuts a tool call/result pair, the leading unmatched tool_result rows are hidden until the
+	// earlier page (containing the tool_call) is loaded — otherwise they would appear as a temporary row and
+	// disappear on prepend, destroying the scroll anchor of whoever is reading the top of the page.
+	const visibleEntries = useMemo<MessageEntryRef[]>(() => {
+		const out: MessageEntryRef[] = [];
+		let leadingBoundary = hasEarlier;
+		for (const entry of entries) {
+			const msg = entry.message;
+			if (msg.role === "tool_result" && callIds.has(msg.callId)) continue;
+			if (leadingBoundary) {
+				if (msg.role === "tool_result") continue;
+				leadingBoundary = false;
+			}
+			out.push(entry);
+		}
+		return out;
+	}, [entries, callIds, hasEarlier]);
+
+	const displayItems = useMemo<QuietDisplayItem[]>(() => {
+		if (!quietEnabled) return visibleEntries.map((entry) => ({ kind: "entry", entry }));
+		return foldQuiet(visibleEntries);
+	}, [visibleEntries, quietEnabled]);
+
+	// Normal mode: interleave persisted compaction nodes as read-only dividers at their transcript position.
+	// (Capsule / quiet modes stay compact and omit historical dividers.)
+	const storedCompactions = detail?.compactions;
+	const normalRenderItems = useMemo(
+		() => interleaveCompactionMarks(visibleEntries, storedCompactions),
+		[visibleEntries, storedCompactions],
+	);
+
+	// 极简模式：连续的助手步骤合并成一段（正文 + 跨消息合并的连续胶囊流，见 capsule-blocks.ts）。
+	const capsuleRenderItems = useMemo(() => buildCapsuleRenderItems(visibleEntries), [visibleEntries]);
+
+	// 分支按钮只属于用户消息与每个助手段最后的 AI 回复；中间工具步骤不显示复制/分支按钮。
+	const finalAssistantIds = useMemo(() => finalAssistantEntryIds(visibleEntries), [visibleEntries]);
+
+	// Older transcript pages are fetched from SQLite by cursor (`beforeSeq`) and merged client-side; the
+	// server returns only the latest page initially, so mounting uses the already-loaded server entries.
+	const imageBase = conversationId ? `/api/conversations/${encodeURIComponent(conversationId)}/entries` : undefined;
+
+	// Jump to the latest message when switching conversations.
+	useEffect(() => {
+		jumpToBottom();
+	}, [conversationId, jumpToBottom]);
+
+	// Auto-resize the composer editor.
+	useEffect(() => {
+		const el = editorRef.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${Math.min(200, Math.max(44, el.scrollHeight))}px`;
+	}, [plainText]);
+
+	const toggleFold = (id: string) => {
+		setExpandedFolds((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	};
+
+	const changePermission = async (next: ConversationPermission, rethrow = false): Promise<boolean> => {
+		const previous = permission;
+		if (next === previous) return true;
+		setPermissionState(next);
+		if (!conversationId) return true;
+		try {
+			await api.patch(`/api/conversations/${conversationId}`, { permission: next });
+			setDetail((d) => (d && d.id === conversationId ? { ...d, permission: next } : d));
+			return true;
+		} catch (err) {
+			if (currentIdRef.current === conversationId) setPermissionState(previous);
+			if (rethrow) throw err;
+			notify(`切换权限失败：${errorText(err)}`, "error");
+			return false;
+		}
+	};
+
+	const ensureConversation = async (): Promise<string | null> => {
+		if (conversationId) return conversationId;
+		setSendingModel(true);
+		try {
+			const conv = await onCreateConversation(permission);
+			onSelectConversation(conv.id);
+			setDetail({ ...conv, messages: [], entries: [] });
+			// Let React commit the new conversation id before the turn's events can arrive.
+			await new Promise((resolve) => window.setTimeout(resolve, 0));
+			return conv.id;
+		} catch (err) {
+			notify(`创建对话失败：${errorText(err)}`, "error");
+			return null;
+		} finally {
+			setSendingModel(false);
+		}
+	};
+
+	const send = async (delivery: "steer" | "queue" = "steer") => {
+		const editor = editorRef.current;
+		const text = (editor ? serializeEditor(editor) : "").trim();
+		if (!text || sending || sendingModel) return;
+		const invocation = text.startsWith("/") ? parseSlashInvocation(text) : null;
+		if (invocation) {
+			const command = getSlashCommand(invocation.name);
+			if (!command) {
+				notify(`未知命令 /${invocation.name}，输入 / 查看可用命令`, "error");
+				return;
+			}
+			const refsSnapshot = cloneComposerRefs(refsRef.current);
+			const actions: SlashCommandContext["actions"] = {
+				...(onNewConversation ? { newConversation: onNewConversation } : {}),
+				renameConversation: async (title: string) => {
+					if (!conversationId) throw new Error("当前没有打开的对话");
+					await api.patch(`/api/conversations/${conversationId}`, { title });
+					setDetail((d) => (d && d.id === conversationId ? { ...d, title } : d));
+					onRefreshConversations();
+				},
+				setModel: (modelId) => onModelChange(modelId),
+				setThinking: (level) => onThinkingChange(level),
+				setPermission: async (next) => {
+					await changePermission(next, true);
+				},
+				showHelp: () => setCommandHelpOpen(true),
+				copyLastAssistant: async () => {
+					const last = [...entries].reverse().find((entry) => entry.message.role === "assistant");
+					if (!last) {
+						notify("还没有可复制的助手回复", "info");
+						return false;
+					}
+					const content = plainTextOfMessage(last.message).trim();
+					if (!content) {
+						notify("上一条助手回复为空", "info");
+						return false;
+					}
+					const copied = await copyTextDetailed(content);
+					notify(copied.ok ? "已复制上一条助手回复" : `复制失败：${copied.error ?? "浏览器拒绝了剪贴板写入"}`, copied.ok ? "ok" : "error");
+					return copied.ok;
+				},
+			};
+			const ctx: SlashCommandContext = {
+				command: command.name,
+				args: invocation.args,
+				raw: invocation.raw,
+				workspace,
+				conversationId,
+				model: activeModel,
+				thinking,
+				permission,
+				models,
+				notify,
+				actions,
+			};
+			try {
+				const handled = await command.run(ctx);
+				if (handled === false) return;
+			} catch (err) {
+				notify(`命令执行失败：${errorText(err)}`, "error");
+				return;
+			}
+			if (editor) clearEditor(editor);
+			refsRef.current = [];
+			setRefs([]);
+			setPlainText("");
+			closeComposerMenu();
+			historyIndexRef.current = -1;
+			historyDraftRef.current = { text: "", refs: [] };
+			recordHistory(invocation.raw, refsSnapshot);
+			if (editor) focusEditorEnd(editor);
+			return;
+		}
+		if (!models.length) {
+			notify("还没有可用模型，请先在「模型供应商」中添加 magpie 提供商", "error");
+			onOpenMagpie();
+			return;
+		}
+		if (!workspace) {
+			notify("请先打开一个工作区", "error");
+			onOpenWorkspaces();
+			return;
+		}
+		jumpToBottom();
+		// While a turn is running: steer (inject into the current turn) or queue (run as the next turn).
+		if (streaming) {
+			if (!conversationId) return;
+			const pendingRefs = refsRef.current;
+			const historyRefs = cloneComposerRefs(pendingRefs);
+			if (editor) clearEditor(editor);
+			refsRef.current = [];
+			setRefs([]);
+			setPlainText("");
+			closeComposerMenu();
+			setSending(true);
+			try {
+				await api.post(`/api/conversations/${conversationId}/turns`, {
+					text,
+					...(activeModel ? { model: activeModel } : {}),
+					thinkingLevel: thinking,
+					permission,
+					delivery,
+				});
+				recordHistory(text, historyRefs);
+				historyIndexRef.current = -1;
+				historyDraftRef.current = { text: "", refs: [] };
+			} catch (err) {
+				if (editor) restoreEditor(editor, text, pendingRefs);
+				setRefs(pendingRefs);
+				setPlainText(text);
+				notify(`发送失败：${errorText(err)}`, "error");
+			} finally {
+				setSending(false);
+			}
+			return;
+		}
+		const cid = await ensureConversation();
+		if (!cid) return;
+		const refsSnapshot = refsRef.current;
+		const historyRefs = cloneComposerRefs(refsSnapshot);
+		if (editor) clearEditor(editor);
+		refsRef.current = [];
+		setRefs([]);
+		setPlainText("");
+		closeComposerMenu();
+		setTurnError(null);
+		setSending(true);
+		const optimistic: MessageEntryRef = {
+			id: `optimistic-${Date.now()}`,
+			message: { role: "user", content: text, timestamp: Date.now() },
+		};
+		setDetail((d) =>
+			d
+				? { ...d, entries: [...d.entries, optimistic] }
+				: {
+						id: cid,
+						title: "",
+						workspaceId: workspace.id,
+						model: activeModel,
+						createdAt: Date.now(),
+						updatedAt: Date.now(),
+						messages: [],
+						entries: [optimistic],
+					},
+		);
+		setStreaming(true);
+		setLive(EMPTY_LIVE);
+		try {
+			await api.post(`/api/conversations/${cid}/turns`, {
+				text,
+				...(activeModel ? { model: activeModel } : {}),
+				thinkingLevel: thinking,
+				permission,
+			});
+			recordHistory(text, historyRefs);
+			historyIndexRef.current = -1;
+			historyDraftRef.current = { text: "", refs: [] };
+		} catch (err) {
+			setStreaming(false);
+			setTurnError(errorText(err));
+			if (editor) restoreEditor(editor, text, refsSnapshot);
+			setRefs(refsSnapshot);
+			setPlainText(text);
+			void refreshDetail(cid, true, true);
+		} finally {
+			setSending(false);
+		}
+	};
+
+	/** Rewind to a user message and run the turn again (optionally with edited text). */
+	const reask = useCallback(async (entryId: string, editedText?: string) => {
+		const cid = currentIdRef.current;
+		if (!cid || streamingRef.current) return;
+		const currentEntries = entriesRef.current;
+		const index = currentEntries.findIndex((e) => e.id === entryId);
+		const source = index >= 0 ? currentEntries[index]! : null;
+		if (!source || source.message.role !== "user") return;
+		const text = (editedText ?? plainTextOfMessage(source.message)).trim();
+		if (!text) return;
+		jumpToBottom();
+		setTurnError(null);
+		setStreaming(true);
+		setLive(EMPTY_LIVE);
+		setExpandedFolds(new Set());
+		setDetail((d) =>
+			d
+				? {
+						...d,
+						entries: [
+							...d.entries.slice(0, index),
+							{ id: `optimistic-${Date.now()}`, message: { role: "user", content: text, timestamp: Date.now() } },
+						],
+					}
+				: d,
+		);
+		try {
+			const model = activeModelRef.current;
+			await api.post(`/api/conversations/${cid}/messages/${encodeURIComponent(entryId)}/reask`, {
+				...(editedText !== undefined ? { text } : {}),
+				...(model ? { model } : {}),
+				thinkingLevel: thinkingRef.current,
+				permission: permissionRef.current,
+			});
+		} catch (err) {
+			setStreaming(false);
+			setTurnError(errorText(err));
+			void refreshDetail(cid, true, true);
+		}
+	}, [jumpToBottom, refreshDetail]);
+
+	const abort = async () => {
+		if (!conversationId) return;
+		try {
+			const res = await api.post<{ ok: boolean }>(`/api/conversations/${conversationId}/abort`);
+			if (!res?.ok && currentIdRef.current) {
+				// No live session (already finished or still preparing): resync from the server.
+				void refreshDetail(currentIdRef.current, true, true);
+			}
+		} catch (err) {
+			notify(`中止失败：${errorText(err)}`, "error");
+		}
+	};
+
+	const forkEntry = useCallback((entryId: string) => {
+		onForkEntryRef.current(entryId);
+	}, []);
+	// Reuse per-entry action objects while their state flags are unchanged, so memoized rows stay skipped
+	// during streaming deltas and tool updates.
+	const actionsCacheRef = useRef(new Map<string, { disabled: boolean; canFork: boolean; canCopy: boolean; role: string; actions: MessageItemActions }>());
+	useEffect(() => {
+		actionsCacheRef.current.clear();
+	}, [conversationId]);
+	const actionsFor = (entry: MessageEntryRef): MessageItemActions => {
+		const disabled = streaming || entry.id.startsWith("optimistic-") || entry.id.startsWith("live-");
+		const role = entry.message.role;
+		let canFork = false;
+		let canCopy = true;
+		if (role === "user") canFork = true;
+		else if (role === "assistant") {
+			canFork = finalAssistantIds.has(entry.id);
+			if (!canFork) canCopy = false;
+		}
+		const cache = actionsCacheRef.current;
+		const hit = cache.get(entry.id);
+		if (hit && hit.disabled === disabled && hit.canFork === canFork && hit.canCopy === canCopy && hit.role === role) {
+			return hit.actions;
+		}
+		const actions: MessageItemActions = { disabled };
+		if (role === "user") {
+			actions.onFork = () => forkEntry(entry.id);
+			actions.onReask = () => void reask(entry.id);
+			actions.onEditReask = (text) => void reask(entry.id, text);
+		} else if (role === "assistant") {
+			if (canFork) actions.onFork = () => forkEntry(entry.id);
+			else actions.canCopy = false;
+		}
+		cache.set(entry.id, { disabled, canFork, canCopy, role, actions });
+		return actions;
+	};
+	// Subagent runs keyed by the parent `spawn_subagent` tool callId (root + nested runs).
+	const subagentsByCall = useMemo(() => {
+		const map = new Map<string, SubagentRun>();
+		for (const run of subagentRuns) map.set(run.parentCallId, run);
+		return map;
+	}, [subagentRuns]);
+
+	const openSubagent = useCallback(
+		(run: SubagentRun) => {
+			onViewSubagent?.(run);
+		},
+		[onViewSubagent],
+	);
+
+	const cancelSubagent = useCallback(
+		async (run: SubagentRun) => {
+			try {
+				await api.post(`/api/subagents/${run.id}/cancel`);
+			} catch (err) {
+				notify(`取消子代理失败：${errorText(err)}`, "error");
+			}
+		},
+		[notify],
+	);
+	const handleCancelSubagent = useCallback(
+		(run: SubagentRun) => {
+			void cancelSubagent(run);
+		},
+		[cancelSubagent],
+	);
+
+	const respondInteraction = useCallback(
+		async (input: { answers?: QuestionAnswers; cancel?: boolean; approve?: boolean }) => {
+			const current = pendingInteraction;
+			if (!current || interactionBusy) return;
+			setInteractionBusy(true);
+			try {
+				await api.post(`/api/interactions/${current.id}/respond`, input);
+				setPendingInteraction((cur) => (cur && cur.id === current.id ? null : cur));
+			} catch (err) {
+				notify(`提交回答失败：${errorText(err)}`, "error");
+			} finally {
+				setInteractionBusy(false);
+			}
+		},
+		[pendingInteraction, interactionBusy, notify],
+	);
+
+	const deliverInbox = useCallback(async () => {
+		if (!conversationId || inboxBusy) return;
+		setInboxBusy(true);
+		try {
+			await api.post(`/api/conversations/${conversationId}/inbox/deliver`);
+			setInbox([]);
+		} catch (err) {
+			notify(`继续对话失败：${errorText(err)}`, "error");
+		} finally {
+			setInboxBusy(false);
+		}
+	}, [conversationId, inboxBusy, notify]);
+
+	// Single rendering source for tool calls: the transcript/current assistant entry owns the pill/card.
+	// Live execution status (running spinner, elapsed, output, duration) is an OVERLAY applied onto that same
+	// tool_call until its persisted tool_result arrives — nothing is rendered twice.
+	const prevOverlayRef = useRef<LiveToolMap>(new Map());
+	const liveToolOverlay = useMemo<LiveToolMap>(() => {
+		const prev = prevOverlayRef.current;
+		const map = new Map<string, LiveToolState>();
+		for (const tool of live.tools) {
+			const nextState: LiveToolState = {
+				status: tool.status,
+				...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
+				...(tool.durationMs !== undefined ? { durationMs: tool.durationMs } : {}),
+				...(tool.output !== undefined ? { output: tool.output } : {}),
+				...(tool.isError !== undefined ? { isError: tool.isError } : {}),
+			};
+			const old = prev.get(tool.callId);
+			const unchanged =
+				old &&
+				old.status === nextState.status &&
+				old.startedAt === nextState.startedAt &&
+				old.durationMs === nextState.durationMs &&
+				old.output === nextState.output &&
+				old.isError === nextState.isError;
+			map.set(tool.callId, unchanged ? old : nextState);
+		}
+		prevOverlayRef.current = map;
+		return map;
+	}, [live.tools]);
+	// Standalone live pills are only for tool calls that have not yet been attached to an assistant entry (e.g.
+	// while tool-call arguments are still streaming in). Once the assistant message arrives, the entry renders it.
+	const standaloneLiveTools = useMemo(() => live.tools.filter((tool) => !callIds.has(tool.callId)), [live.tools, callIds]);
+	const showLive = streaming || Boolean(live.text) || Boolean(live.thinking) || standaloneLiveTools.length > 0;
+	// 极简胶囊模式：进行中这一步的胶囊（思考 / 尚未写入 assistant entry 的工具调用）直接接到上一条胶囊流末尾，
+	// 与持久化后的位置一致，避免先单独换行显示、随后又跳回流里。一旦本步正文开始流式输出，按「正文在前、胶囊在后」
+	// 的落盘顺序把胶囊放到正文下方。
+	const capsuleLiveTail = useMemo<AssistantLiveTail | undefined>(() => {
+		if (mode !== "capsule") return undefined;
+		const thinking = live.thinking
+			? {
+					...(live.thinkingStartedAt !== undefined ? { startedAt: live.thinkingStartedAt } : {}),
+					...(live.thinkingMs !== undefined ? { durationMs: live.thinkingMs } : {}),
+				}
+			: undefined;
+		const tools: LiveCapsuleTool[] = standaloneLiveTools.map((tool) => {
+			const state: LiveCapsuleTool["state"] = tool.status === "done" ? (tool.isError ? "err" : "done") : "running";
+			return {
+				callId: tool.callId,
+				name: tool.name,
+				state,
+				...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
+				...(tool.durationMs !== undefined ? { durationMs: tool.durationMs } : {}),
+			};
+		});
+		if (!thinking && tools.length === 0) return undefined;
+		return { ...(thinking ? { thinking } : {}), tools };
+	}, [mode, live.thinking, live.thinkingStartedAt, live.thinkingMs, standaloneLiveTools]);
+	const capsuleLiveTailTarget =
+		capsuleLiveTail && !live.text && capsuleRenderItems.length > 0
+			? capsuleRenderItems[capsuleRenderItems.length - 1]
+			: undefined;
+	const liveCapsulesAttached = capsuleLiveTailTarget?.kind === "assistant-flow";
+	const showLiveCapsuleRow = mode === "capsule" && !liveCapsulesAttached && (Boolean(live.thinking) || standaloneLiveTools.length > 0);
+	const composerMenuRows = useMemo<ComposerMenuRow[]>(() => {
+		if (!composerMenu) return [];
+		if (composerMenu.kind === "slash") {
+			return composerMenu.items.map((command) => ({
+				key: command.name,
+				label: `/${command.name}`,
+				badge: SLASH_SOURCE_LABELS[command.source] ?? command.source,
+				badgeTone: command.source,
+				description: command.description,
+				...(command.argumentHint ? { hint: command.argumentHint } : {}),
+			}));
+		}
+		return composerMenu.items.map((item, index) => ({
+			key: `${item.providerId}:${item.id}:${index}`,
+			icon: item.icon ?? "at",
+			label: `@${item.title}`,
+			badge: item.providerLabel,
+			badgeTone: "builtin",
+			...(item.subtitle ? { description: item.subtitle } : {}),
+		}));
+	}, [composerMenu]);
+
+	return (
+		<div className="chat">
+			<div className="chat-scroll" ref={scrollRef} onScroll={handleChatScroll}>
+				{!conversationId && (
+					<div className="chat-empty" style={{ minHeight: "100%" }}>
+						<span className="big">
+							<Icon name="chat" size={34} />
+						</span>
+						<h2>开始新的对话</h2>
+						<p>
+							在下方输入你的任务，App 会通过 app 引擎在你的工作区中阅读文件、执行命令并完成任务。
+							{!models.length && " 当前还没有可用模型：请先在「模型供应商」中配置 magpie。"}
+							{!workspace && " 请先打开一个本地或远程 SSH 工作区。"}
+						</p>
+					</div>
+				)}
+				{conversationId && (
+					<div className="chat-inner" ref={scrollContentRef}>
+						{loading && entries.length === 0 && <div className="chat-loading">正在加载对话…</div>}
+						{loadError && (
+							<div className="msg-error">
+								<Icon name="x" size={13} />
+								<span className="grow">{loadError}</span>
+							</div>
+						)}
+						{hasEarlier && (
+							<button type="button" className="chat-load-earlier" onClick={() => void loadEarlier()} disabled={loadingEarlier}>
+								<Icon name="chevron-up" size={12} /> {loadingEarlier ? "正在加载更早的消息…" : "显示更早的消息"}
+							</button>
+						)}
+
+						{quietEnabled
+							? displayItems.map((item) =>
+									item.kind === "fold" ? (
+										<QuietFoldRow
+											key={item.id}
+											item={item}
+											style={quiet.style}
+											expanded={expandedFolds.has(item.id)}
+											onToggle={() => toggleFold(item.id)}
+											renderEntry={(entry) => (
+												<MessageItem
+													key={entryKey(entry)}
+													entry={entry}
+													display="capsule"
+													imageBase={imageBase}
+													toolResults={toolResults}
+													toolDurations={toolDurations}
+													liveTools={liveToolOverlay}
+													subagents={subagentsByCall}
+													onOpenSubagent={openSubagent}
+													onCancelSubagent={handleCancelSubagent}
+													onPreviewFile={onPreviewFile}
+													onOpenConversation={onSelectConversation}
+													onOpenAcpTask={onOpenAcpTask}
+													onUploadFiles={uploadEditFiles}
+													compact
+													actions={DISABLED_NOCOPY_ACTIONS}
+												/>
+											)}
+										/>
+									) : (
+										<MessageItem
+											key={entryKey(item.entry)}
+											entry={item.entry}
+											display="capsule"
+											imageBase={imageBase}
+											toolResults={toolResults}
+											toolDurations={toolDurations}
+											liveTools={liveToolOverlay}
+											subagents={subagentsByCall}
+											onOpenSubagent={openSubagent}
+											onCancelSubagent={handleCancelSubagent}
+											onPreviewFile={onPreviewFile}
+											onOpenConversation={onSelectConversation}
+											onOpenAcpTask={onOpenAcpTask}
+											onUploadFiles={uploadEditFiles}
+											actions={actionsFor(item.entry)}
+										/>
+									),
+								)
+							: mode === "capsule"
+								? capsuleRenderItems.map((item) =>
+										item.kind === "assistant-flow" ? (
+											<AssistantFlow
+												key={item.id}
+												entryId={item.entry.id}
+												blocks={item.blocks}
+												live={item === capsuleLiveTailTarget ? capsuleLiveTail : undefined}
+												copyMarkdown={item.copyMarkdown}
+												toolResults={toolResults}
+												toolDurations={toolDurations}
+												liveTools={liveToolOverlay}
+												subagents={subagentsByCall}
+												onOpenSubagent={openSubagent}
+												onCancelSubagent={handleCancelSubagent}
+												onPreviewFile={onPreviewFile}
+												onOpenAcpTask={onOpenAcpTask}
+												actions={actionsFor(item.entry)}
+											/>
+										) : (
+											<MessageItem
+												key={entryKey(item.entry)}
+												entry={item.entry}
+												display="capsule"
+												imageBase={imageBase}
+												toolResults={toolResults}
+												toolDurations={toolDurations}
+												liveTools={liveToolOverlay}
+												subagents={subagentsByCall}
+												onOpenSubagent={openSubagent}
+												onCancelSubagent={handleCancelSubagent}
+												onPreviewFile={onPreviewFile}
+												onOpenConversation={onSelectConversation}
+												onOpenAcpTask={onOpenAcpTask}
+												onUploadFiles={uploadEditFiles}
+												actions={actionsFor(item.entry)}
+											/>
+										),
+									)
+							: normalRenderItems.map((item) =>
+									item.kind === "compaction" ? (
+										<CompactionDivider key={`compaction-${item.mark.id}`} mark={item.mark} />
+									) : (
+										<MessageItem
+											key={entryKey(item.entry)}
+											entry={item.entry}
+											display="normal"
+											imageBase={imageBase}
+											toolResults={toolResults}
+											toolDurations={toolDurations}
+											liveTools={liveToolOverlay}
+											subagents={subagentsByCall}
+											onOpenSubagent={openSubagent}
+											onCancelSubagent={handleCancelSubagent}
+											onPreviewFile={onPreviewFile}
+											onOpenConversation={onSelectConversation}
+											onOpenAcpTask={onOpenAcpTask}
+											onUploadFiles={uploadEditFiles}
+											actions={actionsFor(item.entry)}
+										/>
+									),
+								)}
+
+						{showLive && (!liveCapsulesAttached || Boolean(live.text)) && (
+							<div className={`msg msg-assistant msg-live display-${messageDisplay}${quietEnabled ? " display-quiet" : ""}`}>
+								<div className="msg-assistant-body">
+									{/* ---- normal mode live: full cards ---- */}
+									{mode === "normal" && live.thinking && (
+										<LiveBlock
+											icon="feather"
+											label="思考中…"
+											meta={`${live.thinking.length} 字 · ${live.thinking.split(/\r?\n/).length} 行`}
+											extra={<LiveElapsed startedAt={live.thinkingStartedAt} durationMs={live.thinkingMs} />}
+											tone="thinking"
+										>
+											<LiveThinkingText text={live.thinking} />
+										</LiveBlock>
+									)}
+									{mode === "normal" &&
+										standaloneLiveTools.map((tool) => (
+											<LiveBlock
+												key={tool.callId}
+												icon="terminal"
+												label={tool.name || "工具"}
+												meta={
+													tool.status === "done"
+														? nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null
+															? `退出码 ${nonZeroExitCodeOfToolResult(tool.name, true, tool.output)}`
+															: tool.isError
+																? "执行失败"
+																: toolSummary(tool.args) || "已完成"
+														: "执行中…"
+												}
+												extra={<LiveElapsed startedAt={tool.startedAt} durationMs={tool.durationMs} />}
+												tone={tool.status === "done" && tool.isError ? (nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null ? "warn" : "err") : undefined}
+											>
+												<pre className="live-detail-pre">
+													{tool.status === "done" && tool.output
+														? tool.output.length > 4000
+															? `${tool.output.slice(0, 4000)}\n…（输出已截断）`
+															: tool.output
+														: JSON.stringify(tool.args ?? {}, null, 2)}
+												</pre>
+											</LiveBlock>
+										))}
+
+									{live.text && (
+										<MarkdownBody
+											className="text-block md-body live-md"
+											text={live.text}
+											onPreviewFile={onPreviewFile}
+											streaming
+										/>
+									)}
+
+									{/* ---- capsule mode live: inline auto-width pills (fallback when no preceding capsule flow, or below this step's streaming text) ---- */}
+									{showLiveCapsuleRow && (
+										<div className="capsule-row">
+											{live.thinking && <LiveThinkingCapsule startedAt={live.thinkingStartedAt} durationMs={live.thinkingMs} />}
+											{standaloneLiveTools.map((tool) => (
+												<LiveToolCapsule
+													key={tool.callId}
+													name={tool.name}
+													state={(() => {
+														const exitCode = tool.status === "done" && tool.isError ? nonZeroExitCodeOfToolResult(tool.name, true, tool.output) : null;
+														return tool.status !== "done" ? "running" : exitCode !== null ? "warn" : tool.isError ? "err" : "done";
+													})()}
+													startedAt={tool.startedAt}
+													durationMs={tool.durationMs}
+													{...(tool.status === "done" && tool.isError && nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null
+														? { exitCode: nonZeroExitCodeOfToolResult(tool.name, true, tool.output)! }
+														: {})}
+												/>
+											))}
+										</div>
+									)}
+
+									{/* ---- quiet mode / empty live hint ---- */}
+									{streaming && quietEnabled && !live.text && (
+										<div className="spinner-row">
+											<Icon name="spinner" size={12} className="spin" />
+											{retryInfo ? (
+												<span className="retry-hint" title={retryInfo.errorMessage}>
+													连接中断，正在重试（{retryInfo.attempt}/{retryInfo.maxRetries}）…
+												</span>
+											) : standaloneLiveTools.some((t) => t.status !== "done") ? (
+												"正在执行工具…"
+											) : live.thinking ? (
+												"正在思考…"
+											) : (
+												"处理中…"
+											)}
+										</div>
+									)}
+									{streaming && !quietEnabled && !live.text && !live.thinking && standaloneLiveTools.length === 0 && (
+										<div className="spinner-row">
+											<Icon name="spinner" size={12} className="spin" />
+											{retryInfo ? (
+												<span className="retry-hint" title={retryInfo.errorMessage}>
+													连接中断，正在重试（{retryInfo.attempt}/{retryInfo.maxRetries}）…
+												</span>
+											) : (
+												"正在思考…"
+											)}
+										</div>
+									)}
+								</div>
+							</div>
+						)}
+
+						{pendingUser.map((item) => (
+							<div key={item.id} className="msg msg-user msg-pending" data-pending-id={item.id}>
+								<div className={`msg-pending-badge ${item.mode}`}>
+									<Icon name={item.mode === "steer" ? "arrow-up" : "clock"} size={11} />
+									{item.mode === "steer" ? "插队中" : "排队中"}
+									<span className="pending-note">
+										{item.mode === "steer" ? "模型完成当前步骤后处理" : "本轮结束后自动发送"}
+									</span>
+								</div>
+								<div className="msg-user-body">
+									<MessageText text={item.text} onPreviewFile={onPreviewFile} onOpenConversation={onSelectConversation} />
+								</div>
+							</div>
+						))}
+
+						{turnError && (
+							<div className="msg-error">
+								<Icon name="x" size={13} />
+								<span className="grow">{turnError}</span>
+							</div>
+						)}
+					</div>
+				)}
+			</div>
+
+			<div className="inputbar">
+				<div className="inputbar-inner">
+					{composerMenu && (
+						<ComposerMenu
+							kind={composerMenu.kind}
+							rows={composerMenuRows}
+							index={composerMenu.index}
+							loading={composerMenu.kind === "at" && composerMenu.loading}
+							onHover={(index) =>
+								setComposerMenu((prev) => (prev && prev.index !== index ? { ...prev, index } : prev))
+							}
+							onChoose={(index) => acceptComposerMenu(index)}
+							onClose={closeComposerMenu}
+						/>
+					)}
+					{!following && <ScrollJumpButton onJump={jumpToBottom} />}
+					<div className="inputbar-dock">
+						<TodoStrip todos={todos} onClear={clearTodos} />
+						{inbox.length > 0 && (
+						<div className={`inbox-strip${inboxOpen ? " open" : ""}`} role="status">
+							<div className="inbox-strip-head">
+								<button
+									type="button"
+									className="inbox-strip-toggle"
+									aria-expanded={inboxOpen}
+									title={inboxOpen ? "收起通知" : "展开通知"}
+									onClick={() => setInboxOpen((open) => !open)}
+								>
+									<Icon name="chat" size={13} />
+									<span className="inbox-strip-title">待处理通知 · {inbox.length}</span>
+									{!inboxOpen && inbox[inbox.length - 1] && (
+										<span className="inbox-strip-preview">{inbox[inbox.length - 1]!.title}</span>
+									)}
+									<Icon name={inboxOpen ? "chevron-down" : "chevron-right"} size={12} />
+								</button>
+								<span className="spacer" />
+								<button
+									type="button"
+									className="btn sm primary"
+									disabled={inboxBusy || streaming}
+									onClick={() => void deliverInbox()}
+								>
+									<Icon name={inboxBusy ? "spinner" : "play"} size={11} className={inboxBusy ? "spin" : undefined} /> 继续对话
+								</button>
+							</div>
+							{inboxOpen && (
+								<div className="inbox-items">
+									{inbox.map((item) => {
+										const expanded = expandedInboxId === item.id;
+										return (
+											<div className={`inbox-item${expanded ? " expanded" : ""}`} key={item.id}>
+												<button
+													type="button"
+													className="inbox-item-title"
+													aria-expanded={expanded}
+													onClick={() => setExpandedInboxId(expanded ? null : item.id)}
+												>
+													<span className="grow">{item.title}</span>
+													<Icon name={expanded ? "chevron-down" : "chevron-right"} size={11} />
+												</button>
+												<div className="inbox-item-body">{item.body}</div>
+											</div>
+										);
+									})}
+								</div>
+							)}
+						</div>
+					)}
+					{pendingInteraction &&
+						(pendingInteraction.kind === "approval" ? (
+							<ApprovalCard
+								interaction={pendingInteraction}
+								submitting={interactionBusy}
+								onDecide={(approve) => void respondInteraction({ approve })}
+							/>
+						) : (
+							<QuestionCard
+								interaction={pendingInteraction}
+								submitting={interactionBusy}
+								onSubmit={(answers) => void respondInteraction({ answers })}
+								onSkip={() => void respondInteraction({ cancel: true })}
+							/>
+						))}
+					</div>
+					<div className="inputbox">
+						{refs.length > 0 && (
+							<div className="composer-refs">
+								{refs.map((ref) => {
+									const isImage = Boolean(workspace && isImageAttachmentPath(ref.path));
+									return (
+										<span key={ref.id} className={`composer-ref-tag kind-${isImage ? "image" : ref.kind}`}>
+											<button
+												type="button"
+												className="ref-tag-main"
+												data-tip={
+													isImage
+														? "预览 / 标注 / OCR"
+														: ref.kind === "file" || ref.kind === "lines"
+															? "预览"
+															: ref.kind === "conversation"
+																? "对话"
+																: ref.kind === "dir"
+																	? "文件夹"
+																	: "引用"
+												}
+												title={ref.kind === "conversation" ? `引用对话：${ref.label}（点击打开）` : ref.kind === "lines" ? `引用 ${ref.path} 的行（点击预览）` : ref.path}
+												onClick={() => { if (ref.kind === "conversation") onSelectConversation?.(ref.path.slice("conv:".length)); else previewComposerRef(ref); }}
+											>
+												{isImage && workspace ? (
+													<img className="ref-tag-thumb" src={attachmentRawUrl(workspace.id, ref.path)} alt="" />
+												) : (
+													<Icon
+														name={
+															ref.kind === "dir" ? "folder" : ref.kind === "file" ? "file-text" : ref.kind === "lines" ? "list" : ref.kind === "conversation" ? "link" : "tag"
+														}
+														size={11}
+													/>
+												)}
+												<span className="ref-tag-label">{ref.kind === "conversation" ? `对话：${ref.label}` : ref.label}</span>
+											</button>
+											<button
+												type="button"
+												className="ref-tag-remove"
+												data-tip="移除"
+												aria-label="移除引用"
+												onClick={() => removeComposerRef(ref.id)}
+											>
+												<Icon name="x" size={10} />
+											</button>
+										</span>
+									);
+								})}
+							</div>
+						)}
+						<div
+							ref={editorRef}
+							className="composer-input composer-editor"
+							contentEditable
+							suppressContentEditableWarning
+							role="textbox"
+							aria-multiline="true"
+							aria-label="输入消息"
+							data-placeholder={
+								streaming
+									? "正在生成回复…可继续输入消息，Enter 插队 / 排队发送"
+									: "描述你的任务，Enter 发送，Shift+Enter 换行"
+							}
+							onInput={syncEditor}
+							onClick={handleEditorClick}
+							onPaste={handleEditorPaste}
+							onBlur={closeComposerMenu}
+							onKeyDown={(e) => {
+								if (e.nativeEvent.isComposing) return;
+								const menu = composerMenu;
+								if (menu) {
+									if (e.key === "Escape") {
+										e.preventDefault();
+										closeComposerMenu();
+										return;
+									}
+									if (menu.items.length > 0) {
+										if (e.key === "ArrowDown") {
+											e.preventDefault();
+											setComposerMenu((prev) =>
+												prev && prev.items.length > 0
+													? { ...prev, index: (prev.index + 1) % prev.items.length }
+													: prev,
+											);
+											return;
+										}
+										if (e.key === "ArrowUp") {
+											e.preventDefault();
+											setComposerMenu((prev) =>
+												prev && prev.items.length > 0
+													? {
+															...prev,
+															index: (prev.index - 1 + prev.items.length) % prev.items.length,
+														}
+													: prev,
+											);
+											return;
+										}
+										if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Tab" && !e.shiftKey)) {
+											e.preventDefault();
+											acceptComposerMenu();
+											return;
+										}
+									} else if (
+										menu.kind === "at" &&
+										menu.loading &&
+										(e.key === "Enter" || e.key === "Tab" || e.key === "ArrowDown" || e.key === "ArrowUp")
+									) {
+										e.preventDefault();
+										return;
+									}
+								}
+								if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+									const editor = editorRef.current;
+									const caret = editor ? caretOffsetInEditor(editor) : null;
+									if (editor && caret !== null) {
+										const text = serializeEditor(editor);
+										if (e.key === "ArrowUp") {
+											const before = text.slice(0, caret);
+											if (!before.includes("\n")) {
+												const history = promptHistoryRef.current;
+												if (history.length > 0 || historyIndexRef.current !== -1) {
+													e.preventDefault();
+													navigateHistory("older", history);
+													return;
+												}
+											}
+										} else if (historyIndexRef.current !== -1) {
+											const after = text.slice(caret);
+											if (!after.includes("\n")) {
+												e.preventDefault();
+												navigateHistory("newer", promptHistoryRef.current);
+												return;
+											}
+										}
+									}
+								}
+								if (e.key === "Escape" && historyIndexRef.current !== -1) {
+									e.preventDefault();
+									restoreHistoryDraft();
+									return;
+								}
+								if (e.key === "Enter" && !e.shiftKey) {
+									e.preventDefault();
+									void send();
+								} else if (e.key === "Enter" && e.shiftKey) {
+									e.preventDefault();
+									const editor = editorRef.current;
+									if (editor) {
+										insertTextAtCaret(editor, "\n");
+										syncEditor();
+									}
+								}
+							}}
+						/>
+						<div className="composer-tools">
+							<div className="composer-tools-left">
+								<ModelSelect
+									models={models}
+									value={activeModel}
+									onChange={(id) => {
+										if (id) onModelChange(id);
+									}}
+									thinking={thinking}
+									onThinkingChange={(level) => {
+										if (level) onThinkingChange(level);
+									}}
+									direction="up"
+									triggerVariant="chip"
+									onManageModels={onOpenMagpie}
+								/>
+								<PermissionSelect
+									value={permission}
+									onChange={(next) => void changePermission(next)}
+									direction="up"
+								/>
+								<button type="button" className="chip" data-tip="工作区" onClick={onOpenWorkspaces}>
+									<Icon name="folder" size={12} />
+									<span className="label">{workspace ? workspace.name : "选择工作区"}</span>
+								</button>
+							</div>
+							<div className="composer-tools-right">
+								<button
+									type="button"
+									className="icon-btn sm"
+									data-tip="上传文件"
+									aria-label="上传文件"
+									disabled={uploading || !workspace}
+									onClick={() => fileInputRef.current?.click()}
+								>
+									{uploading ? <Icon name="spinner" size={13} className="spin" /> : <Icon name="paperclip" size={14} />}
+								</button>
+								<input
+									ref={fileInputRef}
+									type="file"
+									multiple
+									style={{ display: "none" }}
+									onChange={(e) => {
+										const files = Array.from(e.target.files ?? []);
+										e.target.value = "";
+										if (files.length > 0) void uploadComposerFiles(files);
+									}}
+								/>
+								<Slot slot="composer.actions" />
+								{conversationId && !streaming && (
+									<button type="button" className="icon-btn sm" data-tip="分支" onClick={() => onForkEntry(entries[entries.length - 1]?.id ?? "")}>
+										<Icon name="link" size={13} />
+									</button>
+								)}
+																{streaming && (
+									<>
+										<div
+											className={`split-send${!plainText.trim() || sending || sendingModel || !workspace ? " disabled" : ""}`}
+											role="group"
+											aria-label="生成中发送"
+										>
+											<button
+												type="button"
+												className="split-send-seg queue"
+												data-tip="排队"
+												aria-label="排队发送"
+												disabled={!plainText.trim() || sending || sendingModel || !workspace}
+												onClick={() => void send("queue")}
+											>
+												<Icon name="list" size={14} />
+											</button>
+											<span className="split-send-divider" aria-hidden="true" />
+											<button
+												type="button"
+												className="split-send-seg steer"
+												data-tip="插队"
+												aria-label="插队发送"
+												disabled={!plainText.trim() || sending || sendingModel || !workspace}
+												onClick={() => void send("steer")}
+											>
+												<Icon name="arrow-up" size={15} />
+											</button>
+										</div>
+										<button type="button" className="send-btn stop" data-tip="停止" aria-label="停止" onClick={() => void abort()}>
+											<Icon name="stop-outline" size={15} />
+										</button>
+									</>
+								)}
+								{!streaming && (
+									<button
+										type="button"
+										className="send-btn"
+										data-tip="发送"
+										disabled={!plainText.trim() || sending || sendingModel || !workspace}
+										onClick={() => void send()}
+									>
+										<Icon name="send" size={15} />
+									</button>
+								)}
+							</div>
+						</div>
+					</div>
+					{magpie && !magpie.gatewayRunning && (
+						<div className="faint" style={{ fontSize: 11, marginTop: 6, textAlign: "center" }}>
+							magpie 网关未运行{magpie.installing ? "，正在安装 magpie…" : "，可在「模型供应商」中启动或安装"}
+						</div>
+					)}
+				</div>
+			</div>
+			{commandHelpOpen && (
+				<Modal
+					title="斜杠命令"
+					meta={`${listSlashCommands().length} 个`}
+					narrow
+					onClose={() => setCommandHelpOpen(false)}
+				>
+					<div className="composer-command-list">
+						{listSlashCommands().map((command) => (
+							<div key={command.name} className="composer-command-row">
+								<span className="composer-command-name">/{command.name}</span>
+								<span className={`composer-menu-badge tone-${command.source}`}>
+									{SLASH_SOURCE_LABELS[command.source] ?? command.source}
+								</span>
+								<span className="composer-command-desc">
+									{command.description}
+									{command.argumentHint ? <span className="composer-menu-arg"> {command.argumentHint}</span> : null}
+								</span>
+							</div>
+						))}
+					</div>
+					<div className="composer-command-tip">
+						输入 / 打开命令菜单，@ 引用工作区文件，↑↓ 浏览并恢复历史命令（含引用）。
+					</div>
+				</Modal>
+			)}
+			{attachmentPreview && workspace && (
+				<AttachmentPreviewModal
+					workspaceId={workspace.id}
+					path={attachmentPreview.path}
+					name={attachmentPreview.name}
+					notify={notify}
+					onClose={() => setAttachmentPreview(null)}
+					onInsertText={(text) => {
+						const editor = editorRef.current;
+						if (!editor) return;
+						insertTextAtCaret(editor, text);
+						syncEditor();
+					}}
+					onSaveAnnotated={async (dataUrl, fileName) => {
+						const file = await dataUrlToFile(dataUrl, fileName);
+						const ok = await uploadComposerFiles([file]);
+						if (!ok) throw new Error("上传标注图片失败");
+					}}
+				/>
+			)}
+		</div>
+	);
+}

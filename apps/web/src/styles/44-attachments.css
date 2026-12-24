@@ -1,0 +1,220 @@
+/* ------------------------------ Attachments: image chips, message images, lightbox, preview / annotation / OCR ------------------------------ */
+.composer-ref-tag.kind-image {
+	max-width: 190px;
+	border-color: color-mix(in srgb, var(--accent) 28%, var(--border-soft));
+	background: var(--glow-04);
+}
+.composer-ref-tag.kind-image .ref-tag-main {
+	gap: 5px;
+}
+.ref-tag-thumb {
+	width: 17px;
+	height: 17px;
+	flex: none;
+	display: block;
+	object-fit: cover;
+	border-radius: 4px;
+	border: 1px solid var(--border-soft);
+	background: var(--glow-02);
+}
+
+.msg-user-images {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+.image-thumb-btn {
+	display: inline-flex;
+	padding: 0;
+	border: 1px solid var(--border-soft);
+	border-radius: 9px;
+	overflow: hidden;
+	background: var(--glow-02);
+	cursor: zoom-in;
+	max-width: 280px;
+}
+.image-thumb-btn img {
+	display: block;
+	max-width: 280px;
+	max-height: 220px;
+	object-fit: contain;
+}
+.image-thumb-btn:hover {
+	border-color: color-mix(in srgb, var(--accent) 50%, var(--border-soft));
+}
+
+.image-lightbox-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 320;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background: color-mix(in srgb, var(--sunken-bg) 88%, rgba(0, 0, 0, 0.5));
+}
+.image-lightbox-img {
+	max-width: 94vw;
+	max-height: 92vh;
+	object-fit: contain;
+	border-radius: 10px;
+	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.image-lightbox-close {
+	position: fixed;
+	top: 16px;
+	right: 16px;
+}
+
+.attachment-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-height: 0;
+}
+.attachment-stage {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 200px;
+}
+.attachment-stage-img {
+	max-width: 100%;
+	max-height: 56vh;
+	object-fit: contain;
+	border-radius: 10px;
+	border: 1px solid var(--border-soft);
+	background: var(--glow-02);
+}
+.attachment-hint {
+	font-size: 11.5px;
+	color: var(--text-faint);
+	text-align: center;
+}
+.attachment-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+}
+.attachment-foot-path {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.attachment-ocr-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 9px 10px;
+	border: 1px solid var(--border-soft);
+	border-radius: 10px;
+	background: var(--glow-02);
+}
+.attachment-ocr-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-size: 11.5px;
+	color: var(--text-dim);
+}
+.attachment-ocr-model {
+	margin-right: auto;
+	max-width: 260px;
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.attachment-ocr-text {
+	min-height: 110px;
+	max-height: 200px;
+	resize: vertical;
+	font-size: 12px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+}
+.attachment-ocr-loading {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-dim);
+}
+.attachment-ocr-error {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--stop-red);
+	overflow-wrap: anywhere;
+}
+
+.image-annotation-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+}
+.image-annotation-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.image-annotation-toolbar .btn.active {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+	background: var(--accent-soft);
+}
+.image-annotation-color {
+	width: 28px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--border-soft);
+	border-radius: 6px;
+	background: transparent;
+	cursor: pointer;
+}
+.image-annotation-text {
+	flex: 1;
+	min-width: 160px;
+	height: 26px;
+	padding: 2px 8px;
+	font-size: 12px;
+}
+.image-annotation-hint {
+	margin: 0;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.image-annotation-error {
+	margin: 0;
+	font-size: 12px;
+	color: var(--stop-red);
+}
+.image-annotation-stage {
+	display: flex;
+	justify-content: center;
+	width: 100%;
+}
+.image-annotation-canvas {
+	max-width: 100%;
+	max-height: 50vh;
+	border-radius: 8px;
+	border: 1px solid var(--border-soft);
+	background: var(--glow-02);
+	touch-action: none;
+	cursor: crosshair;
+}

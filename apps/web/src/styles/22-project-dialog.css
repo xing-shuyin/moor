@@ -1,0 +1,615 @@
+/* ==========================================================================
+   Open-project dialog (modeled on the original app project picker)
+   ========================================================================== */
+.modal.project-modal {
+	width: min(466px, 100%);
+	max-height: calc(100vh - 40px);
+	border-radius: 14px;
+	background: var(--bg-elev);
+}
+.project-modal .modal-head {
+	padding: 12px 46px 11px 14px;
+	min-height: 54px;
+	border-bottom: 1px solid var(--border-soft);
+}
+.project-modal .modal-head .title {
+	flex: 1;
+	overflow: visible;
+	white-space: normal;
+	max-width: none;
+}
+.project-modal .modal-close {
+	top: 13px;
+	right: 13px;
+}
+.project-modal .ellipsis {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+.project-tabs {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px;
+	border-radius: 10px;
+	background: var(--sunken-bg);
+	border: 1px solid var(--border-soft);
+	width: 100%;
+}
+.project-tab {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	height: 30px;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text-dim);
+	font-family: var(--sans);
+	font-size: 12.5px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease;
+	white-space: nowrap;
+}
+.project-tab:hover {
+	color: var(--text);
+}
+.project-tab.active {
+	background: var(--bg-elev2);
+	color: var(--accent);
+	box-shadow: 0 1px 2px var(--shadow-color);
+}
+.project-dialog-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 10px 14px 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.project-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+	min-height: 0;
+	flex: 1;
+}
+.project-current-path {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 22px;
+	font-size: 12px;
+	color: var(--text);
+	padding: 0 2px;
+	min-width: 0;
+}
+.project-folder-icon {
+	color: var(--amber);
+	flex: none;
+}
+.project-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.project-tool-btn {
+	width: 32px;
+	height: 28px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--glow-025);
+	color: var(--text-dim);
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.project-tool-btn:hover:not(:disabled),
+.project-tool-btn.active {
+	color: var(--text);
+	background: var(--glow-05);
+	border-color: var(--glow-12);
+}
+.project-tool-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.project-confirm-btn {
+	margin-left: auto;
+	width: 36px;
+	height: 28px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	border-radius: 7px;
+	background: var(--accent);
+	color: var(--accent-contrast);
+	cursor: pointer;
+	transition: background 0.12s ease, opacity 0.12s ease;
+}
+.project-confirm-btn:hover:not(:disabled) {
+	background: var(--accent-hover);
+}
+.project-confirm-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.project-picker .input {
+	height: 34px;
+}
+.project-path-input,
+.project-name-input {
+	width: 100%;
+}
+.project-path-input {
+	border-color: color-mix(in srgb, var(--accent) 65%, var(--border)) !important;
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.project-path-input:focus,
+.project-name-input:focus {
+	border-color: var(--accent) !important;
+	box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.project-name-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--text-faint);
+}
+.project-name-row > svg {
+	flex: none;
+}
+.project-name-input {
+	flex: 1;
+	min-width: 0;
+}
+.project-error {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	background: var(--red-soft);
+	border: 1px solid color-mix(in srgb, var(--red) 25%, transparent);
+	color: var(--red-text);
+	font-size: 12px;
+	line-height: 1.5;
+	word-break: break-word;
+}
+.project-error svg {
+	flex: none;
+	margin-top: 2px;
+}
+.project-dir-list {
+	margin-top: 2px;
+	height: 250px;
+	min-height: 150px;
+	overflow-y: auto;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--glow-015);
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+.project-dir-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	border-radius: 7px;
+	padding-right: 2px;
+	flex: none;
+}
+.project-dir-row:hover {
+	background: var(--glow-04);
+}
+.project-dir-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	padding: 0 8px;
+	border: none;
+	background: transparent;
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+	border-radius: 7px;
+}
+.project-dir-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+.project-row-check {
+	flex: none;
+	width: 24px;
+	height: 24px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--glow-03);
+	color: var(--text-dim);
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.project-row-check:hover:not(:disabled) {
+	color: var(--accent-contrast);
+	background: var(--accent);
+	border-color: var(--accent);
+}
+.project-row-check:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.project-dir-empty {
+	padding: 26px 10px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.project-bookmarks-wrap {
+	position: relative;
+	display: inline-flex;
+}
+.project-popover-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+}
+.project-popover {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 31;
+	width: 290px;
+	max-height: 280px;
+	overflow-y: auto;
+	padding: 6px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--menu-bg);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
+	box-shadow: 0 14px 40px var(--shadow-color);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.project-popover-label {
+	padding: 6px 8px 4px;
+	font-size: 11px;
+	color: var(--text-faint);
+	font-weight: 500;
+}
+.project-popover-empty {
+	padding: 4px 8px 8px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.project-popover-item {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	width: 100%;
+	padding: 6px 8px;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text);
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+	min-width: 0;
+}
+.project-popover-item:hover {
+	background: var(--glow-05);
+}
+.project-popover-item svg {
+	color: var(--amber);
+	flex: none;
+}
+.project-popover-item .ellipsis {
+	flex: 1;
+	min-width: 0;
+}
+.project-popover-drives {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	padding: 2px 8px 6px;
+}
+.project-drive-chip {
+	padding: 3px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--glow-03);
+	color: var(--text-dim);
+	font-family: var(--mono);
+	font-size: 11px;
+	cursor: pointer;
+}
+.project-drive-chip:hover {
+	color: var(--text);
+	background: var(--glow-05);
+}
+.project-newfolder {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border: 1px solid var(--border-soft);
+	border-radius: 8px;
+	background: var(--glow-025);
+	color: var(--text-faint);
+}
+.project-newfolder-input {
+	flex: 1;
+	height: 28px;
+	min-width: 0;
+}
+
+/* ---- SSH form ---- */
+.project-ssh-form {
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+}
+.project-section-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-faint);
+	margin-top: 2px;
+}
+.project-saved-empty {
+	font-size: 12px;
+	color: var(--text-faint);
+	padding: 2px 2px 4px;
+}
+.project-saved-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 170px;
+	overflow-y: auto;
+}
+.project-saved-card {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 9px 8px 9px 10px;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	background: var(--glow-025);
+	cursor: pointer;
+	transition: background 0.12s ease, border-color 0.12s ease;
+	min-width: 0;
+}
+.project-saved-card:hover {
+	background: var(--glow-04);
+	border-color: var(--glow-12);
+}
+.project-saved-icon {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	background: var(--glow-05);
+	color: var(--icon);
+}
+.project-saved-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.project-saved-title {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text-strong);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.project-saved-sub {
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.project-saved-del {
+	flex: none;
+	color: var(--text-faint);
+}
+.project-saved-del:hover:not(:disabled) {
+	color: var(--red-text);
+	background: var(--red-soft);
+}
+.project-form-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.project-label {
+	flex: none;
+	width: 76px;
+	font-size: 12px;
+	color: var(--text-dim);
+	line-height: 1.35;
+}
+.project-label-inline {
+	width: auto;
+}
+.project-label-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+.project-label-sub {
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.project-grow {
+	flex: 1;
+	min-width: 0;
+}
+.project-port {
+	width: 76px;
+	flex: none;
+}
+.project-select,
+select.project-select {
+	width: 170px;
+	flex: none;
+}
+.project-ssh-form .input {
+	height: 32px;
+}
+.project-remember {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12.5px;
+	color: var(--text);
+	cursor: pointer;
+	padding: 2px 0 2px 2px;
+	width: fit-content;
+}
+.project-remember input {
+	width: 15px;
+	height: 15px;
+	accent-color: var(--accent);
+	cursor: pointer;
+}
+.project-primary-btn {
+	margin-top: 4px;
+	width: 100%;
+	height: 36px;
+	border: none;
+	border-radius: 9px;
+	background: var(--accent);
+	color: var(--accent-contrast);
+	font-family: var(--sans);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 0.12s ease, opacity 0.12s ease;
+}
+.project-primary-btn:hover:not(:disabled) {
+	background: var(--accent-hover);
+}
+.project-primary-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* ---- SSH browse step ---- */
+.project-ssh-browse {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-height: 0;
+	flex: 1;
+}
+.project-ssh-summary {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 8px 10px;
+	border: 1px solid var(--border-soft);
+	border-radius: 8px;
+	background: var(--glow-025);
+	font-size: 12px;
+	color: var(--text-dim);
+	min-width: 0;
+}
+.project-ssh-summary > svg {
+	flex: none;
+}
+.project-ssh-summary .ellipsis {
+	flex: 1;
+	min-width: 0;
+}
+.project-link-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	border: none;
+	background: transparent;
+	color: var(--accent);
+	font-size: 11.5px;
+	font-family: var(--sans);
+	cursor: pointer;
+	padding: 2px 4px;
+	border-radius: 5px;
+	flex: none;
+}
+.project-link-btn:hover {
+	background: var(--accent-soft);
+}
+
+/* Saved SSH connection states (WorkspaceDialog) */
+.project-saved-card.busy {
+	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+	background: var(--accent-soft);
+	cursor: progress;
+}
+.project-conn-hint {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	background: var(--accent-soft);
+	border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+	color: var(--text-dim);
+	font-size: 11.5px;
+	line-height: 1.5;
+}
+.project-conn-hint svg {
+	flex: none;
+	margin-top: 2px;
+	color: var(--accent);
+}
+
+/* Project (workspace) inline rename input in the left sidebar */
+.proj-rename-input {
+	flex: 1;
+	min-width: 0;
+	height: 22px;
+	background: var(--bg);
+	border: 1px solid var(--accent);
+	border-radius: 5px;
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 12.5px;
+	font-weight: 500;
+	padding: 1px 6px;
+	outline: none;
+}
