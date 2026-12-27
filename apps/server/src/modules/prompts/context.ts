@@ -126,7 +126,7 @@ function scanLocalSkillDir(workspaceRoot: string, dir: string, source: string, o
 	}
 }
 
-function discoverLocalSkills(cwd: string, agentDir: string): DiscoveredSkill[] {
+function discoverLocalSkills(cwd: string, agentDir: string, homeDir: string = homedir()): DiscoveredSkill[] {
 	const out = new Map<string, DiscoveredSkill>();
 	const normalizedAgent = resolve(agentDir).replace(/\\/g, "/");
 	for (const s of discoverSkillSummaries({ cwd, agentDir })) {
@@ -143,7 +143,7 @@ function discoverLocalSkills(cwd: string, agentDir: string): DiscoveredSkill[] {
 			...(isGlobal ? {} : { relativeDir: localRelativeDir(cwd, dir) }),
 		});
 	}
-	const home = homedir();
+	const home = homeDir;
 	scanLocalSkillDir(cwd, join(cwd, ".claude", "skills"), "project", out);
 	scanLocalSkillDir(cwd, join(cwd, ".cursor", "skills"), "project", out);
 	// Earlier releases' directories first, so the current app directory wins on name clashes.
@@ -175,6 +175,8 @@ export async function discoverWorkspacePromptContext(
 	workspace: WorkspaceRecord,
 	backend: ExecutionBackend,
 	agentDir: string = defaultAgentDir(),
+	/** 可选覆盖全局 skill 扫描根目录（默认 homedir()，测试可传临时目录避免依赖本机已装 skill） */
+	homeDir?: string,
 ): Promise<WorkspacePromptContext> {
 	if (workspace.kind === "local") {
 		const discovered = discoverPromptContextFiles({ cwd: workspace.path, agentDir });
@@ -182,7 +184,7 @@ export async function discoverWorkspacePromptContext(
 		for (const content of discovered.appendFiles) {
 			contextFiles.push({ path: "APPEND_SYSTEM.md", content });
 		}
-		return { contextFiles, skills: discoverLocalSkills(workspace.path, agentDir) };
+		return { contextFiles, skills: discoverLocalSkills(workspace.path, agentDir, homeDir) };
 	}
 
 	// Remote SSH workspace: only inspect the remote root through the backend (never the local filesystem).

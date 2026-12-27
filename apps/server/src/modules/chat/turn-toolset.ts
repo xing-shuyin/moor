@@ -75,8 +75,14 @@ export interface ChatTurnToolsetInput {
 	 * auto-wait) and returns a warning line to append to the tool result, if any.
 	 */
 	readonly touchProduced?: ((path: string) => string | null) | null;
+	/** Pre-write guard for `write` / `edit` against active file claims (supports force override). */
+	readonly checkBeforeWrite?:
+		| ((path: string, force: boolean, forceReason: string | undefined) => { allow: boolean; message?: string })
+		| null;
 	readonly magpie: Pick<MagpieService, "ensureReady">;
 	readonly hooks: SessionToolsetHooks;
+	/** 外部插件会话桥等附加引擎插件（追加到 session toolset 末尾）。 */
+	readonly extraSessionPlugins?: readonly PluginDef[];
 }
 
 export interface ChatTurnToolset {
@@ -323,7 +329,13 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 	}
 	if (input.touchProduced) {
 		const touchProduced = input.touchProduced;
-		hostTools.fileProduction = { onProduced: (path) => touchProduced(path) };
+		const checkBeforeWrite = input.checkBeforeWrite;
+		hostTools.fileProduction = {
+			onProduced: (path) => touchProduced(path),
+			...(checkBeforeWrite
+				? { beforeWrite: (path, _tool, force, forceReason) => checkBeforeWrite(path, force, forceReason) }
+				: {}),
+		};
 	}
 	if (links) {
 		const caller: LinkCallerContext = { conversationId, hop: input.linkHop, interactive };
@@ -367,7 +379,7 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 		hostTools,
 	});
 	return {
-		plugins,
+		plugins: input.extraSessionPlugins?.length ? [...plugins, ...input.extraSessionPlugins] : plugins,
 		policy: buildSessionToolPolicy({
 			disabledTools,
 			deferred,

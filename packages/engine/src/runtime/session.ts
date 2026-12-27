@@ -1,7 +1,7 @@
 import { systemClock, systemIds, type Clock, type IdFactory } from "./clock.js";
 import type { PluginContext } from "../kernel/types.js";
 import type { PluginHost } from "../kernel/host.js";
-import type { CoreContentBlock, CoreMessage, ModelRef, ThinkingLevel } from "../transport/types.js";
+import type { CoreContentBlock, CoreMessage, CoreToolResultMessage, ModelRef, ThinkingLevel } from "../transport/types.js";
 import type { ToolPolicy } from "./tool-registry.js";
 import type { TranscriptMessageEntry, TranscriptStore } from "./transcript.js";
 import { SessionMeter } from "./meter.js";
@@ -545,6 +545,8 @@ export class AgentSession {
 								...(options.directives.preserve ? { preserve: options.directives.preserve } : {}),
 								...(options.directives.handoff ? { handoff: options.directives.handoff } : {}),
 							},
+							// `compact_context` arguments ARE the summary — do not spend another LLM call rewriting them.
+							...(options.trigger === "model" ? { directSummary: true } : {}),
 						}
 					: {}),
 			});
@@ -583,7 +585,7 @@ export class AgentSession {
 		return { summary: out.summary, keptCount: out.keptCount, tokensBefore, tokensAfter };
 	}
 
-	private startTurn(userMsg: CoreMessage): Promise<TurnLoopResult> {
+	private startTurn(initialUserMsg?: CoreMessage): Promise<TurnLoopResult> {
 		this.phase = "running";
 		const abort = new AbortController();
 		this.activeAbort = abort;
@@ -593,35 +595,39 @@ export class AgentSession {
 		this.lastNudgeTokens = null;
 
 		const execute = async (): Promise<TurnLoopResult> => {
-			this.messages.push(userMsg);
-			await this.transcript?.appendMessage(userMsg);
-
-			const promptText =
+			let userMsg = initialUserMsg;
+			if (!userMsg) {
+				await this.prepareContinuationHistory();
+			} else {
+				const promptText =
 				typeof userMsg.content === "string"
 					? userMsg.content
 					: userMsg.content
 							.filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
 							.map((b) => b.text)
 							.join("\n");
-			const blocked = await this.ctx.bail("turn:before_prompt", { sessionId: this.id, text: promptText });
-			if (blocked) {
-				const blockedMsg: CoreMessage = {
-					role: "assistant",
-					content: [],
-					stopReason: "error",
-					errorMessage: blocked.reason,
-					timestamp: this.clock.now(),
-				};
-				this.messages.push(blockedMsg);
-				await this.transcript?.appendMessage(blockedMsg);
-				return {
-					addedMessages: [userMsg, blockedMsg],
-					finalMessage: blockedMsg,
-					steps: 0,
-					aborted: false,
-					overflow: false,
-					maxStepsReached: false,
-				};
+				this.messages.push(userMsg);
+				await this.transcript?.appendMessage(userMsg);
+				const blocked = await this.ctx.bail("turn:before_prompt", { sessionId: this.id, text: promptText });
+				if (blocked) {
+					const blockedMsg: CoreMessage = {
+						role: "assistant",
+						content: [],
+						stopReason: "error",
+						errorMessage: blocked.reason,
+						timestamp: this.clock.now(),
+					};
+					this.messages.push(blockedMsg);
+					await this.transcript?.appendMessage(blockedMsg);
+					return {
+						addedMessages: [userMsg, blockedMsg],
+						finalMessage: blockedMsg,
+						steps: 0,
+						aborted: false,
+						overflow: false,
+						maxStepsReached: false,
+					};
+				}
 			}
 
 			// Turn start: only the hard threshold auto-compacts here; between nudge and hard the model gets
@@ -725,6 +731,51 @@ export class AgentSession {
 				this.drainFollowUp();
 			}
 		});
+	}
+
+	/**
+	 * Resume from existing transcript history without appending or sending a new user prompt.
+	 * Unanswered tool calls from an abort/crash are closed with error tool_results so the
+	 * provider sees a paired tool exchange.
+	 */
+	continueTurn(): Promise<TurnLoopResult> {
+		if (this.phase === "retiring" || this.phase === "retired") {
+			return Promise.reject(new SessionRetiredError(this.id));
+		}
+		if (this.phase !== "idle") {
+			return Promise.reject(new Error(`Cannot continue session "${this.id}" while phase is "${this.phase}"`));
+		}
+		if (this.messages.length === 0) return Promise.reject(new Error("Nothing to continue"));
+		return this.startTurn(undefined);
+	}
+
+	private async prepareContinuationHistory(): Promise<void> {
+		// Find the trailing assistant tool batch (allowing already-committed tool_results after it).
+		let idx = this.messages.length - 1;
+		const answered = new Set<string>();
+		while (idx >= 0 && this.messages[idx]!.role === "tool_result") {
+			answered.add((this.messages[idx] as Extract<CoreMessage, { role: "tool_result" }>).callId);
+			idx--;
+		}
+		if (idx < 0) return;
+		const tail = this.messages[idx]!;
+		if (tail.role !== "assistant") return;
+		const calls = tail.content
+			.filter((b): b is Extract<CoreContentBlock, { type: "tool_call" }> => b.type === "tool_call");
+		if (calls.length === 0) return;
+		for (const call of calls) {
+			if (answered.has(call.callId)) continue;
+			const result: CoreToolResultMessage = {
+				role: "tool_result",
+				callId: call.callId,
+				toolName: call.name,
+				content: [{ type: "text", text: "[Tool execution was interrupted before it completed.]" }],
+				isError: true,
+				timestamp: this.clock.now(),
+			};
+			this.messages.push(result);
+			await this.transcript?.appendMessage(result);
+		}
 	}
 
 	private drainFollowUp(): void {

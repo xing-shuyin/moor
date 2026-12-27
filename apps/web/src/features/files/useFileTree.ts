@@ -342,16 +342,15 @@ export function useFileTree(options: UseFileTreeOptions) {
 		[copyText],
 	);
 
-	/** "引用到对话": hand a workspace-relative file/folder reference to the chat composer. */
+	/** "引用到对话": hand a file/folder reference to the chat composer (workspace-relative inside root, absolute otherwise). */
 	const referenceTarget = useCallback(
 		(target: FileTarget) => {
 			if (target.kind !== "file" && target.kind !== "dir") return;
-			if (target.rel === undefined) return;
 			if (!onReferenceToChat) {
 				notify("当前无法引用到对话", "error");
 				return;
 			}
-			onReferenceToChat({ path: target.rel, kind: target.kind });
+			onReferenceToChat({ path: target.rel ?? target.path, kind: target.kind });
 		},
 		[onReferenceToChat, notify],
 	);
@@ -643,10 +642,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 					onClick: () => void onOpenAsProject(target.path),
 				});
 			}
-			if (isDir && target.rel !== undefined && onReferenceToChat) {
-				items.push({ id: "reference", label: "引用到对话", icon: "at", onClick: () => referenceTarget(target) });
-			}
-			if (isFile && target.rel !== undefined && onReferenceToChat) {
+			if ((isDir || isFile) && onReferenceToChat) {
 				items.push({ id: "reference", label: "引用到对话", icon: "at", onClick: () => referenceTarget(target) });
 			}
 			items.push({ id: "sep-1", separator: true });

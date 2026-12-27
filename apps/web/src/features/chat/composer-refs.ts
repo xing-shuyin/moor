@@ -32,7 +32,8 @@ export function newComposerRefId(): string {
 }
 
 export function makeComposerRef(path: string, kind: ComposerRefKind = "file", label?: string): ComposerRef {
-	const clean = path.replace(/^\/+/, "");
+	// Preserve leading "/" for absolute POSIX paths (non-project files); relative paths have none.
+	const clean = path.replace(/\/+$/, "") || path;
 	const fallback = basenamePosix(clean.replace(/\/+$/, "")) || clean;
 	return { id: newComposerRefId(), kind, path: clean, label: label?.trim() || fallback };
 }
@@ -68,7 +69,7 @@ export function lineRangeSuffix(ranges: readonly ComposerRefRange[]): string {
 export function makeLineRef(path: string, lines: Iterable<number> | Iterable<ComposerRefRange>): ComposerRef | null {
 	const ranges = normalizeLineRanges(lines);
 	if (ranges.length === 0) return null;
-	const clean = path.replace(/^\/+/, "");
+	const clean = path.replace(/\/+$/, "") || path;
 	const fallback = basenamePosix(clean.replace(/\/+$/, "")) || clean;
 	return {
 		id: newComposerRefId(),
@@ -168,11 +169,36 @@ export function refIdsInEditor(root: HTMLElement): Set<string> {
 	return ids;
 }
 
+const lastCarets = new WeakMap<HTMLElement, { node: Node; offset: number }>();
+
+/** Remember the current caret inside `root` so inserts after blur still land there, not at the top. */
+export function rememberEditorCaret(root: HTMLElement): void {
+	const sel = window.getSelection();
+	if (!sel || sel.rangeCount === 0) return;
+	const r = sel.getRangeAt(0);
+	if (!root.contains(r.commonAncestorContainer)) return;
+	lastCarets.set(root, { node: r.startContainer, offset: r.startOffset });
+}
+
+function maxOffset(node: Node): number {
+	return node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? "").length : node.childNodes.length;
+}
+
 function selectionRangeIn(root: HTMLElement): Range {
 	const sel = window.getSelection();
 	if (sel && sel.rangeCount > 0) {
 		const r = sel.getRangeAt(0);
-		if (root.contains(r.commonAncestorContainer)) return r.cloneRange();
+		if (root.contains(r.commonAncestorContainer)) {
+			lastCarets.set(root, { node: r.startContainer, offset: r.startOffset });
+			return r.cloneRange();
+		}
+	}
+	const saved = lastCarets.get(root);
+	if (saved && root.contains(saved.node) && saved.offset <= maxOffset(saved.node)) {
+		const range = document.createRange();
+		range.setStart(saved.node, saved.offset);
+		range.collapse(true);
+		return range;
 	}
 	const range = document.createRange();
 	range.selectNodeContents(root);
@@ -205,8 +231,8 @@ function collapseOutsideToken(range: Range, root: HTMLElement): Range {
 
 /** Insert a reference token at the caret (or at the end), surrounded by spaces, caret after it. */
 export function insertRefToken(root: HTMLElement, ref: ComposerRef): boolean {
+	const range = collapseOutsideToken(selectionRangeIn(root), root);
 	root.focus();
-	let range = collapseOutsideToken(selectionRangeIn(root), root);
 	range.deleteContents();
 	const token = createRefTokenElement(ref);
 	range.insertNode(token);
@@ -220,13 +246,14 @@ export function insertRefToken(root: HTMLElement, ref: ComposerRef): boolean {
 	caret.setStart(tail, 1);
 	caret.collapse(true);
 	placeCaret(caret);
+	rememberEditorCaret(root);
 	return true;
 }
 
 /** Insert plain text (e.g. Shift+Enter newline or pasted text) at the caret. */
 export function insertTextAtCaret(root: HTMLElement, text: string): void {
-	root.focus();
 	const range = collapseOutsideToken(selectionRangeIn(root), root);
+	root.focus();
 	range.deleteContents();
 	const node = document.createTextNode(text);
 	range.insertNode(node);
@@ -234,6 +261,7 @@ export function insertTextAtCaret(root: HTMLElement, text: string): void {
 	caret.setStart(node, node.nodeValue?.length ?? 0);
 	caret.collapse(true);
 	placeCaret(caret);
+	rememberEditorCaret(root);
 }
 
 /** Remove a reference token (with one adjacent space) from the editor DOM. Returns true if found. */
@@ -398,10 +426,10 @@ export function replaceEditorRange(
 	const needsLead = Boolean(replacement.ref) && characterBefore !== undefined && !/\s/.test(characterBefore);
 	const needsTail = Boolean(replacement.ref) && !/^\s/.test(afterText);
 
-	root.focus();
 	const range = document.createRange();
 	range.setStart(bounds.start.node, bounds.start.offset);
 	range.setEnd(bounds.end.node, bounds.end.offset);
+	root.focus();
 	range.deleteContents();
 
 	const nodes: Node[] = [];
@@ -433,6 +461,7 @@ export function replaceEditorRange(
 	}
 	caret.collapse(true);
 	placeCaret(caret);
+	rememberEditorCaret(root);
 	return true;
 }
 

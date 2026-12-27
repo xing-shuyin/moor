@@ -397,6 +397,7 @@ export interface ForkConversationMeta {
 	readonly workspaceId: string;
 	readonly model: string | null;
 	readonly permission: ConversationPermission;
+	readonly extraSystemPrompt?: string;
 	readonly createdAt: number;
 	readonly updatedAt: number;
 	readonly forkedFrom: string;
@@ -1090,10 +1091,25 @@ export class TranscriptRepository {
 		return row ?? null;
 	}
 
-	listConversationSummaries(busyIds: ReadonlySet<string>): ConversationSummary[] {
+	listConversationSummaries(
+		busyIds: ReadonlySet<string>,
+		options: { workspaceId?: string; limit?: number; excludeArchived?: boolean } = {},
+	): ConversationSummary[] {
+		const clauses: string[] = [];
+		const params: Array<string | number> = [];
+		if (options.workspaceId) {
+			clauses.push("workspace_id = ?");
+			params.push(options.workspaceId);
+		}
+		if (options.excludeArchived) {
+			clauses.push("archived_at IS NULL");
+		}
+		const where = clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
+		const limitSql = options.limit !== undefined ? " LIMIT ?" : "";
+		if (options.limit !== undefined) params.push(Math.max(1, Math.floor(options.limit)));
 		const rows = this.db
-			.prepare("SELECT * FROM conversations ORDER BY updated_at DESC")
-			.all() as Array<Record<string, unknown>>;
+			.prepare(`SELECT * FROM conversations${where} ORDER BY updated_at DESC${limitSql}`)
+			.all(...params) as Array<Record<string, unknown>>;
 		return rows.map((row) => rowToSummary(row, busyIds.has(String(row.id))));
 	}
 
@@ -1155,6 +1171,7 @@ export function rowToConversation(row: Record<string, unknown>): Conversation {
 		workspaceId: String(row.workspace_id ?? ""),
 		model: (row.model as string | null) ?? null,
 		permission: (row.permission as ConversationPermission | null) ?? "workspace",
+		...(typeof row.extra_system_prompt === "string" && row.extra_system_prompt ? { extraSystemPrompt: row.extra_system_prompt } : {}),
 		createdAt: Number(row.created_at ?? 0),
 		updatedAt: Number(row.updated_at ?? 0),
 		...(typeof row.forked_from === "string" && row.forked_from ? { forkedFrom: row.forked_from } : {}),

@@ -29,6 +29,11 @@ export interface CompactionInput {
 	readonly keepRecent?: number;
 	/** Optional model-authored directives merged into the structured summary. */
 	readonly directives?: CompactionDirectives;
+	/**
+	 * Model-authored compaction (`compact_context`): `handoff` / `preserve` / `focus` are already the
+	 * summary content — assemble it directly without a second LLM request.
+	 */
+	readonly directSummary?: boolean;
 }
 
 export interface CompactionOutput {
@@ -113,13 +118,15 @@ function messageText(message: CoreMessage): string {
 interface SummarySections {
 	readonly state?: string;
 	readonly pinned: readonly string[];
+	readonly digest?: string;
 }
 
-/** Parse the State/Pinned sections from a stored compaction summary body (everything before `## Digest`). */
+/** Parse the State/Pinned/Digest sections from a stored compaction summary body. */
 function parseSummarySections(body: string): SummarySections {
-	let current: "state" | "pinned" | "other" | null = null;
+	let current: "state" | "pinned" | "digest" | "other" | null = null;
 	let stateLines: string[] | null = null;
 	const pinned: string[] = [];
+	const digestLines: string[] = [];
 	for (const line of body.split(/\r?\n/)) {
 		const trimmed = line.trim();
 		if (trimmed === SUMMARY_STATE_HEADING) {
@@ -131,7 +138,10 @@ function parseSummarySections(body: string): SummarySections {
 			current = "pinned";
 			continue;
 		}
-		if (trimmed === SUMMARY_DIGEST_HEADING) break;
+		if (trimmed === SUMMARY_DIGEST_HEADING) {
+			current = "digest";
+			continue;
+		}
 		if (trimmed.startsWith("## ")) {
 			current = "other";
 			continue;
@@ -141,10 +151,13 @@ function parseSummarySections(body: string): SummarySections {
 		} else if (current === "pinned") {
 			const match = /^\s*[-*]\s+(.*\S)\s*$/.exec(line);
 			if (match) pinned.push(match[1]!);
+		} else if (current === "digest") {
+			digestLines.push(line);
 		}
 	}
 	const state = stateLines ? stateLines.join("\n").trim() : "";
-	return { ...(state ? { state } : {}), pinned };
+	const digest = digestLines.join("\n").trim();
+	return { ...(state ? { state } : {}), pinned, ...(digest && digest !== "(empty summary)" ? { digest } : {}) };
 }
 
 /** Find the most recent `[Conversation Summary]` message and extract its carried State/Pinned sections. */
@@ -155,7 +168,7 @@ function findPreviousSummarySections(messages: readonly CoreMessage[]): SummaryS
 		const text = messageText(message);
 		if (!text.startsWith(COMPACTION_SUMMARY_PREFIX)) continue;
 		const parsed = parseSummarySections(text.slice(COMPACTION_SUMMARY_PREFIX.length));
-		if (parsed.state || parsed.pinned.length > 0) return parsed;
+		if (parsed.state || parsed.pinned.length > 0 || parsed.digest) return parsed;
 	}
 	return { pinned: [] };
 }
@@ -241,6 +254,21 @@ export class DefaultCompactor implements Compactor {
 		}
 		const carried = previous.pinned.filter((item) => !newPinned.includes(item));
 		const pinned = [...newPinned, ...carried];
+
+		if (input.directSummary) {
+			// compact_context: the agent already authored the summary in its tool arguments.
+			const digest =
+				input.directives?.focus?.trim() ||
+				previous.digest ||
+				handoff ||
+				"(no additional focus notes)";
+			return {
+				summary: assembleSummary(digest, state, pinned),
+				keptMessages: kept,
+				keptCount: kept.length,
+			};
+		}
+
 		const focus = input.directives?.focus?.trim();
 
 		const prompt = [

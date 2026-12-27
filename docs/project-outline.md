@@ -9,7 +9,7 @@
 | `packages/engine/` | `@app/engine` 纯运行时（零 npm 依赖）：微内核、会话、回合循环、工具注册表、转录、执行后端、内置工具插件 |
 | `packages/protocol/` | `@app/protocol` 前后端共享类型 / Zod / WS 事件（唯一文件 `src/index.ts`；含健康检查、附件元数据、对话导入契约） |
 | `packages/acp/` | `@app/acp` 内置独立 ACP 多 Agent 组件（仅 server 直接调用，不走 MCP）：`component.ts`（`AcpComponent` 直接 API/只读快照 `listTasks`/`getTask`/`listApprovals`/懒初始化/私有 delegate 回调服务；独立对话 API `listProfiles`/`listChats`/`getChat`/`createChat`/`sendChatPrompt`/`cancelChat`/`respondChatApproval`）、`tools.ts`（8 个 `acp_*` 工具定义/摘要）、`manager.ts`（队列/并发/深度/循环/cwd/审批/账本）、`runner.ts`（单次 ACP 任务 worker 生命周期）、`chat-runner.ts`（独立对话常驻 worker + 持久 `session/new` 会话，顺序 `session/prompt`、`session/cancel`）、`chat-manager.ts`（`ChatManager`：独立多轮对话、轮次事件归一化、交互审批、每对话 `timeoutMs`/`permissionPolicy` 覆盖与 `deleteChat` 临时会话清理、`chats.json` 持久化/重启恢复）、`server.ts`（给 worker delegate 回调的 loopback HTTP）、`dialects.ts`（`antigravity` 归一化）、`presets.ts`（Claude/Codex/Agy 本机探测）、`registry.ts`、`delegate-mcp.mjs`（注入 worker 的互调桥）、`config.ts`/`store.ts`/`types.ts`/`errors.ts`/`version.ts`；测试 `component.test.ts`/`chat-manager.test.ts`/`presets.test.ts`/`registry.test.ts`、fixture `test-fixtures/mock-agent.mjs` |
-| `apps/server/` | Express + ws 服务端（`src/main.ts` 唯一组合根） |
+| `apps/server/` | Express + ws 服务端（装配组合根 `src/start-app.ts` 的 `startApp`，CLI 薄壳 `src/main.ts`；测试宿主与假模型网关在 `testkit/`，仅测试引用） |
 | `apps/web/` | React 19 + Vite 前端（`src/`、`styles.css`（样式入口）、`styles/`（按区块拆分的 46 个样式模块）、`dist/` 构建产物）；图标使用 `lucide-react`（统一经 `components/Icon.tsx` 映射）；mermaid 与 echarts 仅在出现对应 ```` ```mermaid ```` / ```` ```echarts ```` 块时动态 `import()` 懒加载（各自独立分包） |
 | `data/` | 运行时数据（见 `docs/design-philosophy.md` §3；不要提交/清空用户数据） |
 | `scripts/` | 长期保留的可运行脚本（`scroll-stability-e2e.ts`，`npm run test:scroll`）；一次性脚本不放这里 |
@@ -26,6 +26,7 @@
 | Agent 会话状态机 / 投递门 / 重试 / 用量 | `runtime/session.ts`、`runtime/delivery-gate.ts`、`runtime/model-retry.ts`、`runtime/meter.ts`、`runtime/clock.ts` |
 | 回合循环（流式、工具执行、steer/queued、tool guidelines 附加、每步 `timing` 采集） | `runtime/turn-loop.ts`、`runtime/prompt-composer.ts`、`transport/types.ts`（`MessageTiming`） |
 | 工具注册表与策略 / 洋葱中间件 | `runtime/tool-registry.ts`（`ToolPolicy`: `disabled/allow/onDemand/promoted/reveal/readOnlyOnly/codemodeOnly`；`ToolExposure`；`resolveActive` 内联 schema 与 `resolveScriptTools` 脚本可调用集） |
+| 测试宿主与假模型网关（仅测试） | `apps/server/testkit/fake-gateway.ts`（+ `fake-gateway.test.ts`：协议级 OpenAI/SSE 假网关，剧本队列+正则路由+挂起门+严格漏配报错）、`apps/server/testkit/fake-magpie.ts`（`FakeMagpieService` 测试子类）、`apps/server/testkit/harness.ts`（`createTestEnv` 进程内起真实服务、临时目录隔离与回收、条件等待交互/空闲）、`tests/integration/chat.itest.ts`（`npm run test:it`，文本/工具/审批/挂起中止恢复/多会话隔离）、`apps/web/test/setup.ts` 与 `apps/web/src/features/chat/QuestionCard.test.tsx`（jsdom 组件交互测试，`vitest.config.ts` 的 `web-components` project） |
 | 转录 JSONL（租约、fork、compaction、custom）与重放投影 | `runtime/transcript.ts`、`runtime/replay.ts`、`runtime/compactor.ts`（+ `compactor.test.ts`：`DefaultCompactor`、`CompactionDirectives`、结构化摘要 `State / Pinned / Digest` 与跨次携带、`findSafeKeepStart`）、`contracts/transcript-schema.ts` |
 | 上下文压缩编排（模型自主 + 阈值提醒 + 硬兜底；宿主 `SessionOptions.getEphemeralMessages(step)` 可追加请求级临时消息） | `runtime/session.ts`（`requestCompaction`、`handleStepBoundary`、`performCompaction`、预算提醒/一次性失败通知、宿主临时消息合并、冷却；+ `session.test.ts`）、`runtime/turn-loop.ts`（`onStepBoundary`、`getEphemeralMessages`）、`kernel/types.ts`（`session:compacted` 带 trigger/token 数） |
 | 上下文文件 / skills 发现 | `runtime/context-files.ts`、`sources/context-fs.ts` |
@@ -62,7 +63,7 @@
 
 | 功能 | 入口/主要文件 |
 | --- | --- |
-| 组合根（依赖注入、路由注册、启动/关闭） | `main.ts` |
+| 组合根（依赖注入、路由注册、启动/关闭） | `src/start-app.ts`（`startApp(options)` 可编程装配，支持 `port`/`dataDir`/`magpie`(可注入 `FakeMagpieService`)/`autostartExternal`/`acquireLock`，`close()` 不 `process.exit`）；`src/main.ts`（CLI 解析、锁冲突提示、`SIGINT/SIGTERM` 与 `process.exit`） |
 | 配置 / CLI（`start|status`、端口/主机/数据目录/工作区/Web 静态目录） | `config.ts`（+ `config.test.ts`） |
 | 单实例锁 / 实例状态探测 | `infra/lock.ts`（+ `lock.test.ts`） |
 | 基础设施（JSON 原子存储、事件总线、错误、ID） | `infra/json-file.ts`、`infra/events.ts`、`infra/errors.ts`、`infra/ids.ts` |
@@ -77,7 +78,7 @@
 | 待决交互（`question`/审批：挂起、WS、回答/取消/无交互降级） | `modules/interactions/service.ts`、`routes.ts`、`service.test.ts` |
 | 子代理管理（独立 host/session/转录、嵌套深度、后台通知、子代理审批拒绝；`SubagentManagerDeps.acp` 可选注册 ACP 工具并以子代理工作区为 `defaultCwd`；host 经 `buildSessionToolset` 装配，仅提供 skill/model-list/嵌套子代理工具，按 `SUBAGENT_UNAVAILABLE_TOOLS` 过滤 `tool_search` 指南但不改按需策略） | `modules/subagents/service.ts`、`routes.ts` |
 | 对话间交流（list/read/send/start、信封、hop、收件箱回复） | `modules/links/service.ts` |
-| 并行修改提醒、文件占用与等待（`claim_files`、`[Parallel work]` 节点事件 + 节流状态块、写入自动占用 / 等待、精准释放通知、路径规范化与 glob 重叠） | `modules/claims/{service,paths,reminder,observe-tool,index}.ts`（`FileClaimService` 纯内存 upsert 占用 + `waits` 等待 + `ReleaseOutcome`、`normalizeClaimPaths` / `claimsOverlap`、`renderParallelWork` / `nextParallelWorkReminder`（事件即时 + 每 10 步状态块）/ `renderClaimResult` / `waitingEntries` / 事件与通知渲染、`createFileProductionPlugin`（`write`/`edit` 中间件）；+ `paths.test.ts`、`service.test.ts`、`reminder.test.ts`、`observe-tool.test.ts`）；接线：`main.ts` 构造并注入 `ChatRuntimeDeps.claims`，`modules/chat/runtime.ts` 维护 `busyMeta` / `workNotices`、`notifyWorkspacePeers` / `notifyResolvedWaits`、`runClaimFiles` / `runTouchProduced`、`getEphemeralMessages` 调 `parallelWorkContext`、回合结束与 `release()` 释放并广播/通知，`modules/chat/turn-toolset.ts` 传 `claimFiles` / `touchProduced` 宿主，`modules/tools/{session-toolset,catalog}.ts` 注册、`fileProduction` 中间件与目录条目，`packages/engine/src/plugins/file-claims.ts`（含 `promptGuideline`，+ `file-claims.test.ts`），`design/2026-12-21-parallel-work-claims.md`（精简版已实现） |
+| 并行修改提醒、文件占用与等待（`claim_files`、`[Parallel work]` 节点事件 + 节流状态块、写入自动占用 / 等待、精准释放通知、路径规范化与 glob 重叠） | `modules/claims/{service,paths,reminder,coordinator,observe-tool,index}.ts`（`FileClaimService` 纯内存 upsert 占用 + `waits` 等待 + `ReleaseOutcome`、`ParallelWorkCoordinator` 参与者表 + 通知 + 共用 `claimFiles`/`touchProduced`、`normalizeClaimPaths` / `claimsOverlap`、`renderParallelWork` / `nextParallelWorkReminder`（事件即时 + 每 10 步状态块）/ `renderClaimResult` / `waitingEntries` / 事件与通知渲染、`createFileProductionPlugin`（`write`/`edit` 中间件）；+ `paths.test.ts`、`service.test.ts`、`reminder.test.ts`、`observe-tool.test.ts`）；接线：`main.ts` 构造 `FileClaimService` + `ParallelWorkCoordinator` 并注入 `ChatRuntimeDeps.claims`/`parallel` 与 `SubagentManagerDeps.parallel`，`modules/chat/runtime.ts` 只做委托（`parallelWorkContext` / `runClaimFiles` / `runTouchProduced`，开始 `enter`、回合结束与 `release()` 调 `leave`），`modules/subagents/service.ts` 让子代理同等参与（`enter` / `leave`、`claimFiles` / `fileProduction` 宿主、`getEphemeralMessages` 注入同一提醒），`modules/chat/turn-toolset.ts` 传 `claimFiles` / `touchProduced` 宿主，`modules/tools/{session-toolset,catalog}.ts` 注册、`fileProduction` 中间件与目录条目，`packages/engine/src/plugins/file-claims.ts`（含 `promptGuideline`，+ `file-claims.test.ts`），`design/2026-12-21-parallel-work-claims.md`（精简版已实现） |
 | 收件箱（未投递通知、计数） | `modules/inbox/service.ts`、`routes.ts` |
 | 待办清单（含节流 `[Task plan]` 提醒与清空） | `modules/todos/service.ts`、`reminder.ts`（`buildPlanReminder` / `PLAN_REMINDER_STALE_STEPS=10` / `PLAN_REMINDER_COOLDOWN_STEPS=10` / `hasUnfinishedPlan`；+ `reminder.test.ts`）、`index.ts`（`GET /api/conversations/:id/todos`、`DELETE /api/conversations/:id/todos` 经 `TodoRouteHooks.clearTodos`）；`modules/chat/runtime.ts` 的 `planStates`/`clearTodos` 在 `todos.set` 包装里发布 WS `todos_updated`，并通过 `getEphemeralMessages(step)` 仅在过期且冷却结束时注入提醒 |
 | 长期记忆（全局/工作区、提示词段） | `modules/memory/service.ts` |
@@ -98,6 +99,7 @@
 | 终端（本地 node-pty / SSH PTY over WS） | `modules/terminal/service.ts`、`index.ts` |
 | Magpie 服务（CLI 定位/安装/网关/模型/供应商/预设/同步/自定义供应商/供应商模型目录启停） | `modules/magpie/{service,routes,cli,gateway,install,parse,providers}.ts` |
 | MCP 客户端与服务（stdio/http JSON-RPC） | `modules/mcp/{client,service,index}.ts` |
+| 外部插件系统（发现/校验/opt-in 启用/重载/回收、tools/prompt/http/storage/events 桥接、前端 slots/commands/events/ui 宿主与 reconcile） | `packages/plugin-sdk/src/index.ts`（类型与 defineServerPlugin/defineClientPlugin，仅 import type protocol）、`packages/protocol/src/plugin.ts`（Zod schema 与 z.infer 类型单源、`PLUGIN_PERMISSIONS`、`SUPPORTED_PLUGIN_SLOTS`）、`packages/protocol/src/index.ts`（`ServerEvent` 新增 `channel:"plugin"`）、`apps/server/src/ws/delivery.ts`（`plugin:"broadcast"`）、`apps/server/src/modules/plugins/{manager,instance,host-facade,manifest,storage,json-file,routes,index}.ts` 与 `bridges/{session.bridge,http.bridge,events.bridge}.ts`、`apps/server/src/main.ts`（组合根装配 `extraSessionPlugins` 到 `ChatRuntime`/`SubagentManager` 与路由/优雅退出）、`apps/web/src/plugins/{runtime,loader,client-registry,context,CombinedSlotProvider,PluginSlotHost,singleton,index}.ts(x)`、`apps/web/src/components/settings/PluginsPanel.tsx` 与 `components/SettingsModal.tsx`（`plugins` 分区）、`apps/web/src/styles/48-plugins.css`、`examples/plugins/`（hello-tools、hello-panel + build.mjs）、`scripts/plugins-e2e.ts`、设计 `design/2026-12-25-plugin-system.md` |
 
 **服务端 API 速查**
 
@@ -157,6 +159,7 @@
 | `docs/design-philosophy.md` | 设计思路、不变量、工具/前端/持久化约定、检查清单 |
 | `docs/project-outline.md` | 本文件：功能→代码位置速查 |
 | `docs/dev-conventions.md` | 开发公约：临时测试数据、一次性脚本、隔离验证数据与截图的位置与清理义务 |
+| `docs/ai-testing.md` | 测试与 AI 自测指南：假模型网关用法、集成测试/组件测试写法、分层命令与环境约束 |
 | `design/README.md` | 新功能设计文档的命名与模板 |
 | `README.md` | 面向用户的功能说明、安装、环境变量、数据目录 |
 
@@ -164,7 +167,7 @@
 
 | 想改什么 | 先看哪里 |
 | --- | --- |
-| 改并行修改提醒 / 文件占用 / 等待 | 设计见 `design/2026-12-21-parallel-work-claims.md`（已实现：占用 upsert + 等待 + 写入自动占用/等待 + 节点事件 + 节流状态块 + 精准释放通知 + 准则）。代码：`apps/server/src/modules/claims/{paths,service,reminder,observe-tool}.ts` → `modules/chat/runtime.ts`（`busyMeta` / `workNotices` / `notifyWorkspacePeers` / `notifyResolvedWaits` / `parallelWorkContext` / `runClaimFiles` / `runTouchProduced`，回合 `finally` 与 `release()` 释放并广播/通知）→ `modules/chat/turn-toolset.ts`（`claimFiles` / `touchProduced`）→ `packages/engine/src/plugins/file-claims.ts`（`claim_files` 参数校验 + `promptGuideline`）→ `modules/tools/{session-toolset,catalog}.ts` |
+| 改并行修改提醒 / 文件占用 / 等待 | 设计见 `design/2026-12-21-parallel-work-claims.md`（已实现：占用 upsert + 等待 + 写入自动占用/等待 + 节点事件 + 节流状态块 + 精准释放通知 + 准则）。代码：`apps/server/src/modules/claims/{paths,service,reminder,coordinator,observe-tool}.ts`（`ParallelWorkCoordinator` 为对话与子代理共用）→ `modules/chat/runtime.ts`（只做委托：`parallelWorkContext` / `runClaimFiles` / `runTouchProduced`，开始 `enter`、回合 `finally` 与 `release()` 调 `leave`）→ `modules/subagents/service.ts`（`enter`/`leave` + `claimFiles`/`fileProduction` 宿主 + `getEphemeralMessages` 注入同一提醒，只读子代理不占用）→ `modules/chat/turn-toolset.ts`（`claimFiles` / `touchProduced`）→ `packages/engine/src/plugins/file-claims.ts`（`claim_files` 参数校验 + `promptGuideline`）→ `modules/tools/{session-toolset,catalog}.ts` |
 | 加/改一个内置工具 | `packages/engine/src/contracts/tool-descriptions.ts` → `plugins/<tool>.ts` → `apps/server/src/modules/<svc>/` → `modules/tools/session-toolset.ts`（平台工具直接加；宿主专属工具加进 `SessionHostToolOptions` 并在 `modules/chat/turn-toolset.ts` 的主对话装配里提供回调）→ `modules/tools/{catalog,deferred}.ts`（`turn-toolset.test.ts` 漂移守卫要求目录与主对话核心工具一致；子代理可见性在 `modules/subagents/service.ts`）→ `apps/web/src/features/chat/tool-meta.ts` 的 `TOOL_LABELS`/`TOOL_VISUALS`（`tool-meta.test.ts` 漂移守卫覆盖每个引擎内置工具）→ README/本文档 |
 | 改 codemode 工具 / 批量工具脚本 | `packages/engine/src/plugins/codemode.ts`、`packages/engine/src/runtime/tool-registry.ts`（`ToolExposure` / `resolveScriptTools`）、`packages/engine/src/runtime/session.ts`（`getPolicy`）、`apps/server/src/modules/codemode/runner.ts`（QuickJS 沙箱）、`modules/tools/session-toolset.ts`（接线；主对话经 `modules/chat/turn-toolset.ts`，子代理在 `modules/subagents/service.ts`）、`apps/web/src/features/chat/{tool-detail.ts,MessageItem.tsx}`（`codemodeCodeOfToolCall` 脚本高亮）、`design/2026-12-17-codemode-tool.md` |
 | 改按需工具/工具搜索 | `modules/tools/{deferred,session-toolset}.ts`（`resolveDeferredPolicy` / `buildSessionToolPolicy`，主对话经 `modules/chat/turn-toolset.ts`，子代理经 `modules/subagents/service.ts` 的 `SUBAGENT_UNAVAILABLE_TOOLS` 过滤指南）、`components/settings/ToolsPanel.tsx`、`SettingsModal.tsx` |

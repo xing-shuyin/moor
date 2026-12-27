@@ -36,7 +36,7 @@ describe("createReadOnlyGuard", () => {
 			const signal = new AbortController().signal;
 			const read = await registry.execute({ name: "read", callId: "c1", args: { path: "a.txt" }, sessionId: "s", signal });
 			expect(read.isError ?? false).toBe(false);
-			expect(read.content).toEqual([{ type: "text", text: "hello" }]);
+			expect(read.content).toEqual([{ type: "text", text: "hello\n\n[Lines 1-1 of 1]" }]);
 
 			const write = await registry.execute({ name: "write", callId: "c2", args: { path: "a.txt", content: "x" }, sessionId: "s", signal });
 			expect(write.isError).toBe(true);

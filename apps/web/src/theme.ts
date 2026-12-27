@@ -70,6 +70,13 @@ export function getTheme(): ThemeId {
 	return current;
 }
 
+export function subscribeTheme(cb: () => void): () => void {
+	listeners.add(cb);
+	return () => {
+		listeners.delete(cb);
+	};
+}
+
 export function useTheme(): ThemeId {
 	return useSyncExternalStore(
 		(listener) => {

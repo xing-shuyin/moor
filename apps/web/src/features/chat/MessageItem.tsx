@@ -10,6 +10,7 @@ import type {
 	UserMessage,
 } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { BashCloseButton } from "./bash-close";
 import { copyText } from "../../clipboard";
 import { ImageLightbox } from "../attachments/ImageLightbox";
 import { formatDuration } from "../../format";
@@ -425,8 +426,9 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 					</span>
 				)}
 				<span className="spacer" />
-				{((previewPath && onPreviewFile) || (acpTaskId && onOpenAcpTask)) && (
+				{((previewPath && onPreviewFile) || (acpTaskId && onOpenAcpTask) || (call.name === "bash" && !result)) && (
 					<span className="tool-detail-actions">
+						{call.name === "bash" && !result && <BashCloseButton callId={call.callId} running />}
 						{previewPath && onPreviewFile && (
 							<button
 								type="button"
@@ -999,6 +1001,7 @@ export function CapsuleFlow({
 				items.push(
 					<Fragment key={key}>
 						{pill}
+						{call.name === "bash" && !result && <BashCloseButton callId={call.callId} running compact />}
 						{detail}
 					</Fragment>,
 				);
@@ -1024,6 +1027,7 @@ export function CapsuleFlow({
 					state={tool.state}
 					startedAt={tool.startedAt}
 					durationMs={tool.durationMs}
+					callId={tool.callId}
 					{...(tool.exitCode !== undefined ? { exitCode: tool.exitCode } : {})}
 				/>,
 			);
@@ -1685,12 +1689,14 @@ export function LiveToolCapsule({
 	startedAt,
 	durationMs,
 	exitCode,
+	callId,
 }: {
 	name: string;
 	state: "running" | "done" | "err" | "warn";
 	startedAt?: number;
 	durationMs?: number;
 	exitCode?: number;
+	callId?: string;
 }) {
 	const { icon, tone } = toolVisual(name || "terminal");
 	const ms = useElapsedMs(startedAt, durationMs);
@@ -1712,6 +1718,9 @@ export function LiveToolCapsule({
 					<Icon name={state === "err" ? "x" : state === "warn" ? "alert" : "check"} size={10} />
 				)}
 			</span>
+			{name === "bash" && state === "running" && callId && (
+				<BashCloseButton callId={callId} running compact />
+			)}
 		</span>
 	);
 }
@@ -1750,7 +1759,7 @@ export function LiveBlock({
 	children?: ReactNode;
 }) {
 	return (
-		<div className={`block-card open live${tone === "thinking" ? " thinking" : ""}${tone === "err" || tone === "warn" ? ` ${tone}` : ""}`}>
+		<div className={`block-card${children ? " open" : ""} live${tone === "thinking" ? " thinking" : ""}${tone === "err" || tone === "warn" ? ` ${tone}` : ""}`}>
 			<div className="block-head">
 				<Icon name={icon} size={12} className={tone === "thinking" ? "spin-slow" : undefined} />
 				<span className="block-label">{label}</span>

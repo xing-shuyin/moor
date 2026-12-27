@@ -9,6 +9,7 @@ mkdir -p packages/core/src/{plugins,contracts} \
          packages/protocol/src \
          apps/server/src/{infra,http,ws,modules} \
          apps/web/src/{components,features,styles} \
+         tests/integration tests/e2e \
          docs design data
 ```
 
@@ -28,7 +29,7 @@ data/
 coverage/
 ```
 
-`data/` 是运行时数据目录：不要提交、不要清空用户数据；测试只清理自己创建的产物。
+`data/` 是运行时数据目录：不要提交、不要清空用户数据；测试只清理自己创建的 `mkdtemp` 临时产物（先 `await close()` 再删目录）。测试脚手架需要放测试宿主/协议级假服务时，按需建 `apps/server/testkit/`（生产代码禁止 import）。
 
 ## 3. `docs/README.md`（文档索引）
 
@@ -78,7 +79,7 @@ coverage/
 <事件类型、优先级、重入保护、后台任务>
 
 ## 7. 验证与文档
-<每次改动必跑命令、守卫测试、文档同步规则>
+<每次改动必跑命令（test / test:it / test:e2e 分层）、外部服务 baseUrl 与本地假网关约定、异步完成事件约定、守卫测试、文档同步规则>
 
 ## 8. 新增功能检查清单
 - [ ] ...
@@ -170,7 +171,7 @@ coverage/
 中止、并发、旧数据兼容、测试数据清理、安全（审批/路径越界/SSRF 等）。
 
 ## 6. 验证计划
-类型检查 / 单测 / 构建 / 浏览器端到端 / 真实服务用例 / 数据清理确认。
+类型检查 / 纯单测与组件测试 / 假外部服务集成测试（`.itest.ts`）/ 真浏览器用户旅程（角色定位 + 假网关驱动）/ 临时数据与句柄清理确认。
 
 ## 7. 实施记录（实现后补充）
 实际完成的内容、与设计的偏差、后续待办。
@@ -182,10 +183,11 @@ coverage/
 - [ ] 依赖方向图为单向，且没有循环依赖。
 - [ ] 核心端口清单已建立并被守卫测试锁定。
 - [ ] 契约包已建立，前后端共享同一份类型/校验/事件。
-- [ ] `main.ts` 是唯一组合根，模块不互相构造。
-- [ ] `data/` 已加入 `.gitignore`，持久化走统一的原子写工具。
-- [ ] 前端已有 token、通用组件目录与统一 API/WS 客户端入口。
-- [ ] 类型检查、测试、构建三条命令可一键跑通。
+- [ ] 组合根已拆为薄 `main.ts`（信号与 `process.exit`）+ 可导出 `startApp(options)`（支持 `port: 0`、自定义 `dataDir`、返回 `close()` 不退出进程），模块不互相构造。
+- [ ] `data/` 已加入 `.gitignore`，持久化走统一的原子写工具；测试只用临时目录且绝不触碰默认 `data/`。
+- [ ] 外部 HTTP/LLM 通过可配置 `baseUrl` 接入，测试可用本地协议级假服务替换，默认测试零外网零凭证。
+- [ ] 前端已有 token、通用组件目录与统一 API/WS 客户端入口；交互组件数据/回调 props 化，关键控件有 `role` + accessible name。
+- [ ] 类型检查、测试（纯单测+组件测试）、构建三条命令可一键跑通；已具备最小 `startApp` + 假外部服务的集成测试闭环（无固定 `sleep`）。代码骨架见 `references/testing-recipes.md`。
 - [ ] `docs/` 四件套与 `design/README.md` 已就位。
 
 ## 9. 首次重构现有项目时

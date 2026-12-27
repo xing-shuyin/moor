@@ -103,4 +103,60 @@ describe("file production middleware (observe-tool)", () => {
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toBe("permission denied");
 	});
+
+	it("blocks writes rejected by beforeWrite and does not call next or onProduced", async () => {
+		const onProduced = vi.fn();
+		const beforeWrite = vi.fn(() => ({ allow: false, message: "claimed by someone else" }));
+		const host = new PluginHost([
+			createToolRegistryPlugin(),
+			fakeToolsPlugin,
+			createFileProductionPlugin({ onProduced, beforeWrite }),
+		]);
+		await host.start();
+		const result = await host.get("tools").execute({
+			name: "write",
+			callId: "call-b1",
+			args: { path: "src/a.ts" },
+			sessionId: "session-1",
+			signal: new AbortController().signal,
+		});
+		expect(result.isError).toBe(true);
+		expect(textOf(result)).toContain("claimed by someone else");
+		expect(onProduced).not.toHaveBeenCalled();
+	});
+
+	it("requires forceReason when force=true, and appends force warning on allowed force writes", async () => {
+		const onProduced = vi.fn();
+		const beforeWrite = vi.fn((_path: string, _tool: string, force: boolean) =>
+			force ? { allow: true, message: "Force-wrote over active claim. Reason: hotfix" } : { allow: true },
+		);
+		const host = new PluginHost([
+			createToolRegistryPlugin(),
+			fakeToolsPlugin,
+			createFileProductionPlugin({ onProduced, beforeWrite }),
+		]);
+		await host.start();
+		const missingReason = await host.get("tools").execute({
+			name: "write",
+			callId: "call-f1",
+			args: { path: "src/a.ts", force: true },
+			sessionId: "session-1",
+			signal: new AbortController().signal,
+		});
+		expect(missingReason.isError).toBe(true);
+		expect(textOf(missingReason)).toContain("forceReason");
+		expect(beforeWrite).not.toHaveBeenCalled();
+
+		const allowed = await host.get("tools").execute({
+			name: "write",
+			callId: "call-f2",
+			args: { path: "src/a.ts", force: true, forceReason: "hotfix" },
+			sessionId: "session-1",
+			signal: new AbortController().signal,
+		});
+		expect(allowed.isError ?? false).toBe(false);
+		expect(beforeWrite).toHaveBeenCalledWith("src/a.ts", "write", true, "hotfix");
+		expect(onProduced).toHaveBeenCalledTimes(1);
+		expect(textOf(allowed)).toContain("Force-wrote over active claim");
+	});
 });

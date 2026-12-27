@@ -21,6 +21,9 @@ export interface SessionPromptInput {
 	readonly memory?: Pick<MemoryService, "sections">;
 	/** Sections placed before the workspace/profile sections (subagent persona, auto-mode contract, ...). */
 	readonly prefixSections?: readonly PromptSection[];
+	/** 可选：指定 agent 配置目录与全局 skill 根目录（测试隔离用；默认本机 homedir() 派生路径） */
+	readonly agentDir?: string;
+	readonly homeDir?: string;
 }
 
 export interface PreparedSessionPrompt {
@@ -47,7 +50,7 @@ export async function prepareSessionPrompt(input: SessionPromptInput): Promise<P
 	let promptContext: WorkspacePromptContext;
 	let baseSections: PromptSection[];
 	try {
-		promptContext = await discoverWorkspacePromptContext(workspace, backend, defaultAgentDir());
+		promptContext = await discoverWorkspacePromptContext(workspace, backend, input.agentDir ?? defaultAgentDir(), input.homeDir);
 		baseSections = buildPromptSections({ settings, workspace, context: promptContext, permission: input.permission });
 	} catch {
 		promptContext = { contextFiles: [], skills: [] };

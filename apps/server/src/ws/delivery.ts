@@ -15,6 +15,7 @@ export const SERVER_EVENT_SCOPE: Record<ServerEvent["channel"], EventScope> = {
 	magpie: "broadcast",
 	schedules: "broadcast",
 	auto: "broadcast",
+	plugin: "broadcast",
 };
 
 /** Per-client event filter: conversation-scoped channels only reach clients subscribed to that conversation. */

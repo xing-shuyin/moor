@@ -28,11 +28,15 @@ import { notifyEvent } from "../../notify";
 import { socket } from "../../ws";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
+import { useIsMobile } from "../../hooks/useIsMobile";
+import { UserPromptNav } from "./UserPromptNav";
+import { ChatConversationIdContext } from "./bash-close";
 import { Slot } from "../../slots";
 import { toQuietSettings, type DisplaySettings } from "../../display";
 import { entryKey, foldQuiet, plainTextOfMessage, summarizeFold, type MessageEntryRef, type QuietDisplayItem, type QuietSettings } from "../../quiet";
 import { ModelSelect, PermissionSelect } from "../../components/selectors";
 import { nonZeroExitCodeOfToolResult } from "./tool-result";
+import { canContinueTurn } from "./continue-turn";
 import { AssistantFlow, DISABLED_NOCOPY_ACTIONS, LiveBlock, LiveElapsed, LiveThinkingCapsule, LiveToolCapsule, MessageItem, type AssistantLiveTail, type LiveCapsuleTool, type LiveToolMap, type LiveToolState, type MessageItemActions, type MessageDisplay } from "./MessageItem";
 import { LiveThinkingText } from "./ThinkingMarkdown";
 import { MarkdownBody } from "./MarkdownBody";
@@ -74,6 +78,7 @@ import {
 	clearEditor,
 	focusEditorEnd,
 	insertRefToken,
+	rememberEditorCaret,
 	insertTextAtCaret,
 	makeComposerRef,
 	makeConversationRef,
@@ -336,6 +341,8 @@ export function ChatView({
 	const [permission, setPermissionState] = useState<ConversationPermission>("workspace");
 	const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
 	const [turnError, setTurnError] = useState<string | null>(null);
+	const [lastTurnAborted, setLastTurnAborted] = useState(false);
+	const [continuingTurn, setContinuingTurn] = useState(false);
 	/** Transient model failure (e.g. magpie gateway restarting): the failed step is being retried from scratch. */
 	const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxRetries: number; delayMs: number; errorMessage: string } | null>(null);
 	/** Composer references: file/folder/future refs kept in sync with the inline tokens in the editor. */
@@ -402,6 +409,18 @@ export function ChatView({
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [composerMenu, setComposerMenu] = useState<ComposerMenuState | null>(null);
 	const [commandHelpOpen, setCommandHelpOpen] = useState(false);
+	const isMobile = useIsMobile();
+	const [plusSheetOpen, setPlusSheetOpen] = useState(false);
+	const [plusAnchor, setPlusAnchor] = useState<{ left: number; bottom: number } | null>(null);
+
+	useEffect(() => {
+		if (!plusSheetOpen) return;
+		const prev = document.body.style.overflow;
+		if (isMobile) document.body.style.overflow = "hidden";
+		const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPlusSheetOpen(false); };
+		window.addEventListener("keydown", onKey);
+		return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+	}, [plusSheetOpen, isMobile]);
 	const menuRequestRef = useRef(0);
 	const menuTimerRef = useRef<number | null>(null);
 	const historyIndexRef = useRef(-1);
@@ -692,7 +711,6 @@ export function ChatView({
 				setPlainText(serializeEditor(editor));
 			}
 			closeComposerMenu();
-			focusEditorEnd(editor);
 		},
 		[closeComposerMenu],
 	);
@@ -813,7 +831,6 @@ export function ChatView({
 
 	/** Paste: files/images are uploaded into `.app/uploads/` as reference tokens; plain text is inserted at caret. */
 	const handleEditorPaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
-		if (streaming) return;
 		const files = Array.from(event.clipboardData?.files ?? []);
 		if (files.length > 0) {
 			event.preventDefault();
@@ -892,6 +909,7 @@ export function ChatView({
 			// started elsewhere (or before a refresh) still exposes the stop button and steer/queue send.
 			if (syncRunning) {
 				if (meta.running !== undefined) setStreaming(meta.running);
+				setLastTurnAborted(Boolean(meta.interruptedTurn));
 				setPermissionState(meta.permission ?? "workspace");
 			}
 		} catch (err) {
@@ -1010,6 +1028,8 @@ export function ChatView({
 		setDetail(null);
 		setLive(EMPTY_LIVE);
 		setTurnError(null);
+		setLastTurnAborted(false);
+		setContinuingTurn(false);
 		setRetryInfo(null);
 		setStreaming(false);
 		setPermissionState("workspace");
@@ -1162,6 +1182,8 @@ export function ChatView({
 					setTodos(payload.todos);
 					break;
 				case "turn_start":
+					setLastTurnAborted(false);
+					setContinuingTurn(false);
 					// A new step starts after the previous assistant/tool entries are committed: refresh from the transcript.
 					// Live tool state is an overlay on those entries (not a second copy), so it can simply stay until the next
 					// assistant message resets live state — no flash of a stale/duplicate pill while the fetch is in flight.
@@ -1254,6 +1276,8 @@ export function ChatView({
 					void refreshDetail(event.conversationId, true);
 					break;
 				case "turn_end": {
+					setLastTurnAborted(Boolean(payload.aborted || payload.error));
+					setContinuingTurn(false);
 					const eventId = soundEventForTurnEnd(payload);
 					playSoundEvent(eventId);
 					void notifyEvent(eventId);
@@ -1505,6 +1529,24 @@ export function ChatView({
 			return null;
 		} finally {
 			setSendingModel(false);
+		}
+	};
+
+	const continueTurn = async () => {
+		const id = currentIdRef.current;
+		if (!id || streaming || continuingTurn) return;
+		setTurnError(null);
+		setLastTurnAborted(false);
+		setContinuingTurn(true);
+		setStreaming(true);
+		try {
+			await api.post(`/api/conversations/${id}/continue`, {});
+		} catch (error) {
+			if (currentIdRef.current !== id) return;
+			setContinuingTurn(false);
+			setStreaming(false);
+			setLastTurnAborted(true);
+			setTurnError(error instanceof Error ? error.message : String(error));
 		}
 	};
 
@@ -1914,6 +1956,15 @@ export function ChatView({
 
 	return (
 		<div className="chat">
+			{!isMobile && conversationId && (
+				<UserPromptNav
+					entries={entries}
+					scrollRef={scrollRef}
+					hasEarlier={hasEarlier}
+					loadingEarlier={loadingEarlier}
+					onLoadEarlier={loadEarlier}
+				/>
+			)}
 			<div className="chat-scroll" ref={scrollRef} onScroll={handleChatScroll}>
 				{!conversationId && (
 					<div className="chat-empty" style={{ minHeight: "100%" }}>
@@ -1929,6 +1980,7 @@ export function ChatView({
 					</div>
 				)}
 				{conversationId && (
+					<ChatConversationIdContext.Provider value={conversationId}>
 					<div className="chat-inner" ref={scrollContentRef}>
 						{loading && entries.length === 0 && <div className="chat-loading">正在加载对话…</div>}
 						{loadError && (
@@ -2089,13 +2141,12 @@ export function ChatView({
 												extra={<LiveElapsed startedAt={tool.startedAt} durationMs={tool.durationMs} />}
 												tone={tool.status === "done" && tool.isError ? (nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null ? "warn" : "err") : undefined}
 											>
-												<pre className="live-detail-pre">
-													{tool.status === "done" && tool.output
-														? tool.output.length > 4000
-															? `${tool.output.slice(0, 4000)}\n…（输出已截断）`
-															: tool.output
-														: JSON.stringify(tool.args ?? {}, null, 2)}
-												</pre>
+												{tool.status === "done" && tool.output ? (
+													<pre className="live-detail-pre">
+														{tool.output.length > 4000 ? `${tool.output.slice(0, 4000)}
+…（输出已截断）` : tool.output}
+													</pre>
+												) : undefined}
 											</LiveBlock>
 										))}
 
@@ -2116,6 +2167,7 @@ export function ChatView({
 												<LiveToolCapsule
 													key={tool.callId}
 													name={tool.name}
+													callId={tool.callId}
 													state={(() => {
 														const exitCode = tool.status === "done" && tool.isError ? nonZeroExitCodeOfToolResult(tool.name, true, tool.output) : null;
 														return tool.status !== "done" ? "running" : exitCode !== null ? "warn" : tool.isError ? "err" : "done";
@@ -2185,6 +2237,7 @@ export function ChatView({
 							</div>
 						)}
 					</div>
+					</ChatConversationIdContext.Provider>
 				)}
 			</div>
 
@@ -2272,6 +2325,14 @@ export function ChatView({
 							/>
 						))}
 					</div>
+						{!streaming && !continuingTurn && !pendingInteraction && canContinueTurn(entries, lastTurnAborted) && (
+							<div className="continue-turn-bar">
+								<span className="continue-turn-label">对话已中断，可直接续接</span>
+								<button type="button" className="continue-turn-btn" onClick={() => void continueTurn()}>
+									<Icon name="zap" size={13} /> 继续
+								</button>
+							</div>
+						)}
 					<div className="inputbox">
 						{refs.length > 0 && (
 							<div className="composer-refs">
@@ -2338,7 +2399,11 @@ export function ChatView({
 							onInput={syncEditor}
 							onClick={handleEditorClick}
 							onPaste={handleEditorPaste}
-							onBlur={closeComposerMenu}
+							onBlur={() => {
+								const editor = editorRef.current;
+								if (editor) rememberEditorCaret(editor);
+								closeComposerMenu();
+							}}
 							onKeyDown={(e) => {
 								if (e.nativeEvent.isComposing) return;
 								const menu = composerMenu;
@@ -2429,6 +2494,22 @@ export function ChatView({
 						/>
 						<div className="composer-tools">
 							<div className="composer-tools-left">
+								<button
+									type="button"
+									className={"composer-plus-btn" + (plusSheetOpen ? " active" : "")}
+									data-tip={isMobile ? undefined : "附件与工具"}
+									data-tip-align="start"
+									aria-label="更多工具"
+									aria-expanded={plusSheetOpen}
+									onClick={(e) => {
+										const r = e.currentTarget.getBoundingClientRect();
+										setPlusAnchor({ left: Math.max(12, Math.min(r.left, window.innerWidth - 320)), bottom: window.innerHeight - r.top + 8 });
+										setPlusSheetOpen((v) => !v);
+									}}
+								>
+									<Icon name="plus" size={18} />
+								</button>
+
 								<ModelSelect
 									models={models}
 									value={activeModel}
@@ -2454,17 +2535,7 @@ export function ChatView({
 								</button>
 							</div>
 							<div className="composer-tools-right">
-								<button
-									type="button"
-									className="icon-btn sm"
-									data-tip="上传文件"
-									aria-label="上传文件"
-									disabled={uploading || !workspace}
-									onClick={() => fileInputRef.current?.click()}
-								>
-									{uploading ? <Icon name="spinner" size={13} className="spin" /> : <Icon name="paperclip" size={14} />}
-								</button>
-								<input
+																<input
 									ref={fileInputRef}
 									type="file"
 									multiple
@@ -2476,53 +2547,28 @@ export function ChatView({
 									}}
 								/>
 								<Slot slot="composer.actions" />
-								{conversationId && !streaming && (
-									<button type="button" className="icon-btn sm" data-tip="分支" onClick={() => onForkEntry(entries[entries.length - 1]?.id ?? "")}>
-										<Icon name="link" size={13} />
-									</button>
-								)}
-																{streaming && (
-									<>
+																{streaming ? (
+									plainText.trim() || refs.length > 0 ? (
 										<div
-											className={`split-send${!plainText.trim() || sending || sendingModel || !workspace ? " disabled" : ""}`}
+											className={`split-send${sending || sendingModel || !workspace ? " disabled" : ""}`}
 											role="group"
 											aria-label="生成中发送"
 										>
-											<button
-												type="button"
-												className="split-send-seg queue"
-												data-tip="排队"
-												aria-label="排队发送"
-												disabled={!plainText.trim() || sending || sendingModel || !workspace}
-												onClick={() => void send("queue")}
-											>
+											<button type="button" className="split-send-seg queue" data-tip="排队" aria-label="排队发送" disabled={sending || sendingModel || !workspace} onClick={() => void send("queue")}>
 												<Icon name="list" size={14} />
 											</button>
 											<span className="split-send-divider" aria-hidden="true" />
-											<button
-												type="button"
-												className="split-send-seg steer"
-												data-tip="插队"
-												aria-label="插队发送"
-												disabled={!plainText.trim() || sending || sendingModel || !workspace}
-												onClick={() => void send("steer")}
-											>
+											<button type="button" className="split-send-seg steer" data-tip="插队" aria-label="插队发送" disabled={sending || sendingModel || !workspace} onClick={() => void send("steer")}>
 												<Icon name="arrow-up" size={15} />
 											</button>
 										</div>
+									) : (
 										<button type="button" className="send-btn stop" data-tip="停止" aria-label="停止" onClick={() => void abort()}>
 											<Icon name="stop-outline" size={15} />
 										</button>
-									</>
-								)}
-								{!streaming && (
-									<button
-										type="button"
-										className="send-btn"
-										data-tip="发送"
-										disabled={!plainText.trim() || sending || sendingModel || !workspace}
-										onClick={() => void send()}
-									>
+									)
+								) : (
+									<button type="button" className="send-btn" data-tip="发送" disabled={!plainText.trim() || sending || sendingModel || !workspace} onClick={() => void send()}>
 										<Icon name="send" size={15} />
 									</button>
 								)}
@@ -2562,7 +2608,44 @@ export function ChatView({
 					</div>
 				</Modal>
 			)}
-			{attachmentPreview && workspace && (
+			{plusSheetOpen && (
+				<div className="composer-plus-backdrop" role="presentation" onClick={() => setPlusSheetOpen(false)}>
+					<div
+						className={"composer-plus-sheet" + (isMobile ? "" : " composer-plus-pop")}
+						role="dialog"
+						aria-label="输入框工具"
+						onClick={(e) => e.stopPropagation()}
+						style={!isMobile && plusAnchor ? { position: "fixed", left: plusAnchor.left, bottom: plusAnchor.bottom, top: "auto" } : undefined}
+					>
+						{isMobile && <div className="composer-plus-handle" />}
+						<button type="button" className="composer-plus-item" disabled={uploading || !workspace} onClick={() => { setPlusSheetOpen(false); setTimeout(() => fileInputRef.current?.click(), 60); }}>
+							<span className="composer-plus-ico">{uploading ? <Icon name="spinner" size={18} className="spin" /> : <Icon name="paperclip" size={18} />}</span>
+							<div className="composer-plus-text">
+								<span className="composer-plus-title">{uploading ? "正在上传文件…" : "上传文件"}</span>
+								<span className="composer-plus-sub">插入图片或文件附件</span>
+							</div>
+						</button>
+						<button type="button" className="composer-plus-item" onClick={() => { setPlusSheetOpen(false); onOpenWorkspaces(); }}>
+							<span className="composer-plus-ico"><Icon name="folder" size={18} /></span>
+							<div className="composer-plus-text">
+								<span className="composer-plus-title">选择工作区</span>
+								<span className="composer-plus-sub">{workspace ? workspace.name : "当前未选择工作区"}</span>
+							</div>
+						</button>
+						{conversationId && !streaming && (
+							<button type="button" className="composer-plus-item" onClick={() => { setPlusSheetOpen(false); onForkEntry(entries[entries.length - 1]?.id ?? ""); }}>
+								<span className="composer-plus-ico"><Icon name="link" size={18} /></span>
+								<div className="composer-plus-text">
+									<span className="composer-plus-title">分支当前对话</span>
+									<span className="composer-plus-sub">从最后一条回复创建一个新的分支会话</span>
+								</div>
+							</button>
+						)}
+						{isMobile && <button type="button" className="composer-plus-cancel" onClick={() => setPlusSheetOpen(false)}>取消</button>}
+					</div>
+				</div>
+			)}
+{attachmentPreview && workspace && (
 				<AttachmentPreviewModal
 					workspaceId={workspace.id}
 					path={attachmentPreview.path}
@@ -2585,3 +2668,6 @@ export function ChatView({
 		</div>
 	);
 }
+
+
+

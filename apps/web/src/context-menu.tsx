@@ -41,25 +41,45 @@ export function ContextMenu({ state, onClose }: { state: ContextMenuState | null
 
 	useEffect(() => {
 		if (!state) return;
-		const onDown = (event: MouseEvent) => {
+		const onDown = (event: Event) => {
+		if (!(event.target instanceof Node)) return;
 			if (ref.current && ref.current.contains(event.target as Node)) return;
 			onClose();
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
 		};
-		const onScroll = () => onClose();
+		const onScroll = (event: Event) => {
+			// Only close when the page itself or the menu itself scrolls. Chat streaming auto-scrolls
+			// inner containers (messages, code blocks, diff views) and would otherwise dismiss the menu
+			// as soon as the pointer moves while a turn is generating.
+			if (
+				event.target === document ||
+				event.target === document.documentElement ||
+				event.target === document.body ||
+				(ref.current && event.target instanceof Node && ref.current.contains(event.target))
+			) {
+				onClose();
+			}
+		};
+		const onBlur = (event: FocusEvent) => {
+			// Element blur bubbles in capture phase when focus moves between rows and menu buttons;
+			// only dismiss when the window itself loses focus.
+			if (event.target === window || event.target === document) onClose();
+		};
 		document.addEventListener("mousedown", onDown, true);
+		document.addEventListener("touchstart", onDown, true);
 		document.addEventListener("keydown", onKey);
-		window.addEventListener("blur", onClose);
+		window.addEventListener("blur", onBlur);
 		window.addEventListener("resize", onClose);
-		window.addEventListener("scroll", onScroll, true);
+		document.addEventListener("scroll", onScroll, { capture: true, passive: true });
 		return () => {
 			document.removeEventListener("mousedown", onDown, true);
+		document.removeEventListener("touchstart", onDown, true);
 			document.removeEventListener("keydown", onKey);
-			window.removeEventListener("blur", onClose);
+			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("resize", onClose);
-			window.removeEventListener("scroll", onScroll, true);
+			document.removeEventListener("scroll", onScroll, true);
 		};
 	}, [state, onClose]);
 

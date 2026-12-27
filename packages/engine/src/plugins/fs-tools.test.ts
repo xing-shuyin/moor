@@ -154,4 +154,128 @@ describe("fs-tools", () => {
 			await t.dispose();
 		}
 	});
+
+	it("grep searches a single file path instead of returning No matches", async () => {
+		const { backend } = memBackend({ "src/a.ts": "alpha\nbeta\nalpha2" }, [".", "src"]);
+		const t = await runTools(backend);
+		try {
+			const res = await t.run("grep", { pattern: "alpha", path: "src/a.ts" });
+			expect(res.isError ?? false).toBe(false);
+			const text = JSON.stringify(res.content);
+			expect(text).toContain("src/a.ts:1:");
+			expect(text).toContain("src/a.ts:3:");
+			expect(text).not.toContain("No matches");
+		} finally {
+			await t.dispose();
+		}
+	});
+
+	it("grep returns an explicit error (never No matches) when path does not exist", async () => {
+		const { backend } = memBackend({ "a.ts": "alpha" }, ["."]);
+		const t = await runTools(backend);
+		try {
+			const res = await t.run("grep", { pattern: "alpha", path: "does/not/exist" });
+			expect(res.isError).toBe(true);
+			expect(JSON.stringify(res.content)).toContain("Path not found");
+			expect(JSON.stringify(res.content)).not.toContain("No matches");
+		} finally {
+			await t.dispose();
+		}
+	});
+
+	it("read reports empty files and out-of-range offsets explicitly and rejects path escapes", async () => {
+		const { backend } = memBackend({ "empty.txt": "", "a.txt": "1\n2\n3" }, ["."]);
+		const t = await runTools(backend);
+		try {
+			const empty = await t.run("read", { path: "empty.txt" });
+			expect(JSON.stringify(empty.content)).toContain("Empty file");
+			const outOfRange = await t.run("read", { path: "a.txt", offset: 99 });
+			expect(outOfRange.isError).toBe(true);
+			expect(JSON.stringify(outOfRange.content)).toContain("3 lines");
+			const escape = await t.run("read", { path: "../secret.txt" });
+			expect(escape.isError).toBe(true);
+			expect(JSON.stringify(escape.content)).toContain("escapes workspace root");
+		} finally {
+			await t.dispose();
+		}
+	});
+
+	it("enforces mtime read trace: stale writes/edits rejected, edit even with force, write allowed with force", async () => {
+		const { backend, files } = memBackend({ "a.txt": "one\ntwo" }, ["."]);
+		const mtimes: Record<string, number> = { a: 1000 };
+		const host = new PluginHost([
+			createToolRegistryPlugin(),
+			{
+				id: "test-backend",
+				provides: ["execBackend"],
+				apply(ctx) {
+					ctx.provide("execBackend", backend);
+				},
+			},
+			createFsToolsPlugin({
+				mtimeOf: async () => mtimes.a,
+				readTrace: new Map(),
+			}),
+		]);
+		await host.start();
+		try {
+			const get = (n: string) => host.get("tools").listAll().find((x) => x.name === n)!;
+			const run = (name: string, args: Record<string, unknown>, sessionId = "s1") =>
+				get(name).execute(args, { sessionId, callId: "c", signal: new AbortController().signal });
+			expect((await run("read", { path: "a.txt" })).isError ?? false).toBe(false);
+			mtimes.a = 5000;
+			files["a.txt"] = "external change";
+			const staleEdit = await run("edit", { path: "a.txt", oldText: "external", newText: "mine" });
+			expect(staleEdit.isError).toBe(true);
+			expect(JSON.stringify(staleEdit.content)).toContain("changed on disk");
+			const forcedEdit = await run("edit", { path: "a.txt", oldText: "external", newText: "mine", force: true, forceReason: "test" });
+			expect(forcedEdit.isError).toBe(true);
+			const staleWrite = await run("write", { path: "a.txt", content: "mine" });
+			expect(staleWrite.isError).toBe(true);
+			expect((await run("write", { path: "a.txt", content: "mine", force: true })).isError ?? false).toBe(false);
+			// Isolated per sessionId: another session has no read trace and is unaffected.
+			expect((await run("write", { path: "a.txt", content: "other" }, "s2")).isError ?? false).toBe(false);
+
+			// Cross-turn: a fresh plugin instance (like each new turn's toolset) still sees the read trace
+			// when given the same shared map.
+			const trace = new Map<string, Map<string, number>>();
+			const makeHost = async () => {
+				const h = new PluginHost([
+					createToolRegistryPlugin(),
+					{
+						id: "test-backend",
+						provides: ["execBackend"],
+						apply(ctx) {
+							ctx.provide("execBackend", backend);
+						},
+					},
+					createFsToolsPlugin({ mtimeOf: async () => mtimes.a, readTrace: trace }),
+				]);
+				await h.start();
+				return h;
+			};
+			const h1 = await makeHost();
+			try {
+				const t1 = h1.get("tools").listAll().find((x) => x.name === "read")!;
+				await t1.execute({ path: "a.txt" }, { sessionId: "cross", callId: "c1", signal: new AbortController().signal });
+			} finally {
+				await h1.dispose();
+			}
+			mtimes.a = 99999;
+			const h2 = await makeHost();
+			try {
+				const t2 = h2.get("tools").listAll().find((x) => x.name === "edit")!;
+				const stale = await t2.execute(
+					{ path: "a.txt", oldText: "other", newText: "bad" },
+					{ sessionId: "cross", callId: "c2", signal: new AbortController().signal },
+				);
+				expect(stale.isError).toBe(true);
+				expect(JSON.stringify(stale.content)).toContain("changed on disk");
+			} finally {
+				await h2.dispose();
+			}
+		} finally {
+			await host.dispose();
+		}
+	});
 });

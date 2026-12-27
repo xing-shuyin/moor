@@ -10,6 +10,7 @@ import {
 	createFetchToolPlugin,
 	createFileClaimPlugin,
 	createFsToolsPlugin,
+	localMtimeOf,
 	createMemoryToolPlugin,
 	createModelListPlugin,
 	createPromptComposerPlugin,
@@ -92,7 +93,6 @@ export const SUBAGENT_UNAVAILABLE_TOOLS: readonly string[] = [
 	"read_conversation",
 	"send_to_conversation",
 	"start_conversation",
-	"claim_files",
 ];
 
 /** Build the AgentSession `policy` matching a resolved deferred policy (single source with the toolset). */
@@ -190,7 +190,7 @@ export function buildSessionToolset(options: SessionToolsetOptions): PluginDef[]
 			keepRecent: context.keepRecentMessages,
 			softCapRatio: context.compactThreshold,
 		}),
-		createFsToolsPlugin(),
+		createFsToolsPlugin(options.backend.kind === "local" ? { mtimeOf: localMtimeOf } : {}),
 	);
 	if (options.shell !== false) plugins.push(createShellToolPlugin());
 	if (hostTools.ask) plugins.push(createAskUserPlugin(hostTools.ask));

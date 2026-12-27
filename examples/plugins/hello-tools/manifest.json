@@ -1,0 +1,12 @@
+{
+	"id": "hello-tools",
+	"name": "Hello Tools（示例）",
+	"version": "1.0.0",
+	"description": "只读 echo 工具、HTTP ping 钩子、事件推送与独立存储示例。",
+	"permissions": ["tools", "http", "events", "storage", "prompt"],
+	"contributes": {
+		"tools": [
+			{ "name": "echo", "description": "Echo back input text verbatim (read-only).", "readOnly": true, "exposure": "direct" }
+		]
+	}
+}

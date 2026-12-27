@@ -142,8 +142,10 @@ const SECTION_NAMES: Record<SettingsSection, string> = {
 	skills: "技能",
 	approval: "工具审批",
 	mcp: "MCP 服务器",
+	plugins: "插件",
 	collab: "协作",
 	auto: "自动任务",
+	security: "安全与密码",
 	shortcuts: "快捷键",
 	sound: "声音与通知",
 	magpie: "模型供应商",
@@ -199,6 +201,7 @@ function staticEntries(): SettingSearchEntry[] {
 		{ title: "跨工作区协作", section: "collab", selector: `${attr("collab-row", "link-cross")}`, keywords: ["跨工作区", "跨项目", "cross workspace", "对话协作", "linkCrossWorkspace"] },
 		{ title: "跨工作区收到消息后自动执行", section: "collab", selector: `${attr("collab-row", "link-auto")}`, keywords: ["自动执行", "自动回复", "linkAutoContinue", "跨会话消息"] },
 		{ title: "子代理最大委派深度", section: "collab", selector: `${attr("collab-row", "subagent-depth")}`, keywords: ["委派深度", "最大深度", "子代理嵌套", "subagentMaxDepth", "深度"] },
+		{ title: "子代理最大步数", section: "collab", selector: `${attr("collab-row", "subagent-max-steps")}`, keywords: ["步数", "步数上限", "最大步数", "maxSteps", "subagentMaxSteps"] },
 
 		// Auto
 		{ title: "起草完章程后自动确认并开始运行", section: "auto", subLabel: "自动确认", selector: `${attr("auto-row", "autoConfirmCharter")}`, keywords: ["自动确认章程", "autoConfirmCharter", "跳过确认", "章程确认"] },

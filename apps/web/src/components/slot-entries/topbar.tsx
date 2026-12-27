@@ -9,6 +9,7 @@ export interface TopBarSlotParams {
 	readonly bgTaskRunning: number;
 	readonly bgTasksOpen: boolean;
 	readonly onOpenBgTasks: () => void;
+	readonly onNewChat?: () => void;
 }
 
 /**
@@ -16,7 +17,7 @@ export interface TopBarSlotParams {
  * and the running background-task badge on the right.
  */
 export function topBarSlotEntries(params: TopBarSlotParams): SlotEntry[] {
-	const { leftCollapsed, rightCollapsed, toggleLeft, toggleRight, bgTaskRunning, bgTasksOpen, onOpenBgTasks } = params;
+	const { leftCollapsed, rightCollapsed, toggleLeft, toggleRight, bgTaskRunning, bgTasksOpen, onOpenBgTasks, onNewChat } = params;
 	return [
 		{
 			id: "topbar.toggle-left",
@@ -35,6 +36,28 @@ export function topBarSlotEntries(params: TopBarSlotParams): SlotEntry[] {
 				</button>
 			),
 		},
+		...(onNewChat
+			? [
+					{
+						id: "topbar.mobile-new-chat",
+						slot: "topbar.primary" as const,
+						align: "start" as const,
+						order: 2,
+						render: () => (
+							<button
+								type="button"
+								className="icon-btn mobile-top-new-chat"
+								data-tip="新建对话"
+								data-tip-align="start"
+								aria-label="新建对话"
+								onClick={onNewChat}
+							>
+								<Icon name="plus" size={20} />
+							</button>
+						),
+					},
+				]
+			: []),
 		{
 			id: "topbar.bg-tasks",
 			slot: "topbar.primary",
@@ -71,5 +94,6 @@ export function topBarSlotEntries(params: TopBarSlotParams): SlotEntry[] {
 				</button>
 			),
 		},
+
 	];
 }

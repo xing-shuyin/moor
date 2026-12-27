@@ -26,6 +26,7 @@ interface FormState {
 	model: string;
 	thinking: ThinkingLevel | null;
 	reuseConversation: boolean;
+	missedRunGraceMinutes: number;
 	enabled: boolean;
 }
 
@@ -56,6 +57,7 @@ function emptyForm(workspaceId: string): FormState {
 		model: "",
 		thinking: null,
 		reuseConversation: false,
+		missedRunGraceMinutes: 0,
 		enabled: true,
 	};
 }
@@ -71,6 +73,7 @@ function formFromSchedule(s: Schedule): FormState {
 		model: s.model ?? "",
 		thinking: s.thinkingLevel ?? null,
 		reuseConversation: s.reuseConversation ?? false,
+		missedRunGraceMinutes: s.missedRunGraceMinutes ?? 0,
 		enabled: s.enabled,
 	};
 }
@@ -157,6 +160,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 				model: form.model || null,
 				thinkingLevel: form.thinking,
 				reuseConversation: form.reuseConversation,
+				missedRunGraceMinutes: Math.max(0, Math.min(1440, Math.floor(Number(form.missedRunGraceMinutes) || 0))),
 				enabled: form.enabled,
 			};
 			const saved = form.id
@@ -396,6 +400,17 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 											title="模型"
 											defaultLabel="默认模型"
 											placeholder="选择模型"
+										/>
+									</div>
+									<div className="field">
+										<label>错过触发补跑（分钟，0 为不补跑）</label>
+										<input
+											className="input"
+											type="number"
+											min={0}
+											max={1440}
+											value={form.missedRunGraceMinutes}
+											onChange={(e) => setForm({ ...form, missedRunGraceMinutes: Number(e.target.value) })}
 										/>
 									</div>
 									<div className="field span-2">

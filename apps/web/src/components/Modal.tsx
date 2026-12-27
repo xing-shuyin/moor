@@ -41,7 +41,8 @@ export function Modal({ title, meta, onClose, children, footer, narrow, size, fl
 			aria-hidden={hidden || undefined}
 			onMouseDown={(e) => e.target === e.currentTarget && onClose()}
 		>
-			<div className={`modal ${narrow ? "narrow" : ""} ${size ?? ""} ${className ?? ""}`} role="dialog" aria-modal="true">
+			<div className={`modal ${narrow ? "narrow" : ""} ${size ?? ""} ${className ?? ""}`} role="dialog" aria-modal="true"
+					aria-label={typeof title === "string" ? title : undefined}>
 				<div className="modal-head">
 					<span className="title">{title}</span>
 					{meta && <span className="meta">{meta}</span>}

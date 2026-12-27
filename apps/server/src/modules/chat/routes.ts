@@ -16,5 +16,13 @@ export function registerChatRoutes(app: Express, chat: ChatRuntime): void {
 
 	app.get("/api/conversations/:id/queue", handle(async (req) => chat.getQueue(param(req, "id"))));
 
+	app.post("/api/conversations/:id/continue", handle(async (req) =>
+		chat.continueTurn(param(req, "id")),
+	));
+
 	app.post("/api/conversations/:id/abort", handle(async (req) => chat.abort(param(req, "id"))));
+
+	app.post("/api/conversations/:id/bash/:callId/cancel", handle(async (req) =>
+		chat.cancelBashTool(param(req, "id"), param(req, "callId")),
+	));
 }

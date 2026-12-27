@@ -4,6 +4,7 @@ import {
 	createRefTokenElement,
 	focusEditorEnd,
 	insertRefToken,
+	rememberEditorCaret,
 	insertTextAtCaret,
 	makeComposerRef,
 	makeLineRef,
@@ -105,7 +106,6 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 			setRefs(refsRef.current);
 			setPlainText(serializeEditor(editor));
 		}
-		focusEditorEnd(editor);
 	}, []);
 
 	const removeRef = useCallback(
@@ -212,6 +212,10 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 				aria-label="编辑消息"
 				data-placeholder="编辑消息…"
 				onInput={sync}
+				onBlur={() => {
+					const editor = editorRef.current;
+					if (editor) rememberEditorCaret(editor);
+				}}
 				onClick={handleEditorClick}
 				onPaste={handlePaste}
 				onKeyDown={(event) => {

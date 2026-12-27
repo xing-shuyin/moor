@@ -1,4 +1,4 @@
-import { claimsOverlap } from "./paths.js";
+import { claimPathsOverlap, normalizeClaimPath, rootKey } from "./paths.js";
 
 /**
  * Workspace-scoped parallel-work state: file claims ("who is editing which paths right now")
@@ -16,6 +16,8 @@ export interface FileClaim {
 	/** Conversation title at claim time (shown to other conversations). */
 	readonly title: string;
 	readonly workspaceId: string;
+	/** Normalized physical root (cwd / workspace path) the relative paths belong to. */
+	readonly root?: string;
 	/** Normalized claimed paths (files, directories or globs). */
 	readonly paths: readonly string[];
 	/** One-line intent, if the model provided one. */
@@ -29,6 +31,7 @@ interface ClaimEntry extends FileClaim {
 
 interface WaitEntry {
 	readonly workspaceId: string;
+	readonly root?: string;
 	readonly paths: Set<string>;
 }
 
@@ -36,6 +39,8 @@ export interface FileClaimInput {
 	readonly conversationId: string;
 	readonly title: string;
 	readonly workspaceId: string;
+	/** Normalized physical root (cwd / workspace path) the relative paths belong to. */
+	readonly root?: string;
 	/** Normalized paths requested by the caller. */
 	readonly paths: readonly string[];
 	readonly note?: string;
@@ -101,16 +106,17 @@ export class FileClaimService {
 	declare(input: FileClaimInput): ClaimOutcome {
 		this.prune();
 		const workspaceId = input.workspaceId;
+		const existing = this.entries.get(input.conversationId);
+		const root = input.root ?? existing?.root;
 		const claimed: string[] = [];
 		const added: string[] = [];
 		const blocked: string[] = [];
-		const existing = this.entries.get(input.conversationId);
 		const heldKeys = new Set((existing?.paths ?? []).map((p) => p.toLowerCase()));
 
 		for (const raw of input.paths) {
 			const path = raw;
 			const key = path.toLowerCase();
-			const holders = this.holdersOf(workspaceId, input.conversationId, path);
+			const holders = this.holdersOf(workspaceId, input.conversationId, path, root);
 			if (holders.length > 0) {
 				if (!blocked.includes(path)) blocked.push(path);
 				continue;
@@ -122,7 +128,7 @@ export class FileClaimService {
 			}
 		}
 
-		for (const path of blocked) this.addWait(input.conversationId, workspaceId, path);
+		for (const path of blocked) this.addWait(input.conversationId, workspaceId, path, root);
 		for (const path of claimed) this.dropWaitPath(input.conversationId, path);
 
 		let entry: ClaimEntry | null = existing ?? null;
@@ -133,6 +139,7 @@ export class FileClaimService {
 				conversationId: input.conversationId,
 				title: input.title,
 				workspaceId,
+				...(root ? { root } : {}),
 				paths: [...(existing?.paths ?? []), ...added],
 				note,
 				updatedAt: at,
@@ -149,13 +156,13 @@ export class FileClaimService {
 	 */
 	touch(
 		conversationId: string,
-		info: { readonly title: string; readonly workspaceId: string },
+		info: { readonly title: string; readonly workspaceId: string; readonly root?: string },
 		path: string,
 	): TouchOutcome {
 		this.prune();
-		const holders = this.holdersOf(info.workspaceId, conversationId, path);
+		const holders = this.holdersOf(info.workspaceId, conversationId, path, info.root);
 		if (holders.length > 0) {
-			const waitAdded = this.addWait(conversationId, info.workspaceId, path);
+			const waitAdded = this.addWait(conversationId, info.workspaceId, path, info.root);
 			const claim = this.entries.get(conversationId);
 			return { claim: claim ? toClaim(claim) : null, blocked: true, waitAdded, holders: holders.map(toClaim) };
 		}
@@ -169,6 +176,7 @@ export class FileClaimService {
 				conversationId,
 				title: info.title,
 				workspaceId: info.workspaceId,
+				...(info.root ? { root: info.root } : {}),
 				paths: [path],
 				note: null,
 				updatedAt: at,
@@ -209,7 +217,7 @@ export class FileClaimService {
 		} else {
 			claim = toClaim(entry);
 		}
-		const resolved = released.length > 0 ? this.resolveFreed(entry.workspaceId) : [];
+		const resolved = released.length > 0 ? this.resolveFreed() : [];
 		return { claim, released, resolved };
 	}
 
@@ -217,12 +225,10 @@ export class FileClaimService {
 	release(conversationId: string): ReleaseOutcome {
 		this.prune();
 		const entry = this.entries.get(conversationId);
-		const waitWorkspaceId = this.waits.get(conversationId)?.workspaceId;
 		this.entries.delete(conversationId);
 		this.waits.delete(conversationId);
 		const released = entry?.paths ?? [];
-		const workspaceId = entry?.workspaceId ?? waitWorkspaceId;
-		const resolved = released.length > 0 && workspaceId ? this.resolveFreed(workspaceId) : [];
+		const resolved = released.length > 0 ? this.resolveFreed() : [];
 		return { released, resolved };
 	}
 
@@ -252,6 +258,18 @@ export class FileClaimService {
 		return this.listIn(workspaceId).filter((claim) => claim.conversationId !== conversationId);
 	}
 
+	/** Active claims overlapping `path` for the given root (across all workspaces). */
+	holdersFor(workspaceId: string, conversationId: string, path: string, root?: string): FileClaim[] {
+		this.prune();
+		return this.holdersOf(workspaceId, conversationId, path, root).map(toClaim);
+	}
+
+	/** All currently active claims (across all workspaces). */
+	allActive(): FileClaim[] {
+		this.prune();
+		return [...this.entries.values()].map(toClaim);
+	}
+
 	/** Test hook / shutdown cleanup. */
 	clear(): void {
 		this.entries.clear();
@@ -269,29 +287,45 @@ export class FileClaimService {
 		}
 		for (const [conversationId, wait] of this.waits) {
 			for (const path of [...wait.paths]) {
-				if (this.holdersOf(wait.workspaceId, conversationId, path).length === 0) wait.paths.delete(path);
+				if (this.holdersOf(wait.workspaceId, conversationId, path, wait.root).length === 0) {
+					wait.paths.delete(path);
+				}
 			}
 			if (wait.paths.size === 0) this.waits.delete(conversationId);
 		}
 	}
 
-	/** Other conversations' claims (same workspace) that overlap `path`. */
-	private holdersOf(workspaceId: string, conversationId: string, path: string): ClaimEntry[] {
+	/** Other conversations' claims that overlap `path` at the same physical location (any workspace). */
+	private holdersOf(
+		_workspaceId: string,
+		conversationId: string,
+		path: string,
+		root?: string,
+	): ClaimEntry[] {
 		const holders: ClaimEntry[] = [];
+		const selfRootKey = rootKey(root);
 		for (const entry of this.entries.values()) {
-			if (entry.workspaceId !== workspaceId || entry.conversationId === conversationId) continue;
-			if (entry.paths.some((held) => claimsOverlap(held, path))) holders.push(entry);
+			if (entry.conversationId === conversationId) continue;
+			const entryRootKey = rootKey(entry.root);
+			// Same workspace (or shared physical root) compares relative claim paths directly;
+			// without either, only explicitly absolute paths can collide across workspaces.
+			const isAbsolute = (p: string) => p.startsWith("/") || /^[a-zA-Z]:\//.test(p);
+			const comparable =
+				entry.workspaceId === _workspaceId ||
+				(selfRootKey !== "" && entryRootKey !== "" && selfRootKey === entryRootKey) ||
+				isAbsolute(path);
+			if (!comparable) continue;
+			if (entry.paths.some((held) => claimPathsOverlap(entry.root, held, root, path))) holders.push(entry);
 		}
 		return holders;
 	}
 
-	/** Remove waits in `workspaceId` that no longer overlap any foreign claim; report them. */
-	private resolveFreed(workspaceId: string): ResolvedWait[] {
+	/** Remove waits that no longer overlap any foreign claim anywhere on disk; report them. */
+	private resolveFreed(): ResolvedWait[] {
 		const resolved: ResolvedWait[] = [];
 		for (const [conversationId, wait] of this.waits) {
-			if (wait.workspaceId !== workspaceId) continue;
 			for (const path of [...wait.paths]) {
-				if (this.holdersOf(workspaceId, conversationId, path).length > 0) continue;
+				if (this.holdersOf(wait.workspaceId, conversationId, path, wait.root).length > 0) continue;
 				wait.paths.delete(path);
 				resolved.push({ conversationId, path });
 			}
@@ -300,11 +334,13 @@ export class FileClaimService {
 		return resolved;
 	}
 
-	private addWait(conversationId: string, workspaceId: string, path: string): boolean {
+	private addWait(conversationId: string, workspaceId: string, path: string, root?: string): boolean {
 		let wait = this.waits.get(conversationId);
 		if (!wait) {
-			wait = { workspaceId, paths: new Set() };
+			wait = { workspaceId, ...(root ? { root } : {}), paths: new Set() };
 			this.waits.set(conversationId, wait);
+		} else if (root && !wait.root) {
+			(wait as { root?: string }).root = root;
 		}
 		const key = path;
 		if (wait.paths.has(key)) return false;
@@ -325,6 +361,7 @@ function toClaim(entry: ClaimEntry): FileClaim {
 		conversationId: entry.conversationId,
 		title: entry.title,
 		workspaceId: entry.workspaceId,
+		...(entry.root ? { root: entry.root } : {}),
 		paths: entry.paths,
 		note: entry.note,
 		updatedAt: entry.updatedAt,

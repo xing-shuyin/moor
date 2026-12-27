@@ -1,12 +1,14 @@
-import { claimsOverlap } from "./paths.js";
+import { claimPathsOverlap } from "./paths.js";
 
-/** Another conversation in the same workspace that currently has a running turn. */
+/** Another conversation sharing this workspace/root (or touching the same physical paths). */
 export interface ParallelPeer {
 	readonly conversationId: string;
 	readonly title: string;
 	readonly running: boolean;
 	readonly paths: readonly string[];
 	readonly note?: string | null;
+	/** Physical root for resolving peer's relative claim paths. */
+	readonly root?: string;
 }
 
 export interface ClaimConflict {
@@ -33,22 +35,31 @@ export function describePaths(paths: readonly string[], max = MAX_PATHS): string
 	return shown.join(", ");
 }
 
-function overlapPairs(selfPaths: readonly string[], peerPaths: readonly string[]): [string, string][] {
+function overlapPairs(
+	selfPaths: readonly string[],
+	peerPaths: readonly string[],
+	selfRoot?: string,
+	peerRoot?: string,
+): [string, string][] {
 	const pairs: [string, string][] = [];
 	for (const selfPath of selfPaths) {
 		for (const peerPath of peerPaths) {
-			if (claimsOverlap(selfPath, peerPath)) pairs.push([selfPath, peerPath]);
+			if (claimPathsOverlap(selfRoot, selfPath, peerRoot, peerPath)) pairs.push([selfPath, peerPath]);
 		}
 	}
 	return pairs;
 }
 
 /** Peers whose claims overlap any of `selfPaths`, with the overlapping pairs. */
-export function findConflicts(selfPaths: readonly string[], peers: readonly ParallelPeer[]): ClaimConflict[] {
+export function findConflicts(
+	selfPaths: readonly string[],
+	peers: readonly ParallelPeer[],
+	selfRoot?: string,
+): ClaimConflict[] {
 	const conflicts: ClaimConflict[] = [];
 	for (const peer of peers) {
 		if (peer.paths.length === 0) continue;
-		const overlaps = overlapPairs(selfPaths, peer.paths);
+		const overlaps = overlapPairs(selfPaths, peer.paths, selfRoot, peer.root);
 		if (overlaps.length === 0) continue;
 		conflicts.push({ peer, overlaps });
 	}
@@ -56,10 +67,16 @@ export function findConflicts(selfPaths: readonly string[], peers: readonly Para
 }
 
 /** Pair each waited path with the peers whose claims still overlap it (live derivation). */
-export function waitingEntries(waits: readonly string[], peers: readonly ParallelPeer[]): WaitingEntry[] {
+export function waitingEntries(
+	waits: readonly string[],
+	peers: readonly ParallelPeer[],
+	selfRoot?: string,
+): WaitingEntry[] {
 	return waits.map((path) => ({
 		path,
-		holders: peers.filter((peer) => peer.paths.some((held) => claimsOverlap(held, path))),
+		holders: peers.filter((peer) =>
+			peer.paths.some((held) => claimPathsOverlap(peer.root, held, selfRoot, path)),
+		),
 	}));
 }
 
@@ -76,14 +93,14 @@ function peerLabel(peer: { readonly conversationId: string; readonly title: stri
 	return `"${peer.title}" (${peer.conversationId})`;
 }
 
-function renderPeer(peer: ParallelPeer, selfPaths: readonly string[]): string {
+function renderPeer(peer: ParallelPeer, selfPaths: readonly string[], selfRoot?: string): string {
 	const state = peer.running ? "is running" : "has a claim";
 	const claimed =
 		peer.paths.length > 0
 			? `claims ${describePaths(peer.paths)}${peer.note ? ` — ${peer.note}` : ""}`
 			: "no paths claimed yet";
 	const lines = [`- ${peerLabel(peer)} ${state} · ${claimed}`];
-	for (const [selfPath, peerPath] of overlapPairs(selfPaths, peer.paths)) {
+	for (const [selfPath, peerPath] of overlapPairs(selfPaths, peer.paths, selfRoot, peer.root)) {
 		lines.push(`  ⚠ overlaps your claim \`${selfPath}\` ↔ their \`${peerPath}\``);
 	}
 	return lines.join("\n");
@@ -91,12 +108,17 @@ function renderPeer(peer: ParallelPeer, selfPaths: readonly string[]): string {
 
 export interface ParallelWorkInput {
 	readonly workspaceName?: string;
+	readonly selfRoot?: string;
 	readonly peers: readonly ParallelPeer[];
 	readonly selfPaths: readonly string[];
 	/** Paths this conversation waits on (blocked by another claim), with their live holders. */
 	readonly waiting?: readonly WaitingEntry[];
 	/** One-shot event notices queued since the previous step (peer started / claimed / released / finished). */
 	readonly notices?: readonly string[];
+	/** False for workers without `send_to_conversation` (subagents): never point them at messaging peers. */
+	readonly canMessage?: boolean;
+	/** False for workers that cannot claim paths (read-only subagents): never tell them to claim. */
+	readonly canClaim?: boolean;
 }
 
 /**
@@ -109,14 +131,26 @@ export function renderParallelWork(input: ParallelWorkInput): string | null {
 	const lines: string[] = [];
 	if (peers.length > 0) {
 		const scope = input.workspaceName ? ` in workspace "${input.workspaceName}"` : "";
+		// Subagents have no send_to_conversation: tell them to wait or pick free paths instead.
+		const who = input.canMessage === false ? "Other parallel work is running" : "Other conversations are running";
+		const hint =
+			input.canMessage === false
+				? "wait for release, or pick non-overlapping paths"
+				: "message them with send_to_conversation, or wait";
 		lines.push(
-			`[Parallel work] Other conversations are running${scope} right now. Coordinate before touching paths they claimed (message them with send_to_conversation, or wait); call claim_files with the paths you will modify so they can see your work.`,
+			input.canClaim === false
+				? `[Parallel work] ${who}${scope} right now; the paths they claimed are listed below — do not edit them.`
+				: `[Parallel work] ${who}${scope} right now. Coordinate before touching paths they claimed (${hint}); call claim_files with the paths you will modify so they can see your work.`,
 		);
 		if (selfPaths.length > 0) lines.push(`- Your claims: ${describePaths(selfPaths)}`);
 		for (const entry of waiting) lines.push(renderWaitLine(entry));
 		for (const peer of peers) lines.push(renderPeer(peer, selfPaths));
 	} else if (waiting.length > 0) {
-		lines.push("[Parallel work] You are waiting on paths claimed by other conversations:");
+		lines.push(
+			input.canMessage === false
+				? "[Parallel work] You are waiting on paths claimed by other parallel work:"
+				: "[Parallel work] You are waiting on paths claimed by other conversations:",
+		);
 		for (const entry of waiting) lines.push(renderWaitLine(entry));
 	}
 	for (const notice of notices) lines.push(`[Parallel work] ${notice}`);
@@ -139,6 +173,11 @@ export interface ParallelStepInput {
 	readonly waiting?: readonly WaitingEntry[];
 	/** One-shot event notices queued since the previous step. */
 	readonly notices: readonly string[];
+	readonly selfRoot?: string;
+	/** False for workers without `send_to_conversation` (subagents). */
+	readonly canMessage?: boolean;
+	/** False for workers that cannot claim paths (read-only subagents). */
+	readonly canClaim?: boolean;
 }
 
 /**
@@ -161,7 +200,7 @@ export function nextParallelWorkReminder(cursor: ParallelWorkCursor, input: Para
 	const due = hasParallel && (cursor.lastReminderStep === 0 || step - cursor.lastReminderStep >= PARALLEL_REMINDER_INTERVAL_STEPS);
 	if (due) {
 		cursor.lastReminderStep = step;
-		return renderParallelWork({ workspaceName: input.workspaceName, peers, selfPaths, waiting, notices });
+		return renderParallelWork({ workspaceName: input.workspaceName, selfRoot: input.selfRoot, peers, selfPaths, waiting, notices, canMessage: input.canMessage, canClaim: input.canClaim });
 	}
 	if (notices.length === 0) return null;
 	return notices.map((notice) => `[Parallel work] ${notice}`).join("\n");
@@ -182,6 +221,8 @@ export function renderPeerClaimNotice(input: {
 	readonly claimer: { readonly conversationId: string; readonly title: string; readonly paths: readonly string[]; readonly note?: string | null };
 	readonly overlaps: readonly (readonly [string, string])[];
 	readonly recipientHasClaims: boolean;
+	/** False for workers without `send_to_conversation` (subagents). */
+	readonly recipientCanMessage?: boolean;
 }): string {
 	const { claimer, overlaps } = input;
 	const head = `${peerLabel(claimer)} now claims ${describePaths(claimer.paths)}${claimer.note ? ` (${claimer.note})` : ""}`;
@@ -191,7 +232,11 @@ export function renderPeerClaimNotice(input: {
 			: `${head}. Use claim_files if you also need to edit those paths.`;
 	}
 	const pairs = overlaps.map(([claimerPath, recipientPath]) => `\`${claimerPath}\` ↔ \`${recipientPath}\``);
-	return `${peerLabel(claimer)} just claimed ${describePaths(claimer.paths)}${claimer.note ? ` (${claimer.note})` : ""}, overlapping your claim (${pairs.join("; ")}). Avoid editing the overlapping paths, or agree on a split via send_to_conversation.`;
+	const advice =
+		input.recipientCanMessage === false
+			? "Avoid editing the overlapping paths, or wait until the claim is released."
+			: "Avoid editing the overlapping paths, or agree on a split via send_to_conversation.";
+	return `${peerLabel(claimer)} just claimed ${describePaths(claimer.paths)}${claimer.note ? ` (${claimer.note})` : ""}, overlapping your claim (${pairs.join("; ")}). ${advice}`;
 }
 
 /** A conversation stopped holding some or all of its claims (released, finished its turn, or was removed). */
@@ -240,9 +285,15 @@ export function renderPeerTouchedNotice(input: {
 export function renderWriteWarning(input: {
 	readonly path: string;
 	readonly holders: readonly { readonly conversationId: string; readonly title: string }[];
+	/** False for workers without `send_to_conversation` (subagents). */
+	readonly canMessage?: boolean;
 }): string {
 	const who = input.holders.map((holder) => peerLabel(holder)).join(", ");
-	return `⚠ \`${input.path}\` is claimed by ${who} — you are waiting on it and will be notified when released. Coordinate via send_to_conversation if you need it sooner.`;
+	const advice =
+		input.canMessage === false
+			? "Wait for the release, or pick a non-overlapping path."
+			: "Coordinate via send_to_conversation if you need it sooner.";
+	return `⚠ \`${input.path}\` is claimed by ${who} — you are waiting on it and will be notified when released. ${advice}`;
 }
 
 // ---- claim_files tool result ----
@@ -257,6 +308,10 @@ export interface ClaimToolResult {
 	readonly conflicts: readonly ClaimConflict[];
 	/** Paths this conversation is waiting on (live holders derived). */
 	readonly waiting?: readonly WaitingEntry[];
+	/** Physical root of this conversation's cwd for cross-workspace path matching. */
+	readonly selfRoot?: string;
+	/** False for workers without `send_to_conversation` (subagents). */
+	readonly canMessage?: boolean;
 }
 
 /** Model-visible result text of `claim_files`. */
@@ -284,14 +339,23 @@ export function renderClaimResult(input: ClaimToolResult): string {
 	}
 
 	if (input.conflicts.length > 0) {
-		lines.push("", "Conflicts with other conversations (not claimed; recorded as waiting — do not edit these until you coordinate):");
+		lines.push(
+			"",
+			input.canMessage === false
+				? "Conflicts with other parallel work (not claimed; recorded as waiting — do not edit these until they are released):"
+				: "Conflicts with other conversations (not claimed; recorded as waiting — do not edit these until you coordinate):",
+		);
 		for (const conflict of input.conflicts) {
 			const pairs = conflict.overlaps.map(([selfPath, peerPath]) => `\`${selfPath}\` ↔ \`${peerPath}\``);
 			lines.push(
 				`- ${peerLabel(conflict.peer)} ${conflict.peer.running ? "is running" : "has a claim"}${conflict.peer.note ? ` — ${conflict.peer.note}` : ""}: ${pairs.join("; ")}`,
 			);
 		}
-		lines.push("Message them with send_to_conversation to agree who edits what, or pick non-overlapping paths.");
+		lines.push(
+			input.canMessage === false
+				? "Pick non-overlapping paths, or wait until the claim is released."
+				: "Message them with send_to_conversation to agree who edits what, or pick non-overlapping paths.",
+		);
 	}
 
 	const waiting = input.waiting ?? [];
@@ -305,7 +369,7 @@ export function renderClaimResult(input: ClaimToolResult): string {
 		lines.push("", "No other conversation is running in this workspace.");
 	} else if (others.length > 0) {
 		lines.push("", "Other parallel work in this workspace:");
-		for (const peer of others) lines.push(renderPeer(peer, input.selfPaths));
+		for (const peer of others) lines.push(renderPeer(peer, input.selfPaths, input.selfRoot));
 	}
 	return lines.join("\n");
 }

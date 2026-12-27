@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 10;
 
 /**
  * Versioned schema migrations. Each entry upgrades from version (index) to version (index + 1).
@@ -34,6 +34,7 @@ CREATE TABLE conversations (
   forked_from TEXT REFERENCES conversations(id) ON DELETE SET NULL,
   schedule_id TEXT,
   archived_at INTEGER,
+  extra_system_prompt TEXT,
   imported_from_json TEXT,
   preview TEXT NOT NULL DEFAULT '',
   message_count INTEGER NOT NULL DEFAULT 0,
@@ -538,6 +539,17 @@ CREATE TABLE auto_decisions (
 );
 CREATE INDEX idx_auto_decisions_run ON auto_decisions(run_id, at);
 `);
+	},
+	(db) => {
+		// v9: schedule catch-up window for missed triggers (overlap skipping needs no schema change).
+		db.exec("ALTER TABLE schedules ADD COLUMN missed_run_grace_minutes INTEGER NOT NULL DEFAULT 0");
+	},
+	(db) => {
+		// v10: per-conversation extra system prompt (e.g. QQ origin context kept out of user messages).
+		const cols = db.prepare("PRAGMA table_info(conversations)").all() as Array<{ name: string }>;
+		if (!cols.some((c) => c.name === "extra_system_prompt")) {
+			db.exec("ALTER TABLE conversations ADD COLUMN extra_system_prompt TEXT");
+		}
 	},
 ];
 

@@ -22,21 +22,24 @@ import { applySoundSettings } from "../sound";
 import { applyNotificationSettings } from "../notify";
 import { applyShortcutSettings } from "../shortcuts";
 import { Modal } from "./Modal";
+import { useIsMobile } from "../hooks/useIsMobile";
 import { Icon } from "./Icon";
 import { PromptsPanel, type PromptSubTab } from "./settings/PromptsPanel";
 import { ToolsPanel, type ToolGroupTab } from "./settings/ToolsPanel";
 import { SkillsPanel } from "./settings/SkillsPanel";
 import { McpPanel } from "./settings/McpPanel";
+import { PluginsPanel } from "./settings/PluginsPanel";
 import { CollaborationPanel } from "./settings/CollaborationPanel";
 import { ApprovalPanel } from "./settings/ApprovalPanel";
 import { SoundNotificationPanel } from "./settings/SoundNotificationPanel";
+import { SecurityPanel } from "./settings/SecurityPanel";
 import { ShortcutsPanel } from "./settings/ShortcutsPanel";
 import { AutoPanel } from "./settings/AutoPanel";
 import { MagpiePanel } from "../features/magpie/MagpieView";
 import { SAVE_LABELS, isValidRegex, type SaveState } from "./settings/shared";
 import { buildSettingsSearchIndex, rankSearchEntries, type SettingSearchEntry } from "../settingsSearch";
 
-export type SettingsSection = "prompts" | "tools" | "approval" | "skills" | "mcp" | "magpie" | "collab" | "auto" | "shortcuts" | "sound";
+export type SettingsSection = "prompts" | "tools" | "approval" | "skills" | "mcp" | "plugins" | "magpie" | "collab" | "auto" | "shortcuts" | "sound" | "security";
 
 const NAV_GROUPS: { label: string; items: { id: SettingsSection; label: string; icon: string }[] }[] = [
 	{
@@ -52,8 +55,10 @@ const NAV_GROUPS: { label: string; items: { id: SettingsSection; label: string; 
 		items: [
 			{ id: "skills", label: "技能", icon: "layers" },
 			{ id: "mcp", label: "MCP 服务器", icon: "server" },
+			{ id: "plugins", label: "插件", icon: "layers" },
 			{ id: "collab", label: "协作", icon: "link" },
 			{ id: "auto", label: "自动任务", icon: "workflow" },
+			{ id: "security", label: "安全与密码", icon: "lock" },
 			{ id: "shortcuts", label: "快捷键", icon: "keyboard" },
 			{ id: "sound", label: "声音与通知", icon: "bell" },
 			{ id: "magpie", label: "模型供应商", icon: "cpu" },
@@ -71,6 +76,7 @@ interface PayloadSource {
 	approvalRules: ApprovalRule[];
 	mcpServers: McpServerRecord[];
 	subagentMaxDepth: number;
+	subagentMaxSteps: number;
 	subagentAutoContinue: boolean;
 	linkCrossWorkspace: boolean;
 	linkAutoContinue: boolean;
@@ -145,6 +151,7 @@ function buildPayload(src: PayloadSource): SettingsPatchInput {
 				...(rule.builtin ? { builtin: true } : {}),
 			})),
 		subagentMaxDepth: src.subagentMaxDepth,
+		subagentMaxSteps: src.subagentMaxSteps,
 		subagentAutoContinue: src.subagentAutoContinue,
 		linkCrossWorkspace: src.linkCrossWorkspace,
 		linkAutoContinue: src.linkAutoContinue,
@@ -187,7 +194,11 @@ export interface SettingsModalProps {
  */
 export function SettingsModal({ workspace, notify, onClose, initialSection, magpie, onRefreshMagpie }: SettingsModalProps) {
 	const workspaceId = workspace?.id ?? "";
+	const isMobile = useIsMobile();
 	const [section, setSection] = useState<SettingsSection>(initialSection ?? "prompts");
+	// Mobile drill-down: opened from a category (index/detail). Explicit initialSection (deep link) opens detail directly.
+	const [mobilePage, setMobilePage] = useState<"index" | "detail">(initialSection ? "detail" : "index");
+	const mainRef = useRef<HTMLElement | null>(null);
 	const [query, setQuery] = useState("");
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [activeResult, setActiveResult] = useState(0);
@@ -204,6 +215,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const searchHighlightRef = useRef<HTMLElement | null>(null);
 
 	const [loading, setLoading] = useState(true);
+	const [accessTokenSet, setAccessTokenSet] = useState(false);
 	const [hydrated, setHydrated] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [saveState, setSaveState] = useState<SaveState>("loading");
@@ -221,6 +233,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [approvalRules, setApprovalRules] = useState<ApprovalRule[]>([]);
 	const [defaultApprovalRules, setDefaultApprovalRules] = useState<ApprovalRule[]>([]);
 	const [subagentMaxDepth, setSubagentMaxDepth] = useState(3);
+	const [subagentMaxSteps, setSubagentMaxSteps] = useState(0);
 	const [subagentAutoContinue, setSubagentAutoContinue] = useState(true);
 	const [linkCrossWorkspace, setLinkCrossWorkspace] = useState(false);
 	const [linkAutoContinue, setLinkAutoContinue] = useState(true);
@@ -291,6 +304,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				approvalRules,
 				mcpServers,
 				subagentMaxDepth,
+				subagentMaxSteps,
 				subagentAutoContinue,
 				linkCrossWorkspace,
 				linkAutoContinue,
@@ -331,6 +345,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			setError(null);
 			try {
 				const view = await api.get<SettingsView>(`/api/settings?workspaceId=${encodeURIComponent(workspaceId)}`);
+				setAccessTokenSet(Boolean(view.accessTokenSet));
 				const nextExtra = view.extraPrompts.map((p) => ({ ...p }));
 				const cloneProfile = (p: PromptProfile): PromptProfile => ({ ...p, context: { ...p.context } });
 				const nextProfiles = (view.promptProfiles ?? []).map(cloneProfile);
@@ -357,6 +372,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				setSkills(view.skills);
 				setMcpServers(nextMcp);
 				const nextDepth = view.subagentMaxDepth ?? 3;
+				const nextMaxSteps = view.subagentMaxSteps ?? 0;
 				const nextSubagentAuto = view.subagentAutoContinue !== false;
 				const nextLinkCross = view.linkCrossWorkspace === true;
 				const nextLinkAuto = view.linkAutoContinue !== false;
@@ -367,6 +383,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				const nextShortcuts = normalizeShortcutSettings(view.shortcuts);
 				const nextAuto = normalizeAutoSettings(view.auto);
 				setSubagentMaxDepth(nextDepth);
+				setSubagentMaxSteps(nextMaxSteps);
 				setSubagentAutoContinue(nextSubagentAuto);
 				setLinkCrossWorkspace(nextLinkCross);
 				setLinkAutoContinue(nextLinkAuto);
@@ -390,6 +407,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						approvalRules: nextApprovalRules,
 						mcpServers: nextMcp,
 						subagentMaxDepth: nextDepth,
+						subagentMaxSteps: nextMaxSteps,
 						subagentAutoContinue: nextSubagentAuto,
 						linkCrossWorkspace: nextLinkCross,
 						linkAutoContinue: nextLinkAuto,
@@ -468,6 +486,29 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		await loadPreview();
 		await loadTools();
 	}, [loadSettings, loadPreview, loadTools]);
+
+	const closeMobileDetail = useCallback(() => {
+		setMobilePage("index");
+		setQuery("");
+		setSearchOpen(false);
+	}, []);
+
+	// Support Android/browser back gesture: go from detail back to the settings index before closing.
+	useEffect(() => {
+		if (!isMobile || mobilePage !== "detail") return;
+		const state = { keelSettingsDetail: true };
+		window.history.pushState(state, "");
+		const onPop = () => closeMobileDetail();
+		window.addEventListener("popstate", onPop);
+		return () => {
+			window.removeEventListener("popstate", onPop);
+			if (window.history.state?.keelSettingsDetail) window.history.back();
+		};
+	}, [isMobile, mobilePage, closeMobileDetail]);
+
+	useEffect(() => {
+		if (isMobile && mainRef.current) mainRef.current.scrollTop = 0;
+	}, [isMobile, section, mobilePage]);
 
 	const handleClose = useCallback(() => {
 		void (async () => {
@@ -605,6 +646,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		setQuery("");
 		setActiveResult(0);
 		clearSearchHighlight();
+		setMobilePage("detail");
 		setNavSeq((n) => n + 1);
 		if (target.toolsSubTab !== undefined) setToolsSubTab(target.toolsSubTab);
 		if (target.promptSubTab !== undefined) setPromptSubTab(target.promptSubTab);
@@ -687,6 +729,30 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		if (id === "magpie") return magpie?.models.length ?? 0;
 		return 0;
 	};
+	const activeNavItem = NAV_GROUPS.flatMap((g) => g.items).find((item) => item.id === section) ?? NAV_GROUPS[0].items[0];
+	const navSubtitle = (id: SettingsSection): string => {
+		switch (id) {
+			case "prompts": return promptProfiles.length + " 个配置 · " + extraPrompts.filter((p) => p.enabled).length + " 条补充提示词";
+			case "tools": return toolsView ? "共 " + toolsView.tools.length + " 个 · 停用 " + disabledTools.length + " 个" : "内置工具与参数预设";
+			case "approval": return approvalEnabled ? "审批已开启 · " + approvalRules.length + " 条规则" : "审批未开启 · 自动执行工具";
+			case "skills": return skills.length + " 个技能 · 停用 " + disabledSkills.length + " 个";
+			case "mcp": return mcpServers.length ? mcpServers.length + " 个服务器 · 启用 " + mcpServers.filter((s) => s.enabled).length + " 个" : "连接外部 MCP 工具服务";
+			case "plugins": return "扩展界面与功能插槽";
+			case "collab": return linkCrossWorkspace ? "跨工作区协作已开启" : "跨会话消息与子智能体";
+			case "auto": return auto.autoApply ? "自动任务 · 自动交付已开启" : "自动任务 · 人工确认交付";
+			case "security": return "访问密码与登录保护";
+			case "shortcuts": return "自定义键盘快捷键";
+			case "sound": return "提示音、桌面与推送通知";
+			case "magpie": return magpie ? magpie.models.length + " 个模型" : "模型来源与供应商";
+		}
+	};
+	const goBackMobile = () => {
+		if (window.history.state?.keelSettingsDetail) {
+			window.history.back();
+		} else {
+			closeMobileDetail();
+		}
+	};
 
 	return (
 		<Modal
@@ -694,16 +760,27 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			size="xl"
 			flushBody
 			title={
-				<span className="row settings-title-row">
-					<Icon name="settings" size={15} /> 设置
-					<span
-						className="settings-help"
-						data-tip="设置自动保存；提示词、工具、技能与 MCP 更改在下一轮对话生效。"
-						tabIndex={0}
-					>
-						<Icon name="help" size={13} />
+				isMobile && mobilePage === "detail" ? (
+					<div className="settings-mobile-title">
+						<button type="button" className="settings-mobile-back" onClick={goBackMobile} aria-label="返回设置列表">
+							<Icon name="chevron-left" size={20} />
+							<span>返回</span>
+						</button>
+						<span className="settings-mobile-title-sep" />
+						<span className="settings-mobile-current">{activeNavItem.label}</span>
+					</div>
+				) : (
+					<span className="row settings-title-row">
+						<Icon name="settings" size={15} /> 设置
+						<span
+							className="settings-help"
+							data-tip="设置自动保存；提示词、工具、技能与 MCP 更改在下一轮对话生效。"
+							tabIndex={0}
+						>
+							<Icon name="help" size={13} />
+						</span>
 					</span>
-				</span>
+				)
 			}
 			onClose={handleClose}
 			headExtra={
@@ -736,7 +813,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 								<Icon name="x" size={11} />
 							</button>
 						)}
-						{!query && <span className="kbd">Ctrl K</span>}
+						{!query && !isMobile && <span className="kbd">Ctrl K</span>}
 						{showDropdown && (
 							<div className="settings-search-dropdown" id="settings-search-listbox" role="listbox" aria-label="搜索结果">
 								{searchResults.length === 0 ? (
@@ -777,11 +854,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 												</button>
 											);
 										})}
-										<div className="settings-search-footer">
+										{!isMobile && <div className="settings-search-footer">
 											<span><span className="kbd">↑</span> <span className="kbd">↓</span> 选择</span>
 											<span><span className="kbd">Enter</span> 跳转并定位</span>
 											<span><span className="kbd">Esc</span> 收起</span>
-										</div>
+										</div>}
 									</>
 								)}
 							</div>
@@ -800,8 +877,115 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				</div>
 			}
 		>
-			<div className="settings-layout">
-				<nav className="settings-nav" aria-label="设置分类">
+			<div className={"settings-layout" + (isMobile ? (mobilePage === "index" ? " mobile-index" : " mobile-detail") : "")}>
+				<nav className={"settings-nav" + (isMobile && mobilePage === "index" ? " mobile-home" : "")} aria-label="设置分类">
+					{isMobile && mobilePage === "index" ? (
+						<div className="settings-mobile-index">
+							<div className="settings-mobile-searchbar">
+								<Icon name="search" size={16} />
+								<input
+									type="search"
+									enterKeyHint="search"
+									value={query}
+									onChange={(e) => {
+										setQuery(e.target.value);
+										setActiveResult(0);
+									}}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" && searchResults.length > 0) {
+											e.preventDefault();
+											jumpToSearchResult(searchResults[safeActiveResult].entry);
+										} else if (e.key === "Escape" && query) {
+											e.preventDefault();
+											setQuery("");
+										}
+									}}
+									placeholder="搜索设置项、工具或技能…"
+									aria-label="搜索设置"
+								/>
+								{query && (
+									<button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => { setQuery(""); setActiveResult(0); }}>
+										<Icon name="x" size={13} />
+									</button>
+								)}
+							</div>
+
+							{query.trim() ? (
+								<div className="settings-mobile-results">
+									{searchResults.length === 0 ? (
+										<div className="settings-mobile-empty">
+											<div>没有找到与「{query.trim()}」匹配的设置</div>
+											<span>试试「模型」「审批」「技能」或英文关键词</span>
+										</div>
+									) : (
+										<div className="settings-mobile-group">
+											{searchResults.map(({ entry }) => (
+												<button
+													key={entry.id}
+													type="button"
+													className="settings-mobile-row settings-mobile-result-row"
+													onClick={() => jumpToSearchResult(entry)}
+												>
+													<div className="settings-mobile-row-text">
+														<span className="settings-mobile-row-title">{entry.title}</span>
+														<span className="settings-mobile-row-sub">
+															{entry.sectionLabel}{entry.subLabel ? " › " + entry.subLabel : ""}
+														</span>
+													</div>
+													<Icon name="chevron-right" size={16} className="settings-mobile-chevron" />
+												</button>
+											))}
+										</div>
+									)}
+								</div>
+							) : (
+								<div className="settings-mobile-groups">
+									{NAV_GROUPS.map((group) => (
+										<div className="settings-mobile-group-block" key={group.label}>
+											<div className="settings-mobile-group-label">{group.label}</div>
+											<div className="settings-mobile-group">
+												{group.items.map((item) => {
+													const count = navCount(item.id);
+													return (
+														<button
+															key={item.id}
+															type="button"
+															className="settings-mobile-row"
+															aria-label={item.label}
+															onClick={() => {
+																clearSearchHighlight();
+																setSection(item.id);
+																setMobilePage("detail");
+															}}
+														>
+															<span className={"settings-mobile-ico icon-" + item.id}>
+																<Icon name={item.icon} size={17} />
+															</span>
+															<div className="settings-mobile-row-text">
+																<span className="settings-mobile-row-title">{item.label}</span>
+																<span className="settings-mobile-row-sub">{navSubtitle(item.id)}</span>
+															</div>
+															{count > 0 && <span className="settings-mobile-count">{count}</span>}
+															<Icon name="chevron-right" size={16} className="settings-mobile-chevron" />
+														</button>
+													);
+												})}
+											</div>
+										</div>
+									))}
+									<div className="settings-mobile-ws-card">
+										<Icon name={workspace?.kind === "ssh" ? "globe" : "folder"} size={16} />
+										<div className="settings-mobile-row-text">
+											<span className="settings-mobile-row-title">当前工作区：{workspace ? workspace.name : "未选择"}</span>
+											<span className="settings-mobile-row-sub">{workspace ? workspace.path : "提示词与部分设置按工作区生效"}</span>
+										</div>
+									</div>
+									<div className="settings-mobile-auto-hint">更改自动保存，下一轮对话生效</div>
+								</div>
+							)}
+						</div>
+					) : (
+					<>
 					<div className="settings-nav-scroll">
 						{NAV_GROUPS.map((group) => (
 							<div className="settings-nav-group" key={group.label}>
@@ -829,6 +1013,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							</div>
 						))}
 					</div>
+					</>
+					)}
 					<div className="settings-ws">
 						<Icon name={workspace ? (workspace.kind === "ssh" ? "globe" : "folder") : "folder"} size={13} />
 						<div className="settings-ws-text">
@@ -842,7 +1028,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 					</div>
 				</nav>
 
-				<main className="settings-main">
+				<main className="settings-main" ref={mainRef}>
 					{error && (
 						<div className="settings-banner error settings-error-bar">
 							<Icon name="x" size={13} />
@@ -925,6 +1111,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 					) : section === "collab" ? (
 						<CollaborationPanel
 							subagentMaxDepth={subagentMaxDepth}
+							subagentMaxSteps={subagentMaxSteps}
+							onSubagentMaxStepsChange={setSubagentMaxSteps}
 							onSubagentMaxDepthChange={setSubagentMaxDepth}
 							subagentAutoContinue={subagentAutoContinue}
 							onSubagentAutoContinueChange={setSubagentAutoContinue}
@@ -938,6 +1126,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						<AutoPanel settings={auto} models={magpie?.models ?? []} onChange={setAuto} query="" />
 					) : section === "shortcuts" ? (
 						<ShortcutsPanel shortcuts={shortcuts} onChange={handleShortcutsChange} query="" />
+					) : section === "security" ? (
+						<SecurityPanel
+							accessTokenSet={accessTokenSet}
+							onUpdated={(next) => setAccessTokenSet(Boolean(next.accessTokenSet))}
+						/>
 					) : section === "sound" ? (
 						<SoundNotificationPanel
 							sounds={sounds}
@@ -948,6 +1141,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						/>
 					) : section === "magpie" ? (
 						<MagpiePanel magpie={magpie} onRefresh={onRefreshMagpie} notify={notify} initialTab={magpieSubTab} initialTabSeq={navSeq} />
+					) : section === "plugins" ? (
+						<PluginsPanel notify={notify} />
 					) : (
 						<McpPanel mcpServers={mcpServers} onChange={setMcpServers} query="" />
 					)}

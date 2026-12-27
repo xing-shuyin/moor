@@ -158,3 +158,46 @@ describe("FileClaimService TTL", () => {
 		expect(service.get("c1")).toBeNull();
 	});
 });
+
+describe("FileClaimService cross-workspace physical root", () => {
+	it("blocks relative paths across different workspaceIds sharing the same physical root", () => {
+		const { service } = createService();
+		const root = "D:/keel";
+		const first = service.declare({ ...base, conversationId: "c1", workspaceId: "ws-keel", root, paths: ["apps/web/src/App.tsx"] });
+		expect(first.blocked).toEqual([]);
+		const other = service.declare({
+			conversationId: "c2",
+			title: "Other workspace",
+			workspaceId: "ws-pi",
+			root,
+			paths: ["apps/web/src/**"],
+		});
+		expect(other.claimed).toEqual([]);
+		expect(other.blocked).toEqual(["apps/web/src/**"]);
+		expect(service.waitingFor("c2")).toEqual(["apps/web/src/**"]);
+	});
+
+	it("resolves cross-workspace waits when the foreign claim is released", () => {
+		const { service } = createService();
+		service.declare({ ...base, conversationId: "c1", workspaceId: "ws-keel", root: "D:/keel", paths: ["src/a.ts"] });
+		service.declare({ ...base, conversationId: "c2", workspaceId: "ws-pi", root: "D:/keel", paths: ["src/a.ts"] });
+		expect(service.waitingFor("c2")).toEqual(["src/a.ts"]);
+		const released = service.release("c1");
+		expect(released.resolved).toEqual([{ conversationId: "c2", path: "src/a.ts" }]);
+		expect(service.waitingFor("c2")).toEqual([]);
+	});
+
+	it("does not collide relative paths from unrelated physical roots", () => {
+		const { service } = createService();
+		service.declare({ ...base, conversationId: "c1", workspaceId: "ws-keel", root: "D:/keel", paths: ["src/a.ts"] });
+		const other = service.declare({
+			conversationId: "c2",
+			title: "Other repo",
+			workspaceId: "ws-other",
+			root: "D:/other",
+			paths: ["src/a.ts"],
+		});
+		expect(other.blocked).toEqual([]);
+		expect(other.claimed).toEqual(["src/a.ts"]);
+	});
+});

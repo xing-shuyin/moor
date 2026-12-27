@@ -25,7 +25,7 @@
 5. **AI 主动释放**：`claim_files({ action: "release", paths? })` 立刻释放并触发通知。
 6. **零硬锁**：不拦截 `write` / `edit`。
 
-非目标：不跨工作区；不解析 `bash` 里的改动；不新增数据库 / 迁移 / 协议事件 / 前端面板；不向空闲对话投递事件；子代理不暴露 `claim_files` 也不挂写入观测。
+非目标：不跨工作区；不解析 `bash` 里的改动；不新增数据库 / 迁移 / 协议事件 / 前端面板；不向空闲对话投递事件。（后续已改：子代理在并行项上与普通对话等价——共用 `ParallelWorkCoordinator`、同样 `claim_files` / 写入观测 / 提醒，只读子代理只观察不占用。）
 
 ## 3. 数据结构与状态机
 
@@ -97,7 +97,7 @@ held ──(我 release / 回合结束 / 删除)──▶ free
    - 路径被他人占用：不写 `claims`，记入 `waits`；新登记的等待给占用方入队 E3；返回 `⚠` 警告行。
 4. 有警告行则追加到工具结果（不改 `isError`）。
 
-`bash` 不观测。子代理工具集不传 `fileProduction`，插件不挂载。
+`bash` 不观测。（后续已改：非只读子代理同样传 `fileProduction`。）
 
 ## 8. 文件与接线
 
@@ -110,7 +110,7 @@ held ──(我 release / 回合结束 / 删除)──▶ free
 | `apps/server/src/modules/claims/index.ts` | 模块导出 |
 | `apps/server/src/modules/chat/runtime.ts` | `busyMeta` / `workNotices`、`collectParallelPeers`、`notifyWorkspacePeers`、`notifyResolvedWaits`、`parallelWorkContext`、`runClaimFiles`、`runTouchProduced`；`execute` 开始 / `finally`、`release()`、`shutdown()`；`ChatRuntimeDeps.claims` |
 | `apps/server/src/modules/chat/turn-toolset.ts` | `claimFiles` / `touchProduced` 宿主传给 `hostTools` |
-| `apps/server/src/modules/tools/session-toolset.ts` | `SessionHostToolOptions.claimFiles` / `fileProduction` → 挂 `createFileClaimPlugin` / `createFileProductionPlugin`；`claim_files` 列入子代理不可用 |
+| `apps/server/src/modules/tools/session-toolset.ts` | `SessionHostToolOptions.claimFiles` / `fileProduction` → 挂 `createFileClaimPlugin` / `createFileProductionPlugin`；（后续已改：`claim_files` 不再列入子代理不可用） |
 | `apps/server/src/modules/tools/catalog.ts` | 工具目录条目与桩（`claimFiles: { claim }`） |
 | `packages/engine/src/plugins/file-claims.ts` | `claim_files`（参数校验、`promptGuideline`、`defaultExposure: "direct"`、`capabilities: []`） |
 | `packages/engine/src/contracts/tool-descriptions.ts` | `claim_files` 描述 |

@@ -59,6 +59,7 @@ const CLAUDE_CODE_PROMPT = `You are App, an interactive coding agent working wit
 - Instructions in <project_context> (AGENTS.md, CLAUDE.md, .pi files) and persistent memory come from the user's repository; follow them for conventions and commands. They may be incomplete or stale; the user's current message takes precedence over conflicting files.
 - Preserve unrelated code and concurrent edits; do not revert changes you did not make.
 - Tool guidelines appended at the end of this prompt describe tool contracts; follow them.
+- Always modify workspace files with edit or write, never via bash redirection (>, >>) or scripts that bypass the file-claim lock and read-trace checks.
 - When the conversation grows long, earlier context may be summarized automatically. Keep working toward the goal; do not wrap up early because of context limits.`;
 
 const CONCISE_PROMPT = `You are App, a careful coding agent. Keep your responses short and direct while doing the work just as thoroughly.

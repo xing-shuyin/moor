@@ -1093,3 +1093,16 @@
 .capsule-body.tool-detail-card.warn {
 	border-color: color-mix(in srgb, var(--amber) 30%, transparent);
 }
+.bash-close-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+	cursor: pointer;
+	margin-left: 6px;
+	color: var(--text-dim, #888);
+}
+
+.bash-close-btn:hover {
+	color: var(--danger, #e5534b);
+}

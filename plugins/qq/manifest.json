@@ -1,0 +1,21 @@
+{
+	"id": "qq",
+	"name": "QQ 机器人",
+	"version": "1.0.0",
+	"description": "连接 QQ 官方机器人（WebSocket 网关 + OpenAPI 被动回复）到 Keel 会话，支持群聊/C2C 单聊、访问策略、媒体上传、状态面板与 Agent 发送工具。",
+	"engines": { "keel": ">=0.1.0" },
+	"permissions": ["http", "storage", "tools", "events", "ui:slots", "ui:notify", "ui:commands"],
+	"contributes": {
+		"tools": [
+			{ "name": "qq_status", "description": "Query the QQ bot gateway connection status and active conversation mappings.", "readOnly": true, "exposure": "direct" },
+			{ "name": "qq_send_text", "description": "Send a QQ text message to a group (groupOpenid), C2C user (userOpenid), or guild channel (channelId).", "readOnly": false, "exposure": "direct" },
+			{ "name": "qq_send_media", "description": "Upload and send an image, video, voice or file to a QQ group or C2C user.", "readOnly": false, "exposure": "deferred" }
+		],
+		"commands": [
+			{ "name": "qq-send", "description": "Send a QQ message via the QQ bot plugin" }
+		],
+		"slots": [
+			{ "slot": "bottombar", "align": "end", "title": "QQ 机器人" }
+		]
+	}
+}

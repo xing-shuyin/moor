@@ -55,6 +55,40 @@ function containsPath(dir: string, target: string): boolean {
 }
 
 /** The literal directory prefix before the first glob wildcard (`src/**\/*.ts` → `src`). */
+/** Normalize a workspace / cwd root to a canonical lowercase posix key (Windows drive letters unified). */
+export function rootKey(root: string | undefined): string {
+	if (!root) return "";
+	const normalized = normalizeRoot(root);
+	return normalized.toLowerCase();
+}
+
+function toComparablePath(root: string | undefined, claimPath: string): string {
+	const rootPosix = normalizeRoot(root ?? "");
+	if (isAbsolutePosix(claimPath)) return claimPath;
+	if (!rootPosix) return claimPath;
+	return claimPath === "." ? rootPosix : `${rootPosix}/${claimPath}`;
+}
+
+/**
+ * True when two claims (from possibly different workspaces/roots) refer to overlapping locations.
+ * Paths that are absolute or share the same physical root are always comparable, regardless of
+ * `workspaceId` — a conversation from another workspace editing files in this directory is visible.
+ */
+export function claimPathUnderRoot(root: string | undefined, claimPath: string): string {
+	return toComparablePath(root, claimPath);
+}
+
+export function claimPathsOverlap(
+	aRoot: string | undefined,
+	a: string,
+	bRoot: string | undefined,
+	b: string,
+): boolean {
+	const sameRoot = rootKey(aRoot) !== "" && rootKey(aRoot) === rootKey(bRoot);
+	if (sameRoot) return claimsOverlap(a, b);
+	return claimsOverlap(toComparablePath(aRoot, a), toComparablePath(bRoot, b));
+}
+
 export function globBase(glob: string): string {
 	const lowered = glob.toLowerCase();
 	const first = lowered.search(/[*?]/);

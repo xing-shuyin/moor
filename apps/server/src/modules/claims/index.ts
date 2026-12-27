@@ -9,6 +9,8 @@ export {
 	type TouchOutcome,
 } from "./service.js";
 export {
+	claimPathUnderRoot,
+	claimPathsOverlap,
 	claimsOverlap,
 	globBase,
 	globToRegExp,
@@ -39,3 +41,9 @@ export {
 	type WaitingEntry,
 } from "./reminder.js";
 export { createFileProductionPlugin, type FileProductionOptions } from "./observe-tool.js";
+export {
+	ParallelWorkCoordinator,
+	type ParallelActor,
+	type ParallelKind,
+	type ParallelParticipant,
+} from "./coordinator.js";

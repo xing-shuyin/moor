@@ -7,6 +7,7 @@ import type { ConversationsService } from "./service.js";
 /** Optional liveness probe (ChatRuntime.isBusy) so the sidebar can show running status for every conversation. */
 export interface ConversationRouteDeps {
 	readonly isBusy?: (conversationId: string) => boolean;
+	readonly wasInterrupted?: (conversationId: string) => boolean;
 }
 
 function parseImageIndex(raw: string): number {
@@ -30,8 +31,17 @@ function parseBeforeSeq(raw: unknown): number | null {
 }
 
 export function registerConversationRoutes(app: Express, conversations: ConversationsService, deps: ConversationRouteDeps = {}): void {
-	app.get("/api/conversations", handle(async () => {
-		const list = await conversations.list();
+	app.get("/api/conversations", handle(async (req, res) => {
+		// Always fetch fresh summaries — never serve from browser cache / 304.
+		res.setHeader("Cache-Control", "no-store");
+		const workspaceId = typeof req.query.workspaceId === "string" && req.query.workspaceId ? req.query.workspaceId : undefined;
+		const limit = req.query.limit !== undefined ? parseLimit(req.query.limit, 5) : undefined;
+		const excludeArchived = req.query.excludeArchived === "1" || workspaceId !== undefined;
+		const list = await conversations.list({
+			...(workspaceId ? { workspaceId } : {}),
+			...(limit !== undefined ? { limit } : {}),
+			...(excludeArchived ? { excludeArchived } : {}),
+		});
 		if (!deps.isBusy) return list;
 		return list.map((c) => ({ ...c, running: deps.isBusy!(c.id) }));
 	}));

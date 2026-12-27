@@ -27,6 +27,14 @@
 	left: -5px;
 	width: 10px;
 }
+/* Right handle sits to the right of .main: keep its hit area inside the right panel so it never covers .chat-scroll's scrollbar. */
+.panel-resizer.right::after {
+	left: 1px;
+	width: 9px;
+}
+.panel-resizer.right::before {
+	left: 0;
+}
 .panel-resizer:hover::before,
 .panel-resizer.dragging::before {
 	background: var(--accent);

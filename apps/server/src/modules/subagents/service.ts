@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { resolveSubagentMaxSteps, type SubagentTurnInput } from "@app/protocol";
 import type {
 	ChatMessage,
 	ConversationPermission,
 	MessageEntry,
 	SubagentDetail,
 	SubagentRun,
-	SubagentTurnInput,
 	SubagentUpdateInput,
 	SubagentUsage,
 	ThinkingLevel,
@@ -26,6 +26,7 @@ import type { AppDatabase } from "../../infra/db/database.js";
 import { rowToSubagentRun } from "../../infra/db/transcript-repository.js";
 import type { EntryPage } from "../../infra/db/transcript-repository.js";
 import type { AcpComponent } from "@app/acp";
+import type { ParallelWorkCoordinator, ParallelWorkCursor } from "../claims/index.js";
 import type { SubagentCallerContext, SubagentFacade } from "../chat/agent-contracts.js";
 import { createHostApprovalPlugin } from "../chat/host-approval.js";
 import { MagpieTransport } from "../chat/magpie-transport.js";
@@ -58,6 +59,9 @@ export interface SubagentManagerDeps {
 	readonly acp?: AcpComponent;
 	readonly memory: MemoryService;
 	readonly events: EventBus;
+	/** Shared parallel-work coordination — subagents are peers of conversations and of each other. */
+	readonly parallel: ParallelWorkCoordinator;
+	readonly extraSessionPlugins?: readonly import("@app/engine").PluginDef[];
 }
 
 export interface SubagentOutcome {
@@ -68,6 +72,9 @@ export interface SubagentOutcome {
 	readonly error?: string;
 }
 
+const NO_TEXT_OUTPUT_SUMMARY = "(子代理没有返回文本输出)";
+const MAX_STEPS_EXHAUSTED_PREFIX = "已达到步数上限";
+
 interface LiveRun {
 	readonly run: SubagentRun;
 	readonly session: AgentSession;
@@ -76,7 +83,7 @@ interface LiveRun {
 }
 
 const MAX_CONCURRENT_PER_CONVERSATION = 6;
-const DEFAULT_MAX_STEPS = 40;
+
 const MAX_STORED_RUNS = 500;
 
 function truncate(text: string, max: number): string {
@@ -402,6 +409,7 @@ export class SubagentManager implements SubagentFacade {
 		await Promise.allSettled(related.map((run) => this.live.get(run.id)?.done).filter(Boolean));
 		for (const run of related) {
 			this.live.delete(run.id);
+			this.deps.parallel.leave(run.id, "removed");
 			this.runs.delete(run.id);
 		}
 		this.repo.deleteTranscripts(related.map((run) => run.id));
@@ -419,6 +427,7 @@ export class SubagentManager implements SubagentFacade {
 		await Promise.allSettled(related.map((run) => this.live.get(run.id)?.done).filter(Boolean));
 		for (const run of related) {
 			this.live.delete(run.id);
+			this.deps.parallel.leave(run.id, "removed");
 			this.runs.delete(run.id);
 		}
 		this.repo.deleteTranscripts(related.map((run) => run.id));
@@ -761,6 +770,28 @@ export class SubagentManager implements SubagentFacade {
 				},
 			},
 		};
+		// Parallel-work parity with conversations: a subagent claims paths, joins the shared peer list and
+		// gets the same `[Parallel work]` reminders. It just has no send_to_conversation to message peers.
+		const parallelActor = {
+			id: run.id,
+			title: `子代理「${run.title}」`,
+			workspaceId: workspace.id,
+			root: workspace.path,
+		};
+		const parallelCursor: ParallelWorkCursor = { lastReminderStep: 0 };
+		// A read-only run never writes, so it stays claim-free: it only watches its peers.
+		if (permission !== "readonly") {
+			hostTools.claimFiles = {
+				claim: (input) => this.deps.parallel.claimFiles(parallelActor, input),
+				canMessage: false,
+			};
+			hostTools.fileProduction = {
+				beforeWrite: (path, _tool, force, forceReason) =>
+					this.deps.parallel.checkWriteBefore(parallelActor, path, force, forceReason),
+				onProduced: (path) => this.deps.parallel.touchProduced(parallelActor, path),
+			};
+		}
+
 		if (run.depth < settings.subagentMaxDepth) {
 			const childBase = {
 				rootConversationId: caller.rootConversationId,
@@ -815,7 +846,7 @@ export class SubagentManager implements SubagentFacade {
 			hostTools,
 		});
 
-		const host = new PluginHost(plugins);
+		const host = new PluginHost(this.deps.extraSessionPlugins?.length ? [...plugins, ...this.deps.extraSessionPlugins] : plugins);
 		host.preProvide("transport", this.transport);
 		await host.start();
 		// Prime the model catalog before the session asks getModelInfo() (soft-cap compaction on the very first turn).
@@ -829,9 +860,19 @@ export class SubagentManager implements SubagentFacade {
 			...(caller.thinkingLevel ? { thinkingLevel: caller.thinkingLevel } : {}),
 			policy: buildSessionToolPolicy({ disabledTools: settings.disabledTools, deferred, readOnly: permission === "readonly" }),
 			transcript,
-			maxSteps: maxStepsInput ?? DEFAULT_MAX_STEPS,
+			maxSteps: resolveSubagentMaxSteps(maxStepsInput, settings.subagentMaxSteps),
 			runtime: prompt,
 			getModelInfo: (model) => this.transport.getModelInfo(model),
+			getEphemeralMessages: (step) => {
+				const text = this.deps.parallel.reminder(run.id, {
+					workspaceId: workspace.id,
+					workspaceName: workspace.name,
+					root: workspace.path,
+					step,
+					cursor: parallelCursor,
+				});
+				return text ? [{ role: "user", content: text, timestamp: Date.now() }] : undefined;
+			},
 		});
 		sessionRef = session;
 
@@ -842,6 +883,13 @@ export class SubagentManager implements SubagentFacade {
 		const live: LiveRun = { run, session, host, done };
 		// Register before launching so a fast finish can never race the map insertion.
 		this.live.set(run.id, live);
+		this.deps.parallel.enter(run.id, {
+			workspaceId: workspace.id,
+			title: parallelActor.title,
+			root: workspace.path,
+			kind: "subagent",
+			canClaim: permission !== "readonly",
+		});
 
 		session.subscribe((event) => this.handleChildEvent(run, session, event));
 		void this.runChild(live, modelRef, resolveDone, initialMessage ?? run.task).catch((error) => {
@@ -855,7 +903,10 @@ export class SubagentManager implements SubagentFacade {
 	/** Finalize a live run that threw outside runChild's inner try: mark error, unregister, persist and dispose. */
 	private async failRun(live: LiveRun, modelRef: ModelRef, message: string): Promise<void> {
 		const { run, session, host } = live;
-		if (this.live.get(run.id) === live) this.live.delete(run.id);
+		if (this.live.get(run.id) === live) {
+			this.live.delete(run.id);
+			this.deps.parallel.leave(run.id, "finished");
+		}
 		if (run.status === "running") {
 			run.status = "error";
 			run.error = message;
@@ -893,20 +944,22 @@ export class SubagentManager implements SubagentFacade {
 			const res = await session.submit(message, "prompt");
 			const text = res.finalMessage ? messageText(res.finalMessage).trim() : "";
 			const aborted = res.aborted || res.finalMessage?.stopReason === "aborted";
-			const errored = !aborted && (res.finalMessage?.stopReason === "error" || res.overflow);
-			const ok = !aborted && !errored;
+			const exhausted = !aborted && res.maxStepsReached;
+			const errored = !aborted && !exhausted && (res.finalMessage?.stopReason === "error" || res.overflow);
+			const ok = !aborted && !exhausted && !errored;
+			const exhaustedError = `${MAX_STEPS_EXHAUSTED_PREFIX}（${res.steps} 步），工具循环被截停，未产出最终总结`;
 			outcome = {
 				ok,
-				status: aborted ? "cancelled" : errored ? "error" : "done",
-				summary: text || (ok ? "(子代理没有返回文本输出)" : ""),
+				status: aborted ? "cancelled" : exhausted || errored ? "error" : "done",
+				summary: text || (ok || exhausted ? NO_TEXT_OUTPUT_SUMMARY : ""),
 				steps: res.steps,
-				...(errored ? { error: res.finalMessage?.errorMessage ?? "Subagent failed" } : {}),
+				...(exhausted ? { error: exhaustedError } : errored ? { error: res.finalMessage?.errorMessage ?? "Subagent failed" } : {}),
 			};
 		} catch (error) {
 			outcome = {
 				ok: false,
 				status: "error",
-				summary: "",
+				summary: NO_TEXT_OUTPUT_SUMMARY,
 				steps: run.steps ?? 0,
 				error: describeError(error),
 			};
@@ -921,8 +974,13 @@ export class SubagentManager implements SubagentFacade {
 		if (outcome.error) run.error = outcome.error;
 		if (usage) run.usage = usage;
 		run.currentTool = undefined;
-		run.lastActivity = `${{ done: "已完成", cancelled: "已取消", error: "失败" }[outcome.status]}`;
+		run.lastActivity =
+			outcome.error && outcome.error.startsWith(MAX_STEPS_EXHAUSTED_PREFIX)
+				? "步数耗尽"
+				: { done: "已完成", cancelled: "已取消", error: "失败" }[outcome.status];
 		this.live.delete(run.id);
+		// Release claims, drop the peer entry and unblock waiters before the result is published.
+		this.deps.parallel.leave(run.id, "finished");
 		await this.persist(run).catch(() => {});
 		this.publish(run);
 
@@ -978,7 +1036,8 @@ export class SubagentManager implements SubagentFacade {
 	private async notifyParent(run: SubagentRun, usage: SubagentUsage | undefined, _modelRef: ModelRef): Promise<void> {
 		const exists = await this.deps.conversations.exists(run.parentConversationId);
 		if (!exists) return;
-		const label = statusLabel(run.status);
+		const exhausted = run.status === "error" && run.error?.startsWith(MAX_STEPS_EXHAUSTED_PREFIX);
+		const label = exhausted ? "步数耗尽未完成" : statusLabel(run.status);
 		const lines: string[] = [
 			"[后台子代理完成通知]",
 			`子代理「${run.title}」（${run.id}）${label} · 用时 ${formatDuration(run.durationMs)} · 步数 ${run.steps ?? 0} · 模型 ${run.model}${run.readOnly ? " · 只读" : ""}${run.depth > 1 ? ` · 深度 ${run.depth}` : ""}${usage ? ` · tokens ${usage.inputTokens}/${usage.outputTokens}` : ""}`,
@@ -986,10 +1045,14 @@ export class SubagentManager implements SubagentFacade {
 		if (run.status === "error") {
 			// 失败通知保持精简：不重复塞入整段任务描述与失败的空输出，避免多条失败通知刷屏 / 撑爆上下文。
 			lines.push(`错误：${truncate(run.error ?? "未知错误", 240)}`);
-			lines.push("提示：可在左侧栏点击该子代理查看转录并继续追问或让它重试（未产生结果，不代表任务失败）。");
+			lines.push(
+				exhausted
+					? "提示：该子代理在工具循环中被步数上限截停，未给出最终结论；请追问它直接汇总结论、或在左侧栏查看转录后接管剩余工作，不要把它当作已完成审查。"
+					: "提示：可在左侧栏点击该子代理查看转录并继续追问或让它重试（未产生结果，不代表任务失败）。",
+			);
 		} else {
 			lines.push(`任务：${truncate(run.task, 300)}`);
-			lines.push("结果摘要：", run.summary?.trim() || "(无文本输出)");
+			lines.push("结果摘要：", run.summary?.trim() || NO_TEXT_OUTPUT_SUMMARY);
 		}
 		lines.push(
 			"",

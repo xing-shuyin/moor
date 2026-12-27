@@ -1,0 +1,12 @@
+{
+	"name": "@app/plugin-sdk",
+	"version": "0.1.0",
+	"description": "Type-only contracts for App external plugins (server and browser entries).",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		}
+	}
+}

@@ -297,10 +297,10 @@ export function RightFilesPanel({
 							onSaved={tree.refresh}
 							onResolveMissing={resolveMissingPreview}
 							onPathResolved={previewResolved}
-							{...(preview.rel !== undefined && onReferenceToChat
+							{...(onReferenceToChat
 								? {
 										onReferenceLines: (_path: string, ranges: ComposerRefRange[]) => {
-											if (preview.rel !== undefined) onReferenceToChat({ path: preview.rel, kind: "lines", ranges });
+											onReferenceToChat({ path: preview.rel ?? preview.path, kind: "lines", ranges });
 										},
 									}
 								: {})}

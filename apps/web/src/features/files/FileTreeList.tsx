@@ -153,7 +153,7 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 							</span>
 							<span className="fname">{entry.name}</span>
 							<span className="row-actions">
-								{tree.canReference && entry.rel !== undefined && (
+								{tree.canReference && (
 									<button
 										type="button"
 										className="icon-btn sm"

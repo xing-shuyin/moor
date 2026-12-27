@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -202,10 +203,21 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	const [editor, setEditor] = useState<{ index: number | null; name: string; command: string; cwd: string } | null>(null);
 	const [savingEditor, setSavingEditor] = useState(false);
 	const menuRef = useRef<HTMLDivElement | null>(null);
+	const menuPanelRef = useRef<HTMLDivElement | null>(null);
+	const stripRef = useRef<HTMLDivElement | null>(null);
+	const [stripFade, setStripFade] = useState({ left: false, right: false });
 	const [restartStatus, setRestartStatus] = useState<RestartStatus | null>(null);
 	const [restartModalOpen, setRestartModalOpen] = useState(false);
 	const [confirmRestart, setConfirmRestart] = useState(false);
 	const [newServerPid, setNewServerPid] = useState<number | null>(null);
+
+	const syncStripFade = useCallback(() => {
+		const el = stripRef.current;
+		if (!el) return;
+		const left = el.scrollLeft > 1;
+		const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+		setStripFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+	}, []);
 
 	const loadCommands = useCallback(async () => {
 		if (!workspaceId) return;
@@ -240,19 +252,106 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	useEffect(() => {
 		if (!menuOpen) return;
 		void loadCommands();
+		const positionMenu = () => {
+			const anchor = menuRef.current?.getBoundingClientRect();
+			const panel = menuPanelRef.current;
+			if (!anchor || !panel) return;
+			const pad = 8;
+			const gap = 4;
+			const vw = window.innerWidth;
+			const vh = window.innerHeight;
+			const width = Math.min(340, Math.max(200, vw - pad * 2));
+			panel.style.width = `${Math.round(width)}px`;
+			// Prefer right-aligning with the button; clamp into the visual viewport on both sides.
+			const vv = window.visualViewport;
+			const viewLeft = vv ? vv.offsetLeft : 0;
+			const viewTop = vv ? vv.offsetTop : 0;
+			const viewW = vv ? vv.width : vw;
+			const viewH = vv ? vv.height : vh;
+			const minLeft = viewLeft + pad;
+			const maxLeft = Math.max(minLeft, viewLeft + viewW - width - pad);
+			const left = Math.min(maxLeft, Math.max(minLeft, anchor.right - width));
+			const spaceBelow = viewTop + viewH - anchor.bottom - gap - pad;
+			const spaceAbove = anchor.top - viewTop - gap - pad;
+			const openUp = spaceBelow < 200 && spaceAbove > spaceBelow;
+			const maxH = Math.max(140, openUp ? spaceAbove : spaceBelow);
+			const naturalH = panel.scrollHeight;
+			const finalH = Math.min(naturalH, maxH);
+			const top = openUp ? Math.max(minLeft, anchor.top - gap - finalH) : anchor.bottom + gap;
+			panel.style.position = "fixed";
+			panel.style.left = `${Math.round(left)}px`;
+			panel.style.top = `${Math.round(top)}px`;
+			panel.style.right = "auto";
+			panel.style.maxHeight = `${Math.round(maxH)}px`;
+			panel.style.margin = "0";
+		};
+		positionMenu();
+		const raf = requestAnimationFrame(positionMenu);
 		const onDown = (e: MouseEvent) => {
-			if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+			const target = e.target as Node;
+			if (menuRef.current?.contains(target) || menuPanelRef.current?.contains(target)) return;
+			setMenuOpen(false);
 		};
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === "Escape") setMenuOpen(false);
 		};
+		const onViewportChange = () => positionMenu();
+		window.addEventListener("resize", onViewportChange);
+		window.addEventListener("scroll", onViewportChange, true);
+		window.visualViewport?.addEventListener("resize", onViewportChange);
+		window.visualViewport?.addEventListener("scroll", onViewportChange);
 		document.addEventListener("mousedown", onDown);
 		document.addEventListener("keydown", onKey);
+		const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(positionMenu) : null;
+		if (menuPanelRef.current && ro) ro.observe(menuPanelRef.current);
 		return () => {
+			cancelAnimationFrame(raf);
+			window.removeEventListener("resize", onViewportChange);
+			window.removeEventListener("scroll", onViewportChange, true);
+			window.visualViewport?.removeEventListener("resize", onViewportChange);
+			window.visualViewport?.removeEventListener("scroll", onViewportChange);
 			document.removeEventListener("mousedown", onDown);
 			document.removeEventListener("keydown", onKey);
+			ro?.disconnect();
 		};
 	}, [menuOpen, loadCommands]);
+
+	// 标签条宽度/标签增删变化时刷新两端淡出遮罩
+	useEffect(() => {
+		const el = stripRef.current;
+		if (!el) return;
+		syncStripFade();
+		const ro = new ResizeObserver(() => syncStripFade());
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [syncStripFade]);
+
+	// 标签条放不下时，把纵向滚轮转成横向滚动
+	useEffect(() => {
+		const el = stripRef.current;
+		if (!el) return;
+		const onWheel = (e: WheelEvent) => {
+			if (el.scrollWidth <= el.clientWidth + 1) return;
+			if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+			el.scrollLeft += e.deltaY;
+			e.preventDefault();
+		};
+		el.addEventListener("wheel", onWheel, { passive: false });
+		return () => el.removeEventListener("wheel", onWheel);
+	}, []);
+
+	// 切换/新增标签时把活动标签滚进可视区域
+	useEffect(() => {
+		const strip = stripRef.current;
+		if (!strip || !activeId) return;
+		const el = strip.querySelector<HTMLElement>(`[data-tab-id="${activeId}"]`);
+		if (!el) return;
+		const sr = strip.getBoundingClientRect();
+		const er = el.getBoundingClientRect();
+		if (er.left < sr.left) strip.scrollLeft -= sr.left - er.left + 8;
+		else if (er.right > sr.right) strip.scrollLeft += er.right - sr.right + 8;
+		syncStripFade();
+	}, [activeId, tabs, syncStripFade]);
 
 	// Poll restart progress while building; after handoff poll /api/health until a new pid answers.
 	useEffect(() => {
@@ -427,33 +526,39 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		<div className="terminal-dock" style={{ display: visible ? undefined : "none" }}>
 			<div className="terminal-tabs">
 				<span className="terminal-title" title="终端">终端</span>
-				{tabs.map((t) => (
-					<span key={t.id} className={`terminal-tab ${t.id === activeId ? "active" : ""}`}>
-						<button
-							type="button"
-							className="terminal-tab-label"
-							title={t.command ? `${t.command}${t.cwd ? `（目录: ${t.cwd}）` : ""}` : t.title}
-							onClick={() => setActiveId(t.id)}
-						>
-							{t.command && <Icon name="zap" size={10} style={{ marginRight: 4, verticalAlign: "-1px" }} />}
-							{t.title}
-							{t.exited && <span className="terminal-exited-dot">·已退出</span>}
-						</button>
-						{t.command && !t.exited && (
-							<button type="button" className="terminal-tab-action" title="发送 Ctrl+C 中断" onClick={() => interruptTab(t)}>
-								<Icon name="stop" size={9} />
+				<div
+					className={`terminal-tab-strip${stripFade.left ? " fade-left" : ""}${stripFade.right ? " fade-right" : ""}`}
+					ref={stripRef}
+					onScroll={syncStripFade}
+				>
+					{tabs.map((t) => (
+						<span key={t.id} data-tab-id={t.id} className={`terminal-tab ${t.id === activeId ? "active" : ""}`}>
+							<button
+								type="button"
+								className="terminal-tab-label"
+								title={t.command ? `${t.command}${t.cwd ? `（目录: ${t.cwd}）` : ""}` : t.title}
+								onClick={() => setActiveId(t.id)}
+							>
+								{t.command && <Icon name="zap" size={10} style={{ marginRight: 4, verticalAlign: "-1px" }} />}
+								{t.title}
+								{t.exited && <span className="terminal-exited-dot">·已退出</span>}
 							</button>
-						)}
-						{t.command && t.exited && (
-							<button type="button" className="terminal-tab-action" title="重新运行" onClick={() => rerunTab(t)}>
-								<Icon name="refresh" size={10} />
+							{t.command && !t.exited && (
+								<button type="button" className="terminal-tab-action" title="发送 Ctrl+C 中断" onClick={() => interruptTab(t)}>
+									<Icon name="stop" size={9} />
+								</button>
+							)}
+							{t.command && t.exited && (
+								<button type="button" className="terminal-tab-action" title="重新运行" onClick={() => rerunTab(t)}>
+									<Icon name="refresh" size={10} />
+								</button>
+							)}
+							<button type="button" className="terminal-tab-close" title="关闭" onClick={() => closeTab(t.id)}>
+								<Icon name="x" size={11} />
 							</button>
-						)}
-						<button type="button" className="terminal-tab-close" title="关闭" onClick={() => closeTab(t.id)}>
-							<Icon name="x" size={11} />
-						</button>
-					</span>
-				))}
+						</span>
+					))}
+				</div>
 				<button type="button" className="icon-btn sm" data-tip="新建终端" onClick={addShellTab}>
 					<Icon name="plus" size={13} />
 				</button>
@@ -468,8 +573,10 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 						<span>命令</span>
 						<Icon name="chevron-down" size={11} />
 					</button>
-					{menuOpen && (
-						<div className="terminal-cmd-menu">
+					{menuOpen &&
+						typeof document !== "undefined" &&
+						createPortal(
+							<div className="terminal-cmd-menu terminal-cmd-menu-portal" ref={menuPanelRef} role="menu">
 							<div className="terminal-cmd-search">
 								<Icon name="search" size={12} />
 								<input
@@ -574,8 +681,9 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									))
 								)}
 							</div>
-						</div>
-					)}
+							</div>,
+							document.body,
+						)}
 				</div>
 				{tabs.length > 0 && (
 					<span className="terminal-ctx" title="每个标签页独立运行">

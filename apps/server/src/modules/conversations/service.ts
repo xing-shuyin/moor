@@ -42,8 +42,8 @@ export class ConversationsService {
 		this.deleteListeners.add(listener);
 	}
 
-	async list(): Promise<ConversationSummary[]> {
-		return this.transcripts.listConversationSummaries(new Set());
+	async list(options: { workspaceId?: string; limit?: number; excludeArchived?: boolean } = {}): Promise<ConversationSummary[]> {
+		return this.transcripts.listConversationSummaries(new Set(), options);
 	}
 
 	/** Full detail convenience (tests / internal export). Web/API uses getDetailPage. */
@@ -88,6 +88,7 @@ export class ConversationsService {
 			createdAt: now,
 			updatedAt: now,
 			...(input.scheduleId ? { scheduleId: input.scheduleId } : {}),
+			...(input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
 		};
 		this.db.transaction(() => {
 			this.transcripts.createTranscriptRow({ id, kind: "conversation", sessionId: id, createdAt: now, updatedAt: now });
@@ -99,8 +100,8 @@ export class ConversationsService {
 	private insertConversationRow(meta: Conversation): void {
 		this.db
 			.prepare(
-				`INSERT INTO conversations(id, title, workspace_id, model, permission, created_at, updated_at, forked_from, schedule_id, archived_at, imported_from_json, preview, message_count, stats_json)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '{}')`,
+				`INSERT INTO conversations(id, title, workspace_id, model, permission, created_at, updated_at, forked_from, schedule_id, archived_at, imported_from_json, preview, message_count, stats_json, extra_system_prompt)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '{}', ?)`,
 			)
 			.run(
 				meta.id,
@@ -114,6 +115,7 @@ export class ConversationsService {
 				meta.scheduleId ?? null,
 				meta.archivedAt ?? null,
 				meta.importedFrom ? JSON.stringify(meta.importedFrom) : null,
+				meta.extraSystemPrompt ?? null,
 			);
 	}
 
@@ -191,12 +193,16 @@ export class ConversationsService {
 			if (input.title !== undefined) next.title = input.title;
 			if (input.model !== undefined) next.model = input.model;
 			if (input.permission !== undefined) next.permission = input.permission;
+			if (input.extraSystemPrompt !== undefined) {
+				if (input.extraSystemPrompt) next.extraSystemPrompt = input.extraSystemPrompt;
+				else delete next.extraSystemPrompt;
+			}
 			if (input.archived === true) next.archivedAt = existing.archivedAt ?? Date.now();
 			else if (input.archived === false) delete next.archivedAt;
 			if (input.title !== undefined || input.model !== undefined || input.permission !== undefined) next.updatedAt = Date.now();
 			this.db
-				.prepare("UPDATE conversations SET title = ?, model = ?, permission = ?, archived_at = ?, updated_at = ? WHERE id = ?")
-				.run(next.title, next.model, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.archivedAt ?? null, next.updatedAt, id);
+				.prepare("UPDATE conversations SET title = ?, model = ?, permission = ?, archived_at = ?, updated_at = ?, extra_system_prompt = ? WHERE id = ?")
+				.run(next.title, next.model, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.archivedAt ?? null, next.updatedAt, next.extraSystemPrompt ?? null, id);
 			const row = this.transcripts.getConversationRow(id);
 			if (!row) throw notFound("Conversation");
 			return rowToConversation(row);
@@ -234,6 +240,7 @@ export class ConversationsService {
 			workspaceId: source.workspaceId,
 			model: source.model,
 			permission: source.permission ?? DEFAULT_CONVERSATION_PERMISSION,
+			...(source.extraSystemPrompt ? { extraSystemPrompt: source.extraSystemPrompt } : {}),
 			createdAt: now,
 			updatedAt: now,
 			forkedFrom: source.id,

@@ -11,12 +11,17 @@ import type {
 	ShellResolver,
 	ShellSpec,
 } from "./types.js";
+import { killProcessTree } from "./process-kill.js";
 
 /** 与旧 pi 引擎 `server/bash-timeout.ts` 对齐：默认 120s，可用 `APP_BASH_TIMEOUT_SEC` 覆盖，上限 3600s。 */
 const DEFAULT_BASH_TIMEOUT_SEC = 120;
 const MAX_BASH_TIMEOUT_SEC = 3600;
 /** 与旧 pi 引擎 `DEFAULT_MAX_BYTES` 对齐：单次命令输出上限 50KB。 */
 const MAX_OUTPUT_BYTES = 50 * 1024;
+/** 子进程 `exit` 后等待 stdout/stderr 静默的宽限期：脱离 shell 的后台孙进程常继续持有管道，不无限等 `close`。 */
+const EXIT_IDLE_GRACE_MS = 100;
+/** abort / timeout 后等待结算的绝对硬上限：即便漏杀的后台进程持续往管道刷输出（导致 100ms 静默窗口不断顺延），到点也强制销毁管道返回。 */
+const KILL_HARD_CAP_MS = 800;
 
 /** 没有可用 shell 时的提示（英文：直接进模型上下文）。 */
 const NO_SHELL_MESSAGE =
@@ -151,7 +156,13 @@ export class LocalExecutionBackend implements ExecutionBackend {
 				return;
 			}
 
-			const child = spawn(spec.file, [...spec.args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+			const child = spawn(spec.file, [...spec.args], {
+				cwd,
+				stdio: ["ignore", "pipe", "pipe"],
+				// POSIX 下让子进程独立成进程组，取消/超时时才能整组杀掉孙进程。
+				detached: process.platform !== "win32",
+				windowsHide: true,
+			});
 
 			// 输出先按**字节**收：解码必须等收完（见 `decodeExecOutput`），逐 chunk 转字符串会在
 			// 块边界劈开多字节字符，也会把 CP936 字节当成 UTF-8 强解成乱码。
@@ -162,6 +173,8 @@ export class LocalExecutionBackend implements ExecutionBackend {
 			let timedOut = false;
 			let aborted = false;
 			let settled = false;
+			let exited = false;
+			let exitCodeAfterExit: number | undefined;
 
 			const appendBounded = (cur: Buffer, chunk: Buffer): { next: Buffer; truncated: boolean } => {
 				const combined = Buffer.concat([cur, chunk]);
@@ -181,27 +194,64 @@ export class LocalExecutionBackend implements ExecutionBackend {
 				if (res.truncated) stderrTruncated = true;
 			});
 
-			const killChild = () => {
-				try {
-					child.kill("SIGTERM");
-				} catch {}
-			};
-
 			const timer = setTimeout(() => {
 				timedOut = true;
-				killChild();
+				terminateAndScheduleSettle();
 			}, timeoutMs);
+
+			// 杀进程树是异步的，且孙进程或无关继承者可能继续持有 stdout/stderr 管道导致 `close` 不到达；
+			// 一旦 `exit` 发生，只要管道静默 EXIT_IDLE_GRACE_MS（有尾部输出则顺延）就销毁管道结算，避免卡死回合。
+			let forceTimer: ReturnType<typeof setTimeout> | undefined;
+			let hardCapTimer: ReturnType<typeof setTimeout> | undefined;
+			const settleAfterIdle = () => {
+				if (forceTimer || settled) return;
+				const finishFromPipeIdle = () => {
+					child.stdout.off("data", onData);
+					child.stderr.off("data", onData);
+					child.stdout.destroy();
+					child.stderr.destroy();
+					finish(exitCodeAfterExit ?? -1);
+				};
+				const onData = () => {
+					if (settled || !forceTimer) return;
+					clearTimeout(forceTimer);
+					forceTimer = setTimeout(finishFromPipeIdle, EXIT_IDLE_GRACE_MS);
+					forceTimer.unref?.();
+				};
+				child.stdout.on("data", onData);
+				child.stderr.on("data", onData);
+				forceTimer = setTimeout(finishFromPipeIdle, EXIT_IDLE_GRACE_MS);
+				forceTimer.unref?.();
+			};
+			const finishHardCap = () => {
+				child.stdout.destroy();
+				child.stderr.destroy();
+				finish(-1);
+			};
+			const terminateAndScheduleSettle = () => {
+				killProcessTree(child);
+				// 无论管道是否继续有数据，KILL_HARD_CAP_MS 内必定结算。
+				if (hardCapTimer) return;
+				hardCapTimer = setTimeout(finishHardCap, KILL_HARD_CAP_MS);
+				hardCapTimer.unref?.();
+				// 若 shell 迟迟没退出（例如正处于不可中断状态），也进入静默窗口，先到的结算先生效。
+				if (exited) settleAfterIdle();
+			};
 
 			const onAbort = () => {
 				aborted = true;
-				killChild();
+				terminateAndScheduleSettle();
 			};
 			signal?.addEventListener("abort", onAbort, { once: true });
+			// 覆盖监听器注册前 signal 已 abort 的竞态：不白跑命令，立即终止。
+			if (signal?.aborted) onAbort();
 
 			const finish = (exitCode: number) => {
 				if (settled) return;
 				settled = true;
 				clearTimeout(timer);
+				if (forceTimer) clearTimeout(forceTimer);
+				if (hardCapTimer) clearTimeout(hardCapTimer);
 				signal?.removeEventListener("abort", onAbort);
 				const finalStdout = decodeExecOutput(stdout);
 				const finalStderr = decodeExecOutput(stderr);
@@ -217,10 +267,18 @@ export class LocalExecutionBackend implements ExecutionBackend {
 			child.on("error", (err) => {
 				const message = Buffer.from(err.message, "utf8");
 				stderr = stderr.length > 0 ? Buffer.concat([stderr, Buffer.from("\n"), message]) : message;
+				exited = true;
 				finish(-1);
 			});
+			child.on("exit", (code) => {
+				exited = true;
+				exitCodeAfterExit = typeof code === "number" ? code : -1;
+				// shell 退出后再杀一次树，清理脱离 shell 但仍持有管道的后台孙进程。
+				if (aborted || timedOut) killProcessTree(child);
+				settleAfterIdle();
+			});
 			child.on("close", (code) => {
-				finish(typeof code === "number" ? code : -1);
+				finish(exitCodeAfterExit ?? (typeof code === "number" ? code : -1));
 			});
 		});
 	}

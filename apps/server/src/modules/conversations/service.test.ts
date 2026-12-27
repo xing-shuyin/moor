@@ -158,3 +158,41 @@ describe("ConversationsService transactional entries", () => {
 		expect((db.prepare("SELECT COUNT(*) AS c FROM transcript_entries WHERE transcript_id = ?").get(conv.id) as { c: number }).c).toBe(4);
 	});
 });
+
+describe("ConversationsService.list excludeArchived", () => {
+	it("excludeArchived 过滤发生在分页之前，分页不会先被子集截断", async () => {
+		const { service } = await makeService([
+			{ ...baseConv, id: "c1", title: "c1", updatedAt: 100 },
+			{ ...baseConv, id: "c2", title: "c2", updatedAt: 400 },
+			{ ...baseConv, id: "c3", title: "c3", updatedAt: 300 },
+			{ ...baseConv, id: "c4", title: "c4", updatedAt: 200 },
+		]);
+		await service.update("c2", { archived: true });
+		await service.update("c3", { archived: true });
+
+		const all = await service.list({ limit: 2, excludeArchived: true });
+		expect(all.map((c) => c.id).sort()).toEqual(["c1", "c4"]);
+
+		const withArchived = await service.list({ limit: 2 });
+		expect(withArchived.map((c) => c.id)).toEqual(["c2", "c3"]);
+	});
+});
+
+describe("ConversationsService extraSystemPrompt", () => {
+	it("creates, patches, clears and reloads extraSystemPrompt", async () => {
+		const { service } = await makeService([]);
+		(service as unknown as { workspaces: { getRecord: (id: string) => Promise<unknown> } }).workspaces = { getRecord: async (id: string) => ({ id }) };
+		const created = await service.create({ workspaceId: "ws_test", extraSystemPrompt: "[来源：QQ 单聊]" });
+		expect(created.extraSystemPrompt).toBe("[来源：QQ 单聊]");
+
+		const reloaded = await service.require(created.id);
+		expect(reloaded.extraSystemPrompt).toBe("[来源：QQ 单聊]");
+
+		const updated = await service.update(created.id, { extraSystemPrompt: "[来源：QQ 群聊 group_openid=g1]" });
+		expect(updated.extraSystemPrompt).toBe("[来源：QQ 群聊 group_openid=g1]");
+
+		const cleared = await service.update(created.id, { extraSystemPrompt: null });
+		expect(cleared.extraSystemPrompt).toBeUndefined();
+		expect((await service.require(created.id)).extraSystemPrompt).toBeUndefined();
+	});
+});

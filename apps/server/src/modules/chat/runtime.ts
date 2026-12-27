@@ -12,30 +12,18 @@ import type {
 	TodoItem,
 } from "@app/protocol";
 import { PluginHost, TranscriptHeldError, isRetryableModelError, type AgentSession, type CoreContentBlock, type CoreMessage } from "@app/engine";
+import { BashAbortRegistry } from "./bash-abort.js";
 import type { EventBus } from "../../infra/events.js";
 import { describeError, HttpError } from "../../infra/errors.js";
 import { newId } from "../../infra/ids.js";
 import type { BgTaskService } from "../bgtasks/index.js";
 import type { AttachmentsService } from "../attachments/index.js";
 import {
-	findConflicts,
-	nextParallelWorkReminder,
-	normalizeClaimPath,
-	normalizeClaimPaths,
-	renderClaimResult,
-	renderPeerClaimNotice,
-	renderPeerReleasedNotice,
-	renderPeerStartedNotice,
-	renderPeerTouchedNotice,
-	renderWaitResolvedNotice,
-	renderWriteWarning,
-	waitingEntries,
 	type FileClaimService,
-	type ParallelPeer,
+	type ParallelActor,
+	type ParallelWorkCoordinator,
 	type ParallelWorkCursor,
-	type ResolvedWait,
 } from "../claims/index.js";
-import { textResult } from "@app/engine";
 import type { ClaimFilesInput, ToolResult } from "@app/engine";
 import { DEFAULT_TITLE, type ConversationsService } from "../conversations/index.js";
 import type { InboxService } from "../inbox/index.js";
@@ -69,6 +57,10 @@ export interface ChatRuntimeDeps {
 	readonly attachments: AttachmentsService;
 	/** In-memory parallel-work file claims (who edits which paths right now). */
 	readonly claims: FileClaimService;
+	/** Shared parallel-work coordination: peers, claims and reminders for conversations and subagents. */
+	readonly parallel: ParallelWorkCoordinator;
+	/** 外部插件会话桥等附加引擎插件。 */
+	readonly extraSessionPlugins?: readonly import("@app/engine").PluginDef[];
 }
 
 function clip(text: string, max: number): string {
@@ -113,13 +105,19 @@ interface PreparedTurn {
 	backend: Awaited<ReturnType<WorkspaceService["getBackend"]>>;
 	permission: ConversationPermission;
 	interactive: boolean;
-	link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };
+	link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };	/** True when resuming an interrupted/failed turn without adding a user message. */
+	continueWithoutPrompt?: boolean;
 }
 
 interface QueuedInbound {
 	readonly text: string;
 	readonly link: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };
 	readonly resolve: (outcome: TurnOutcome) => void;
+}
+
+interface SteeredInbound {
+	readonly marker: string;
+	readonly queued: QueuedInbound;
 }
 
 interface ActivePlanState {
@@ -168,14 +166,18 @@ export class ChatRuntime {
 	private readonly transport: MagpieTransport;
 	private readonly active = new Map<string, AgentSession>();
 	private readonly busy = new Set<string>();
+	private readonly interruptedTurns = new Map<string, boolean>();
 	private readonly seq = new Map<string, number>();
 	/** Live task-plan state of the currently executing turn, keyed by conversation. */
 	private readonly planStates = new Map<string, ActivePlanState>();
 	/** Running turns in this process (workspace + title), for parallel-work reminders. */
-	private readonly busyMeta = new Map<string, { workspaceId: string; title: string }>();
+	private readonly busyMeta = new Map<string, { workspaceId: string; title: string; root?: string }>();
 	/** One-shot parallel-work notices queued for a conversation's next model step. */
 	private readonly workNotices = new Map<string, string[]>();
+	private readonly bashAbort = new BashAbortRegistry();
 	private readonly inboundQueues = new Map<string, QueuedInbound[]>();
+	/** Per live session: letters steered into the current turn, awaiting the turn's reply. */
+	private readonly steeredInbound = new WeakMap<object, SteeredInbound[]>();
 	/** Messages sent while busy: steer = injected into the running turn, follow_up = next turn. */
 	private readonly pendingUser = new Map<string, QueuedUser[]>();
 	private readonly pumping = new Set<string>();
@@ -211,6 +213,10 @@ export class ChatRuntime {
 	isBusy(conversationId: string): boolean {
 		return this.busy.has(conversationId);
 	}
+	wasInterrupted(conversationId: string): boolean {
+		return this.interruptedTurns.get(conversationId) === true;
+	}
+
 
 	/**
 	 * Validate + start a turn in the background; resolves once the turn is accepted.
@@ -339,6 +345,29 @@ export class ChatRuntime {
 	 * Rewind the conversation to just before a user message (dropping everything after it on the branch)
 	 * and run the turn again — with the original text or an edited one.
 	 */
+	/**
+	 * Resume an interrupted or failed conversation turn without sending any prompt.
+	 */
+	async continueTurn(conversationId: string): Promise<{ ok: true }> {
+		if (this.busy.has(conversationId)) {
+			throw new HttpError(409, "A turn is already running for this conversation", "turn_in_progress");
+		}
+		const conversation = await this.deps.conversations.require(conversationId);
+		const workspace = await this.deps.workspaces.getRecord(conversation.workspaceId);
+		const probe = await this.openTranscript(conversationId, workspace.path);
+		try {
+			if (probe.getActiveMessages().length === 0) {
+				throw new HttpError(400, "Conversation has no history to continue", "nothing_to_continue");
+			}
+		} finally {
+			probe.release();
+		}
+		const prepared = await this.prepare(conversationId, { text: "" }, { interactive: true, preserveTitle: true });
+		prepared.continueWithoutPrompt = true;
+		void this.execute(prepared).catch(() => {});
+		return { ok: true };
+	}
+
 	async reaskTurn(conversationId: string, entryId: string, input: ReaskInput): Promise<{ ok: true }> {
 		if (this.busy.has(conversationId)) {
 			throw new HttpError(409, "A turn is already running for this conversation", "turn_in_progress");
@@ -373,6 +402,11 @@ export class ChatRuntime {
 		return { ok: true };
 	}
 
+	/** 人工关闭某个正在运行的 bash 工具调用：只杀该命令进程树，回合与对话继续。 */
+	cancelBashTool(conversationId: string, callId: string): { ok: boolean } {
+		return { ok: this.bashAbort.cancel(conversationId, callId) };
+	}
+
 	/** Abort and release a conversation that is about to be deleted. */
 	release(conversationId: string): void {
 		this.active.get(conversationId)?.abort();
@@ -386,23 +420,7 @@ export class ChatRuntime {
 		}
 		this.interactions.cancelForConversation(conversationId);
 		this.resetInboxRetry(conversationId);
-		const removedClaim = this.deps.claims.get(conversationId);
-		const removedMeta = this.busyMeta.get(conversationId);
-		const outcome = this.deps.claims.release(conversationId);
-		this.workNotices.delete(conversationId);
-		this.busyMeta.delete(conversationId);
-		const workspaceId = removedMeta?.workspaceId ?? removedClaim?.workspaceId;
-		if (workspaceId) {
-			const actor = {
-				conversationId,
-				title: removedClaim?.title ?? removedMeta?.title ?? conversationId,
-			};
-			// Nodal event: the conversation was deleted — its claims are released for the others.
-			this.notifyWorkspacePeers(workspaceId, conversationId, () =>
-				renderPeerReleasedNotice({ who: actor, paths: outcome.released, reason: "removed" }),
-			);
-			this.notifyResolvedWaits(outcome.resolved, actor, "removed");
-		}
+		this.deps.parallel.leave(conversationId, "removed");
 	}
 
 	async shutdown(): Promise<void> {
@@ -418,28 +436,79 @@ export class ChatRuntime {
 		await Promise.allSettled(sessions.map((s) => s.dispose()));
 		this.active.clear();
 		this.deps.claims.clear();
-		this.workNotices.clear();
-		this.busyMeta.clear();
+		this.deps.parallel.clear();
 	}
 
 	/**
 	 * Run a turn in `conversationId` triggered by an inter-conversation letter. If the conversation is busy
 	 * the letter is queued and processed after the current turn ends. Resolves with the turn outcome.
 	 */
-	deliverInbound(
+	async deliverInbound(
 		conversationId: string,
 		input: { readonly text: string; readonly letterId: string; readonly fromConversationId: string; readonly hop: number },
 	): Promise<TurnOutcome> {
+		const link = { letterId: input.letterId, fromConversationId: input.fromConversationId, hop: input.hop };
+		// Fast path: a turn is actively running its tool loop — steer the letter into it right now
+		// so the recipient can read and answer within this turn instead of after it.
+		const session = this.active.get(conversationId);
+		if (session && session.currentPhase === "running") {
+			const marker = `[letter:${input.letterId}]`;
+			try {
+				await session.submit(`${input.text}\n\n${marker}`, "steer");
+				const stillRunning = await new Promise<TurnOutcome | null>((resolve) => {
+					const entry: QueuedInbound = { text: input.text, link, resolve: (outcome) => resolve(outcome) };
+					const list = this.steeredInbound.get(session) ?? [];
+					list.push({ marker, queued: entry });
+					this.steeredInbound.set(session, list);
+					if (this.active.get(conversationId) !== session || session.currentPhase !== "running") {
+						const arr = this.steeredInbound.get(session) ?? [];
+						this.steeredInbound.set(session, arr.filter((it) => it !== (list[list.length - 1])));
+						resolve(null);
+					}
+				});
+				if (stillRunning) return stillRunning;
+			} catch {
+				// Fall through to the post-turn queue.
+			}
+		}
 		return new Promise<TurnOutcome>((resolve) => {
 			const queue = this.inboundQueues.get(conversationId) ?? [];
-			queue.push({
-				text: input.text,
-				link: { letterId: input.letterId, fromConversationId: input.fromConversationId, hop: input.hop },
-				resolve,
-			});
+			queue.push({ text: input.text, link, resolve });
 			this.inboundQueues.set(conversationId, queue);
 			void this.pump(conversationId).catch(() => {});
 		});
+	}
+
+	/**
+	 * Resolve letters steered into `session` with this turn's reply. Any steered letter whose
+	 * marker never made it into `session.getMessages()` (arrived after the turn's last steer drain)
+	 * is pushed back to `inboundQueues` so `pump` runs it in a dedicated turn instead of losing it.
+	 */
+	private settleSteeredInbound(conversationId: string, session: AgentSession | null, outcome: TurnOutcome): void {
+		if (!session) return;
+		const list = this.steeredInbound.get(session);
+		if (!list || list.length === 0) return;
+		this.steeredInbound.delete(session);
+		const consumed = new Set(
+			session
+				.getMessages()
+				.map((m) => {
+					const content = (m as { content?: unknown }).content;
+					return typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (c as { text?: string }).text ?? "").join("\n") : "";
+				})
+				.filter((text) => list.some((item) => text.includes(item.marker))),
+		);
+		const deferred: QueuedInbound[] = [];
+		for (const item of list) {
+			const wasInContext = [...consumed].some((text) => text.includes(item.marker));
+			if (wasInContext && !outcome.error) item.queued.resolve(outcome);
+			else deferred.push(item.queued);
+		}
+		if (deferred.length > 0) {
+			const queue = this.inboundQueues.get(conversationId) ?? [];
+			queue.push(...deferred);
+			this.inboundQueues.set(conversationId, queue);
+		}
 	}
 
 	/**
@@ -632,23 +701,15 @@ export class ChatRuntime {
 		].join("\n\n");
 	}
 
-	// ---- parallel work: file claims + reminders ----
+	// ---- parallel work: file claims + reminders (shared with subagent runs, see claims/coordinator.ts) ----
 
-	/** Other conversations with a running turn in the same workspace, plus their current claims. */
-	private collectParallelPeers(workspaceId: string, selfId: string): ParallelPeer[] {
-		const peers: ParallelPeer[] = [];
-		for (const [id, meta] of this.busyMeta) {
-			if (id === selfId || meta.workspaceId !== workspaceId) continue;
-			const claim = this.deps.claims.get(id);
-			peers.push({
-				conversationId: id,
-				title: claim?.title ?? meta.title,
-				running: true,
-				paths: claim?.paths ?? [],
-				note: claim?.note ?? null,
-			});
-		}
-		return peers;
+	private parallelActor(prepared: PreparedTurn, conversationTitle: string): ParallelActor {
+		return {
+			id: prepared.conversationId,
+			title: conversationTitle,
+			workspaceId: prepared.workspace.id,
+			root: prepared.root,
+		};
 	}
 
 	/**
@@ -660,211 +721,25 @@ export class ChatRuntime {
 		conversationId: string,
 		workspaceId: string,
 		workspaceName: string,
+		root: string,
 		step: number,
 		cursor: ParallelWorkCursor,
 	): string | null {
-		const peers = this.collectParallelPeers(workspaceId, conversationId);
-		const notices = this.takeWorkNotices(conversationId);
-		const self = this.deps.claims.get(conversationId);
-		const waiting = waitingEntries(this.deps.claims.waitingFor(conversationId), peers);
-		return nextParallelWorkReminder(cursor, {
-			step,
-			workspaceName,
-			selfPaths: self?.paths ?? [],
-			peers,
-			waiting,
-			notices,
-		});
+		return this.deps.parallel.reminder(conversationId, { workspaceId, workspaceName, root, step, cursor });
 	}
 
-	private takeWorkNotices(conversationId: string): string[] {
-		const queued = this.workNotices.get(conversationId);
-		if (!queued || queued.length === 0) return [];
-		this.workNotices.delete(conversationId);
-		return queued;
-	}
-
-	private pushWorkNotice(conversationId: string, text: string): void {
-		const queued = this.workNotices.get(conversationId) ?? [];
-		queued.push(text);
-		this.workNotices.set(conversationId, queued);
-	}
-
-	/**
-	 * Queue one-shot `[Parallel work]` notices for every other conversation with a running turn in
-	 * the same workspace (delivered on that conversation's next model step).
-	 */
-	private notifyWorkspacePeers(
-		workspaceId: string,
-		selfId: string,
-		build: (recipient: { conversationId: string; title: string; paths: readonly string[] }) => string,
-	): void {
-		for (const [id, meta] of this.busyMeta) {
-			if (id === selfId || meta.workspaceId !== workspaceId) continue;
-			const claim = this.deps.claims.get(id);
-			const text = build({ conversationId: id, title: claim?.title ?? meta.title, paths: claim?.paths ?? [] });
-			if (text) this.pushWorkNotice(id, text);
-		}
-	}
-
-	/** Tell conversations whose wait just cleared that the path is free (only if they are running). */
-	private notifyResolvedWaits(
-		resolved: readonly ResolvedWait[],
-		actor: { conversationId: string; title: string },
-		reason: "released" | "finished" | "removed",
-	): void {
-		for (const entry of resolved) {
-			if (!this.busyMeta.has(entry.conversationId)) continue;
-			this.pushWorkNotice(
-				entry.conversationId,
-				renderWaitResolvedNotice({ path: entry.path, freedBy: actor, reason }),
-			);
-		}
-	}
-
-	/** Host implementation of the `claim_files` tool for a running turn. */
+	/** Host implementation of the `claim_files` tool for this conversation. */
 	private runClaimFiles(prepared: PreparedTurn, conversationTitle: string, input: ClaimFilesInput): ToolResult {
-		const { conversationId } = prepared;
-		const workspaceId = prepared.workspace.id;
-		const peers = this.collectParallelPeers(workspaceId, conversationId);
-		const peerData = peers.map((peer) => ({
-			conversationId: peer.conversationId,
-			title: peer.title,
-			paths: peer.paths,
-		}));
-		const waiting = () => waitingEntries(this.deps.claims.waitingFor(conversationId), peers);
-
-		if (input.action === "list") {
-			const self = this.deps.claims.get(conversationId);
-			const selfPaths = self?.paths ?? [];
-			return textResult(
-				renderClaimResult({
-					action: "list",
-					selfPaths,
-					note: self?.note ?? null,
-					peers,
-					conflicts: findConflicts(selfPaths, peers),
-					waiting: waiting(),
-				}),
-				false,
-				{ action: "list", paths: selfPaths, peers: peerData },
-			);
-		}
-
-		if (input.action === "release") {
-			const raw = input.paths ?? [];
-			const outcome =
-				raw.length === 0
-					? this.deps.claims.release(conversationId)
-					: this.deps.claims.dropPaths(conversationId, normalizeClaimPaths(prepared.root, raw));
-			const actor = { conversationId, title: conversationTitle };
-			if (outcome.released.length > 0) {
-				// Nodal event: paths were freed — tell the running peers and the waiting subscribers.
-				this.notifyWorkspacePeers(workspaceId, conversationId, () =>
-					renderPeerReleasedNotice({ who: actor, paths: outcome.released, reason: "released" }),
-				);
-				this.notifyResolvedWaits(outcome.resolved, actor, "released");
-			}
-			const self = this.deps.claims.get(conversationId);
-			const selfPaths = self?.paths ?? [];
-			return textResult(
-				renderClaimResult({
-					action: "release",
-					selfPaths,
-					note: self?.note ?? null,
-					peers,
-					conflicts: findConflicts(selfPaths, peers),
-					waiting: waiting(),
-				}),
-				false,
-				{ action: "release", paths: selfPaths, peers: peerData },
-			);
-		}
-
-		const paths = normalizeClaimPaths(prepared.root, input.paths ?? []);
-		if (paths.length === 0) {
-			return textResult("None of the given paths could be used as a claim. Pass workspace-relative files, directories or globs.", true);
-		}
-		const outcome = this.deps.claims.declare({ conversationId, title: conversationTitle, workspaceId, paths, note: input.note });
-		const self = outcome.claim;
-		const selfPaths = self?.paths ?? [];
-		// Conflict-free requested paths are claimed; blocked ones became waits instead.
-		const conflicts = findConflicts(outcome.blocked, peers);
-		if (self) {
-			// Nodal event: tell every other running conversation what we hold now
-			// (with the overlapping pairs against its own claim, if any).
-			this.notifyWorkspacePeers(workspaceId, conversationId, (recipient) => {
-				const overlaps =
-					recipient.paths.length === 0
-						? []
-						: findConflicts(self.paths, [
-								{
-									conversationId: recipient.conversationId,
-									title: recipient.title,
-									running: true,
-									paths: recipient.paths,
-									note: null,
-								},
-							]).flatMap((conflict) => conflict.overlaps);
-				return renderPeerClaimNotice({
-					claimer: { conversationId, title: conversationTitle, paths: self.paths, note: self.note },
-					overlaps,
-					recipientHasClaims: recipient.paths.length > 0,
-				});
-			});
-		}
-		return textResult(
-			renderClaimResult({
-				action: "claim",
-				selfPaths,
-				note: self?.note ?? null,
-				peers,
-				conflicts,
-				waiting: waiting(),
-			}),
-			false,
-			{
-				action: "claim",
-				paths: selfPaths,
-				blocked: outcome.blocked,
-				peers: peerData,
-				conflicts: conflicts.map((conflict) => ({
-					conversationId: conflict.peer.conversationId,
-					title: conflict.peer.title,
-					overlaps: conflict.overlaps.map(([mine, theirs]) => [mine, theirs]),
-				})),
-			},
-		);
+		return this.deps.parallel.claimFiles(this.parallelActor(prepared, conversationTitle), input);
 	}
 
 	/**
-	 * File-production hook for successful `write` / `edit`: a free path joins this conversation's
-	 * claim silently; a path claimed by another conversation leaves the claim alone, records a wait
-	 * (and tells the holder once), and returns a warning line to append to the tool result.
+	 * File-production hook for successful `write` / `edit`: a free path joins this conversation's claim
+	 * silently; a path claimed by someone else leaves the claim alone, records a wait (and tells
+	 * the holder once), and returns a warning line to append to the tool result.
 	 */
 	private runTouchProduced(prepared: PreparedTurn, conversationTitle: string, path: string): string | null {
-		const normalized = normalizeClaimPath(prepared.root, path);
-		if (!normalized) return null;
-		const { conversationId } = prepared;
-		const outcome = this.deps.claims.touch(
-			conversationId,
-			{ title: conversationTitle, workspaceId: prepared.workspace.id },
-			normalized,
-		);
-		if (!outcome.blocked) return null;
-		if (outcome.waitAdded) {
-			for (const holder of outcome.holders) {
-				if (!this.busyMeta.has(holder.conversationId)) continue;
-				this.pushWorkNotice(
-					holder.conversationId,
-					renderPeerTouchedNotice({ writer: { conversationId, title: conversationTitle }, path: normalized }),
-				);
-			}
-		}
-		return renderWriteWarning({
-			path: normalized,
-			holders: outcome.holders.map((holder) => ({ conversationId: holder.conversationId, title: holder.title })),
-		});
+		return this.deps.parallel.touchProduced(this.parallelActor(prepared, conversationTitle), path);
 	}
 
 	private async execute(prepared: PreparedTurn): Promise<TurnOutcome> {
@@ -880,11 +755,13 @@ export class ChatRuntime {
 		const parallelCursor: ParallelWorkCursor = { lastReminderStep: 0 };
 		try {
 			const conversation = await this.deps.conversations.require(conversationId);
-			this.busyMeta.set(conversationId, { workspaceId: prepared.workspace.id, title: conversation.title });
-			// Nodal event: a conversation started working in this workspace.
-			this.notifyWorkspacePeers(prepared.workspace.id, conversationId, () =>
-				renderPeerStartedNotice({ peer: { conversationId, title: conversation.title } }),
-			);
+			// Nodal event: a conversation started working in this workspace (peers are notified).
+			this.deps.parallel.enter(conversationId, {
+				workspaceId: prepared.workspace.id,
+				title: conversation.title,
+				root: prepared.root,
+				kind: "conversation",
+			});
 			const transcript = await this.openTranscript(conversationId, prepared.root);
 			openedTranscript = transcript;
 			const settings = await this.deps.settings.get();
@@ -914,14 +791,24 @@ export class ChatRuntime {
 				workspaceId: prepared.workspace.id,
 				workspaceName: prepared.workspace.name,
 				root: prepared.root,
-				backend: prepared.backend,
+				backend: this.bashAbort.wrap(conversationId, prepared.backend),
 				model: prepared.model,
 				permission: prepared.permission,
 				interactive: prepared.interactive,
 				...(prepared.thinkingLevel ? { thinkingLevel: prepared.thinkingLevel } : {}),
 				settings,
 				context: prompt.contextStrategy,
-				promptSections: prompt.promptSections,
+				promptSections: conversation.extraSystemPrompt
+					? [
+							{
+								id: "conversation.extra-system-prompt",
+								title: "来源上下文",
+								priority: 11,
+								content: conversation.extraSystemPrompt,
+							},
+							...prompt.promptSections,
+						]
+					: prompt.promptSections,
 				skills: enabledSkills,
 				linkHop: prepared.link ? prepared.link.hop + 1 : 0,
 				acp: this.deps.acp ?? null,
@@ -944,7 +831,10 @@ export class ChatRuntime {
 				links: this.agents.links ?? null,
 				claimFiles: (input) => this.runClaimFiles(prepared, conversation.title, input),
 				touchProduced: (path) => this.runTouchProduced(prepared, conversation.title, path),
+				checkBeforeWrite: (path, force, forceReason) =>
+					this.deps.parallel.checkWriteBefore(this.parallelActor(prepared, conversation.title), path, force, forceReason),
 				magpie: this.deps.magpie,
+				...(this.deps.extraSessionPlugins?.length ? { extraSessionPlugins: this.deps.extraSessionPlugins } : {}),
 				hooks: {
 					promoteTools: (names) => session?.promoteTools(names),
 					getPolicy: () => session?.getPolicy() ?? {},
@@ -987,6 +877,7 @@ export class ChatRuntime {
 						conversationId,
 						prepared.workspace.id,
 						prepared.workspace.name,
+						prepared.root,
 						step,
 						parallelCursor,
 					);
@@ -1020,7 +911,11 @@ export class ChatRuntime {
 			});
 			session.subscribe((event) => {
 				// Steered user messages are now (about to be) in the transcript: drop their pending badges.
-				if (event.type === "turn_start" || event.type === "turn_end") this.clearPendingSteers(conversationId);
+				if (event.type === "turn_start") this.interruptedTurns.set(conversationId, false);
+				if (event.type === "turn_end") {
+					this.interruptedTurns.set(conversationId, Boolean(event.aborted || event.finalMessage?.stopReason === "error"));
+				}
+			if (event.type === "turn_start" || event.type === "turn_end") this.clearPendingSteers(conversationId);
 				if (event.type === "turn_end") {
 					if (event.finalMessage) finalText = textOf(event.finalMessage);
 					if (event.finalMessage?.stopReason === "error" && event.finalMessage.errorMessage) {
@@ -1031,7 +926,9 @@ export class ChatRuntime {
 				if (payload) this.publish(conversationId, payload);
 			});
 
-			const result = await session.submit(prepared.content ?? prepared.text, "prompt");
+			const result = prepared.continueWithoutPrompt
+				? await session.continueTurn()
+				: await session.submit(prepared.content ?? prepared.text, "prompt");
 			if (result.finalMessage) {
 				finalText = textOf(result.finalMessage);
 				if (result.finalMessage.stopReason === "error" && result.finalMessage.errorMessage) {
@@ -1043,21 +940,17 @@ export class ChatRuntime {
 			if (error instanceof TranscriptHeldError) {
 				turnError = "This conversation is busy in another turn. Try again in a moment.";
 			}
+			this.interruptedTurns.set(conversationId, true);
 			this.publish(conversationId, { type: "turn_end", aborted: false, steps: 0, error: turnError });
 		} finally {
 			if (planState && this.planStates.get(conversationId) === planState) this.planStates.delete(conversationId);
-			const meta = this.busyMeta.get(conversationId);
-			const outcome = this.deps.claims.release(conversationId);
-			this.workNotices.delete(conversationId);
-			this.busyMeta.delete(conversationId);
-			if (meta) {
-				const actor = { conversationId, title: meta.title };
-				// Nodal event: this conversation stopped working — its claims are released, paths are free.
-				this.notifyWorkspacePeers(meta.workspaceId, conversationId, () =>
-					renderPeerReleasedNotice({ who: actor, paths: outcome.released, reason: "finished" }),
-				);
-				this.notifyResolvedWaits(outcome.resolved, actor, "finished");
-			}
+			// Nodal event: this conversation stopped working — its claims are released, paths are free.
+			this.deps.parallel.leave(conversationId, "finished");
+			this.settleSteeredInbound(conversationId, session, {
+				conversationId,
+				finalText,
+				...(turnError ? { error: turnError } : {}),
+			});
 			this.active.delete(conversationId);
 			this.busy.delete(conversationId);
 			try {

@@ -167,7 +167,11 @@ export {
 	type TranscriptMessageEntry as TranscriptMessageEntryShape,
 } from "./contracts/transcript-schema.js";
 
-export { createFsToolsPlugin } from "./plugins/fs-tools.js";
+export {
+	createFsToolsPlugin,
+	localMtimeOf,
+	type FsToolsPluginOptions,
+} from "./plugins/fs-tools.js";
 export { createHostToolSource, type HostToolEntry, type HostToolSource } from "./plugins/host-tools.js";
 export { createShellToolPlugin } from "./plugins/shell-tool.js";
 export {

@@ -17,6 +17,44 @@
 	border-bottom: 1px solid var(--border-soft);
 	min-height: 32px;
 	flex-shrink: 0;
+	white-space: nowrap;
+	/* 面板宽度由拖拽条决定，降级规则用容器查询而不是视口媒体查询 */
+	container-type: inline-size;
+	container-name: terminal-tabs;
+	/* container-type 会让本行变成层叠上下文，需显式抬高，否则「命令」下拉会被终端正文盖住 */
+	position: relative;
+	z-index: 2;
+}
+.terminal-tabs > .icon-btn,
+.terminal-tabs > .terminal-cmd-anchor {
+	flex-shrink: 0;
+}
+/* 标签条：先整体收缩（单个标签省略号截断），到极限才横向滚动 */
+.terminal-tab-strip {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+	-ms-overflow-style: none;
+}
+.terminal-tab-strip::-webkit-scrollbar {
+	display: none;
+}
+.terminal-tab-strip.fade-left {
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 20px);
+	mask-image: linear-gradient(to right, transparent, #000 20px);
+}
+.terminal-tab-strip.fade-right {
+	-webkit-mask-image: linear-gradient(to left, transparent, #000 20px);
+	mask-image: linear-gradient(to left, transparent, #000 20px);
+}
+.terminal-tab-strip.fade-left.fade-right {
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+	mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent);
 }
 .terminal-title {
 	display: inline-flex;
@@ -25,6 +63,7 @@
 	font-size: 11.5px;
 	color: var(--text-dim);
 	padding-right: 4px;
+	flex-shrink: 0;
 }
 .terminal-tab {
 	display: inline-flex;
@@ -33,6 +72,9 @@
 	border-radius: 7px;
 	background: var(--bg-elev2);
 	border: 1px solid transparent;
+	/* 标签保持自然宽度（不压缩成省略号），放不下时由标签条横向滚动 */
+	flex: 0 0 auto;
+	max-width: 200px;
 }
 .terminal-tab.active {
 	border-color: var(--border);
@@ -45,6 +87,11 @@
 	font-size: 11.5px;
 	padding: 3px 4px 3px 9px;
 	cursor: pointer;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .terminal-tab.active .terminal-tab-label {
 	color: var(--text);
@@ -58,6 +105,7 @@
 	align-items: center;
 	padding: 3px 5px;
 	border-radius: 5px;
+	flex-shrink: 0;
 }
 .terminal-tab-close:hover {
 	color: var(--red-text);
@@ -71,6 +119,26 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	flex-shrink: 0;
+}
+/* 窄宽度按信息优先级逐级让位：会话数 → 命令文字 → 「终端」标题 */
+@container terminal-tabs (max-width: 460px) {
+	.terminal-ctx {
+		display: none;
+	}
+}
+@container terminal-tabs (max-width: 360px) {
+	.terminal-cmd-btn > span {
+		display: none;
+	}
+	.terminal-cmd-btn {
+		padding: 0 6px;
+	}
+}
+@container terminal-tabs (max-width: 280px) {
+	.terminal-title {
+		display: none;
+	}
 }
 .terminal-body {
 	flex: 1;
@@ -157,6 +225,7 @@
 	align-items: center;
 	padding: 3px 3px;
 	border-radius: 4px;
+	flex-shrink: 0;
 }
 .terminal-tab-action:hover {
 	color: var(--accent);
@@ -220,6 +289,16 @@
 	color: var(--text);
 	font-size: 12px;
 	outline: none;
+}
+.terminal-cmd-menu-portal {
+	z-index: 9999;
+	max-width: calc(100vw - 16px);
+}
+.terminal-cmd-menu-portal .terminal-cmd-list {
+	min-height: 0;
+	flex: 1 1 auto;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 .terminal-cmd-list {
 	max-height: min(420px, 60vh);

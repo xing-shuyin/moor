@@ -6,6 +6,7 @@ import { APP_VERSION } from "../config.js";
 import { describeError, HttpError } from "../infra/errors.js";
 
 export interface AppOptions {
+	authorizeApi?: (req: express.Request) => boolean;
 	readonly webDist: string;
 	readonly appName?: string;
 	readonly registerRoutes: (app: Express) => void;
@@ -33,6 +34,12 @@ export function createHttpApp(options: AppOptions): Express {
 			time: Date.now(),
 		};
 		res.json(health);
+	});
+
+	app.use("/api", (req, res, next) => {
+		if (!options.authorizeApi) return next();
+		if (options.authorizeApi(req)) return next();
+		res.status(401).json({ error: { code: "unauthorized", message: "需要输入 密码" } });
 	});
 
 	options.registerRoutes(app);

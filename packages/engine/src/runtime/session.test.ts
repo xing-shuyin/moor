@@ -222,7 +222,7 @@ describe("AgentSession model-driven compaction", () => {
 			expect(typeof summary.content).toBe("string");
 			expect(summary.content as string).toContain("[Conversation Summary]\n## State\nMISSION");
 			expect(summary.content as string).toContain("## Pinned\n- src/a.ts");
-			expect(summary.content as string).toContain("## Digest\nCOMPACTED");
+			expect(summary.content as string).toContain("## Digest\nlogin");
 			expect(JSON.stringify(next)).not.toContain("old user one");
 			// Tool call / result pairing is legal (no orphan tool_result).
 			const assistant = next[1]!;
@@ -235,13 +235,9 @@ describe("AgentSession model-driven compaction", () => {
 			expect(next[2]!.role).toBe("tool_result");
 			expect((next[2] as { callId: string }).callId).toBe("c1");
 
-			// The digest prompt received the model directives + custom instructions.
-			expect(h.summaryRequests).toHaveLength(1);
-			const prompt = (h.summaryRequests[0]!.messages[0] as { content: string }).content;
-			expect(prompt).toContain("MISSION");
-			expect(prompt).toContain("- src/a.ts");
-			expect(prompt).toContain("login");
-			expect(prompt).toContain("Additional instructions: Keep file paths.");
+			// Model-written args are used directly — no extra summary LLM call.
+			expect(h.summaryRequests).toHaveLength(0);
+			expect(summary.content as string).toContain("## Digest\nlogin");
 
 			expect(h.events).toHaveLength(1);
 			expect(h.events[0]).toMatchObject({ trigger: "model", keptCount: 2 });
@@ -311,11 +307,17 @@ describe("AgentSession model-driven compaction", () => {
 		}
 	});
 
-	it("leaves history untouched when model-requested compaction fails and notifies the model on the next request", async () => {
+	it("builds the model-requested summary from args even if the summary backend is unavailable", async () => {
 		const h = await createHarness({
 			initialMessages: initialFour,
 			scripts: [
-				toolUseStep([{ callId: "c1", name: "compact_context", args: { handoff: "MISSION" } }]),
+				toolUseStep([
+					{
+						callId: "c1",
+						name: "compact_context",
+						args: { handoff: "MISSION", preserve: ["src/a.ts"], focus: "login details" },
+					},
+				]),
 				finalStep("done"),
 			],
 			settings: { softCapTokens: 950, modelCompactionEnabled: true, keepRecent: 1 },
@@ -324,17 +326,14 @@ describe("AgentSession model-driven compaction", () => {
 		try {
 			const result = await h.session.submit("new task");
 			expect(result.steps).toBe(2);
-			expect(h.events).toHaveLength(0);
+			expect(h.summaryRequests).toHaveLength(0);
+			expect(h.events).toHaveLength(1);
 			const next = h.requests[1]!.messages;
-			expect(JSON.stringify(next)).not.toContain("[Conversation Summary]");
-			expect(JSON.stringify(next)).toContain("old user one");
-			const last = next.at(-1);
-			expect(last?.role).toBe("user");
-			expect(String(last?.content)).toContain("[Context budget] Compaction failed: summary backend down.");
-			expect(String(last?.content)).toContain("Conversation history is unchanged");
-			// The transient failure notice is never persisted.
-			expect(JSON.stringify(h.session.getMessages())).not.toContain("Compaction failed");
-			expect(h.transcript.getBranchPath().map((e) => e.type)).not.toContain("compaction");
+			expect(String(next[0]!.content)).toContain("## State\nMISSION");
+			expect(String(next[0]!.content)).toContain("- src/a.ts");
+			expect(String(next[0]!.content)).toContain("## Digest\nlogin details");
+			expect(JSON.stringify(next)).not.toContain("old user one");
+			expect(h.transcript.getBranchPath().map((e) => e.type)).toContain("compaction");
 		} finally {
 			await h.dispose();
 		}
@@ -407,12 +406,70 @@ describe("AgentSession model-driven compaction", () => {
 			expect(JSON.stringify(errors[0])).toContain("already scheduled");
 			// The kept tail must contain the assistant tool_call plus BOTH tool results, paired.
 			expect(h.requests[1]!.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool_result", "tool_result"]);
-			// A second request right after compaction is rejected by the cooldown (no new summary request).
-			expect(h.summaryRequests).toHaveLength(1);
+			// A second request right after compaction is rejected by the cooldown; compaction itself made no summary request.
+			expect(h.summaryRequests).toHaveLength(0);
 			const laterResult = h.requests[2]!.messages.filter((m) => m.role === "tool_result").at(-1);
 			expect(laterResult && laterResult.role === "tool_result" ? laterResult.isError : false).toBe(true);
 			expect(JSON.stringify(laterResult)).toContain("too recently");
 			expect(h.events).toHaveLength(1);
+		} finally {
+			await h.dispose();
+		}
+	});
+});
+
+describe("AgentSession.continueTurn", () => {
+	it("resumes from an interrupted assistant without appending a user prompt", async () => {
+		const h = await createHarness({
+			initialMessages: [msg("user", "initial task", 1)],
+			scripts: [finalStep("resumed answer")],
+			settings: { softCapTokens: 950, modelCompactionEnabled: false, keepRecent: 1 },
+		});
+		try {
+			const result = await h.session.continueTurn();
+			expect(result.aborted).toBe(false);
+			expect(h.requests).toHaveLength(1);
+			expect(h.requests[0]!.messages.filter((m) => m.role === "user")).toHaveLength(1);
+			expect(h.requests[0]!.messages[0]!.role).toBe("user");
+			expect(h.transcript.getActiveMessages().filter((m) => m.role === "user")).toHaveLength(0);
+		} finally {
+			await h.dispose();
+		}
+	});
+
+	it("closes unanswered trailing tool calls with error tool_results before resuming", async () => {
+		const initial = [
+			msg("user", "run tools", 1),
+			{
+				role: "assistant" as const,
+				content: [
+					{ type: "tool_call" as const, callId: "done-1", name: "echo", args: {} },
+					{ type: "tool_call" as const, callId: "cut-1", name: "echo", args: {} },
+				],
+				stopReason: "tool_use" as const,
+				timestamp: 2,
+			},
+			{
+				role: "tool_result" as const,
+				callId: "done-1",
+				toolName: "echo",
+				content: [{ type: "text" as const, text: "ok" }],
+				isError: false,
+				timestamp: 3,
+			},
+		];
+		const h = await createHarness({
+			initialMessages: initial,
+			scripts: [finalStep("handled remaining")],
+			settings: { softCapTokens: 950, modelCompactionEnabled: false, keepRecent: 1 },
+		});
+		try {
+			await h.session.continueTurn();
+			const sent = h.requests[0]!.messages;
+			const cutResults = sent.filter((m) => m.role === "tool_result" && m.callId === "cut-1");
+			expect(cutResults).toHaveLength(1);
+			expect(cutResults[0]!.role === "tool_result" && cutResults[0]!.isError).toBe(true);
+			expect(sent.filter((m) => m.role === "user")).toHaveLength(1);
 		} finally {
 			await h.dispose();
 		}

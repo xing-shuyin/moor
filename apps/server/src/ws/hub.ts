@@ -11,6 +11,7 @@ export interface WsClientHandle {
 }
 
 export interface WsHubHooks {
+	verifyClient?(req: import("node:http").IncomingMessage): boolean;
 	/** Non-event messages (terminal_*): handled by feature services through this hook. */
 	onClientMessage?(client: WsClientHandle, message: any): void;
 	onClientClose?(clientId: string): void;
@@ -31,6 +32,11 @@ export function attachWsHub(server: Server, events: EventBus, hooks: WsHubHooks 
 	server.on("upgrade", (req, socket, head) => {
 		const url = req.url ?? "";
 		if (!url.startsWith("/ws")) {
+			socket.destroy();
+			return;
+		}
+		if (hooks.verifyClient && !hooks.verifyClient(req)) {
+			socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 			socket.destroy();
 			return;
 		}

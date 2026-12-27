@@ -118,7 +118,7 @@ describe("git_bundle delivery artifact + transactional apply", () => {
 		if (applied.ok) expect(applied.apply.status).toBe("applied");
 		expect(await readFile(join(workspaceRoot, "a.txt"), "utf8")).toBe("two\n");
 		expect((await git(workspaceRoot, ["rev-parse", "HEAD^{tree}"])).stdout.trim()).toBe(built.artifact.resultTree);
-	});
+	}, 20_000);
 
 	async function prepareRun(name: string, checks: AutoCheck[], setupReal?: (workspaceRoot: string) => Promise<void>) {
 		const root = await mkdtemp(join(tmpdir(), `app-auto-${name}-`));

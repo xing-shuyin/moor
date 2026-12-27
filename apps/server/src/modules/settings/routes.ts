@@ -13,6 +13,7 @@ import {
 	type ToolsView,
 } from "@app/protocol";
 import { handle } from "../../http/handle.js";
+import type { StoredSettings } from "./service.ts";
 import { badRequest, notFound } from "../../infra/errors.js";
 import { DEFAULT_APPROVAL_RULES, resolveApprovalRules } from "../chat/approval-policy.js";
 import type { McpService } from "../mcp/index.js";
@@ -32,6 +33,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./defaults.js";
 import { normalizeMcpServer, type SettingsService } from "./service.js";
 
 export interface SettingsRouteDeps {
+	auth?: { syncFromStored(stored: StoredSettings): void } | undefined;
 	settings: SettingsService;
 	workspaces: WorkspaceService;
 	mcp: McpService;
@@ -43,6 +45,36 @@ function queryString(value: unknown, name: string): string {
 	if (typeof value === "string") return value;
 	if (value === undefined) return "";
 	throw badRequest(`${name} must be a string`);
+}
+
+function toSettingsView(stored: StoredSettings, skills: SkillInfo[] = []): SettingsView {
+	return {
+		accessTokenSet: Boolean(stored.accessToken),
+		promptProfiles: stored.promptProfiles,
+		activePromptProfileId: stored.activePromptProfileId,
+		defaultPromptProfiles: builtinPromptProfiles(),
+		defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
+		extraPrompts: stored.extraPrompts,
+		disabledSkills: stored.disabledSkills,
+		skills,
+		mcpServers: stored.mcpServers,
+		disabledTools: stored.disabledTools,
+		approvalEnabled: stored.approvalEnabled,
+		approvalRules: resolveApprovalRules(stored.approvalRules),
+		defaultApprovalRules: DEFAULT_APPROVAL_RULES.map((rule) => ({ ...rule })),
+		subagentMaxDepth: stored.subagentMaxDepth,
+		subagentMaxSteps: stored.subagentMaxSteps,
+		subagentAutoContinue: stored.subagentAutoContinue,
+		linkCrossWorkspace: stored.linkCrossWorkspace,
+		linkAutoContinue: stored.linkAutoContinue,
+		deferredTools: resolveDeferredTools(stored),
+		defaultDeferredTools: [...DEFAULT_DEFERRED_TOOLS],
+		sounds: stored.sounds,
+		notifications: stored.notifications,
+		shortcuts: stored.shortcuts,
+		auto: stored.auto,
+		terminalCommands: stored.terminalCommands,
+	};
 }
 
 export function registerSettingsRoutes(app: Express, deps: SettingsRouteDeps): void {
@@ -73,63 +105,15 @@ export function registerSettingsRoutes(app: Express, deps: SettingsRouteDeps): v
 				// Workspace may have been removed; still return global settings.
 			}
 		}
-		const defaults = [...DEFAULT_DEFERRED_TOOLS];
-		const view: SettingsView = {
-			promptProfiles: stored.promptProfiles,
-			activePromptProfileId: stored.activePromptProfileId,
-			defaultPromptProfiles: builtinPromptProfiles(),
-			defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
-			extraPrompts: stored.extraPrompts,
-			disabledSkills: stored.disabledSkills,
-			skills,
-			mcpServers: stored.mcpServers,
-			disabledTools: stored.disabledTools,
-			approvalEnabled: stored.approvalEnabled,
-			approvalRules: resolveApprovalRules(stored.approvalRules),
-			defaultApprovalRules: DEFAULT_APPROVAL_RULES.map((rule) => ({ ...rule })),
-			subagentMaxDepth: stored.subagentMaxDepth,
-			subagentAutoContinue: stored.subagentAutoContinue,
-			linkCrossWorkspace: stored.linkCrossWorkspace,
-			linkAutoContinue: stored.linkAutoContinue,
-			deferredTools: resolveDeferredTools(stored),
-			defaultDeferredTools: defaults,
-			sounds: stored.sounds,
-			notifications: stored.notifications,
-			shortcuts: stored.shortcuts,
-			auto: stored.auto,
-			terminalCommands: stored.terminalCommands,
-		};
-		return view;
+		return toSettingsView(stored, skills);
 	}));
 
 	app.patch("/api/settings", handle(async (req) => {
 		const patch = SettingsPatchInput.parse(req.body);
 		const updated = await deps.settings.update(patch);
+		deps.auth?.syncFromStored(updated);
 		deps.mcp.reload();
-		return {
-			ok: true,
-			promptProfiles: updated.promptProfiles,
-			activePromptProfileId: updated.activePromptProfileId,
-			defaultPromptProfiles: builtinPromptProfiles(),
-			defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
-			extraPrompts: updated.extraPrompts,
-			disabledSkills: updated.disabledSkills,
-			mcpServers: updated.mcpServers,
-			disabledTools: updated.disabledTools,
-			approvalEnabled: updated.approvalEnabled,
-			approvalRules: resolveApprovalRules(updated.approvalRules),
-			defaultApprovalRules: DEFAULT_APPROVAL_RULES.map((rule) => ({ ...rule })),
-			subagentMaxDepth: updated.subagentMaxDepth,
-			subagentAutoContinue: updated.subagentAutoContinue,
-			linkCrossWorkspace: updated.linkCrossWorkspace,
-			linkAutoContinue: updated.linkAutoContinue,
-			deferredTools: resolveDeferredTools(updated),
-			defaultDeferredTools: [...DEFAULT_DEFERRED_TOOLS],
-			sounds: updated.sounds,
-			notifications: updated.notifications,
-			shortcuts: updated.shortcuts,
-			auto: updated.auto,
-		};
+		return { ok: true, ...toSettingsView(updated) };
 	}));
 
 	// ---- Tools manager: built-in engine tools + tools discovered from enabled MCP servers ----

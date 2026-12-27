@@ -2,6 +2,8 @@ import { Icon } from "../Icon";
 
 export interface CollaborationPanelProps {
 	subagentMaxDepth: number;
+	subagentMaxSteps: number;
+	onSubagentMaxStepsChange: (next: number) => void;
 	onSubagentMaxDepthChange: (value: number) => void;
 	subagentAutoContinue: boolean;
 	onSubagentAutoContinueChange: (value: boolean) => void;
@@ -18,6 +20,8 @@ const MAX_DEPTH = 6;
 export function CollaborationPanel(props: CollaborationPanelProps) {
 	const {
 		subagentMaxDepth,
+		subagentMaxSteps,
+		onSubagentMaxStepsChange,
 		onSubagentMaxDepthChange,
 		subagentAutoContinue,
 		onSubagentAutoContinueChange,
@@ -128,7 +132,36 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 								</div>
 							</div>
 						</div>
-						{matches("自动继续", "后台子代理", "通知", "subagent", "background", "auto") &&
+						{matches("子代理最大步数", "步数上限", "maxSteps", "subagentMaxSteps") && (
+						<div className="settings-row" data-collab-row="subagent-max-steps">
+							<div className="row-main">
+								<div className="row-title">
+									<span>子代理最大步数</span>
+									<span className="badge accent">{subagentMaxSteps === 0 ? "不限" : subagentMaxSteps}</span>
+								</div>
+								<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
+									限制单个子代理一次运行中的工具调用轮数，达到上限会被截停。默认 0 表示不限步数，让子代理自己跑完并输出结论。
+								</div>
+							</div>
+							<div className="row-side">
+								<input
+									type="number"
+									min={0}
+									max={10000}
+									step={1}
+									className="input"
+									style={{ width: 110 }}
+									value={subagentMaxSteps}
+									aria-label="子代理最大步数"
+									onChange={(e) => {
+										const n = Math.round(Number(e.target.value));
+										onSubagentMaxStepsChange(Number.isFinite(n) ? Math.max(0, Math.min(10000, n)) : 0);
+									}}
+								/>
+							</div>
+						</div>
+					)}
+					{matches("自动继续", "后台子代理", "通知", "subagent", "background", "auto") &&
 							toggleRow(
 								"subagent-auto",
 								"后台子代理完成后自动继续主对话",
@@ -171,6 +204,6 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 function depthSectionVisible(maxDepth: number, query: string, matches: (...texts: string[]) => boolean): boolean {
 	return (
 		maxDepth >= 0 &&
-		(matches("子代理", "嵌套", "深度", "subagent", "depth", "spawn") || query.trim().length === 0)
+		(matches("子代理", "嵌套", "深度", "subagent", "depth", "spawn", "步数", "maxSteps") || query.trim().length === 0)
 	);
 }

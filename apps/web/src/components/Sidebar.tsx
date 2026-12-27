@@ -9,10 +9,40 @@ import { AcpSidebarSection } from "../features/acp/AcpSidebarSection";
 import { AcpNewChatControl } from "../features/acp/AcpNewChatControl";
 import type { AcpOpenTarget } from "../features/acp/types";
 
-export interface SidebarProps {
+export /** Long-press (>=480ms, no >10px move) triggers the context menu on touch screens. */
+function longPressHandlers(open: (x: number, y: number) => void) {
+	let timer: number | null = null;
+	let sx = 0;
+	let sy = 0;
+	const clear = () => { if (timer !== null) { window.clearTimeout(timer); timer = null; } };
+	return {
+		onTouchStart: (e: React.TouchEvent) => {
+			const t = e.touches[0];
+			if (!t) return;
+			sx = t.clientX; sy = t.clientY;
+			clear();
+			timer = window.setTimeout(() => { timer = null; navigator.vibrate?.(12); open(sx, sy); }, 480);
+		},
+		onTouchMove: (e: React.TouchEvent) => {
+			const t = e.touches[0];
+			if (t && (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10)) clear();
+		},
+		onTouchEnd: clear,
+		onTouchCancel: clear,
+	};
+}
+
+interface SidebarProps {
 	workspaces: Workspace[];
 	activeWorkspaceId: string;
 	conversations: ConversationSummary[];
+	/** Projects whose conversations have been loaded (lazy-loaded on expand). */
+	loadedWorkspaces?: ReadonlySet<string>;
+	/** Load (fresh) conversations for one project when it is expanded. */
+	onLoadWorkspaceConversations?: (workspaceId: string) => void;
+	hasMoreConversations?: Record<string, boolean>;
+	loadingMoreWorkspaceId?: string | null;
+	onLoadMoreConversations?: (workspaceId: string) => void;
 	activeId: string | null;
 	onSelectConversation: (id: string) => void;
 	onSelectWorkspace: (id: string) => void;
@@ -106,6 +136,11 @@ export function Sidebar({
 	workspaces,
 	activeWorkspaceId,
 	conversations,
+	loadedWorkspaces,
+	onLoadWorkspaceConversations,
+	hasMoreConversations,
+	loadingMoreWorkspaceId,
+	onLoadMoreConversations,
 	activeId,
 	onSelectConversation,
 	onSelectWorkspace,
@@ -160,16 +195,30 @@ export function Sidebar({
 			return new Set();
 		}
 	});
-	const toggleProject = (id: string) =>
+	/** Projects explicitly expanded this session before their first page finishes loading. */
+	const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
+	const isProjectCollapsed = (id: string) =>
+		collapsedProjects.has(id) || (id !== activeWorkspaceId && !loadedWorkspaces?.has(id) && !expandedProjects.has(id));
+	const toggleProject = (id: string) => {
+		const isCollapsed = isProjectCollapsed(id);
+		// Expanding a project loads its conversations; collapsing loads nothing.
+		if (isCollapsed) onLoadWorkspaceConversations?.(id);
+		setExpandedProjects((prev) => {
+			const next = new Set(prev);
+			if (isCollapsed) next.add(id);
+			else next.delete(id);
+			return next;
+		});
 		setCollapsedProjects((prev) => {
 			const next = new Set(prev);
-			if (next.has(id)) next.delete(id);
+			if (isCollapsed) next.delete(id);
 			else next.add(id);
 			try {
 				localStorage.setItem(storageKey("collapsedProjects"), JSON.stringify([...next]));
 			} catch {}
 			return next;
 		});
+	};
 	/** Conversations whose subagent tree is collapsed (toggled by the count badge on the right of the row). */
 	const [collapsedSubagentTrees, setCollapsedSubagentTrees] = useState<Set<string>>(new Set());
 	const toggleSubagentTree = (id: string) =>
@@ -442,7 +491,7 @@ export function Sidebar({
 		const subRunning = runs.some((run) => run.status === "running");
 		const subError = runs.some((run) => run.status === "error");
 		const running = Boolean(conv.running) || (active && Boolean(activeStreaming));
-		const justDone = !running && Boolean(recentDoneIds?.has(conv.id));
+		const justDone = !active && !running && Boolean(recentDoneIds?.has(conv.id));
 		const unread = unreadCounts?.[conv.id] ?? 0;
 		return (
 			<Fragment key={conv.id}>
@@ -647,7 +696,7 @@ export function Sidebar({
 					const isActive = ws !== null && ws.id === activeWorkspaceId;
 					const isRenaming = ws !== null && renamingWorkspaceId === ws.id;
 					// While searching, keep matches visible even if the project was collapsed.
-					const collapsed = ws !== null && !searching && collapsedProjects.has(ws.id);
+					const collapsed = ws !== null && !searching && isProjectCollapsed(ws.id);
 					const projectIcon = collapsed ? "folder" : "folder-open";
 					const projectKey = ws ? `proj:${ws.id}` : null;
 					const deleteArmed = projectKey !== null && confirmDel === projectKey;
@@ -655,7 +704,7 @@ export function Sidebar({
 						<div key={group.key} className={`project-group${isActive ? " active" : ""}${collapsed ? " collapsed" : ""}`} data-workspace-id={ws?.id ?? ""}>
 							<div
 								className={`project-head${deleteArmed ? " deleting" : ""}`}
-								title={ws ? `${ws.name}\n${ws.kind === "ssh" ? "远程 SSH 项目" : "本地项目"} · ${ws.path}\n点击左侧图标${collapsed ? "展开" : "折叠"}对话 · 右键可设为当前项目或重命名` : "已移除项目下的对话"}
+								title={ws ? `${ws.name}\n${ws.kind === "ssh" ? "远程 SSH 项目" : "本地项目"} · ${ws.path}\n点击项目名或左侧图标${collapsed ? "展开" : "折叠"}对话 · 右键可设为当前项目或重命名` : "已移除项目下的对话"}
 								onMouseLeave={() => setConfirmDel((key) => (key === projectKey ? null : key))}
 								onContextMenu={(e) => {
 									if (!ws) return;
@@ -664,6 +713,10 @@ export function Sidebar({
 									setConfirmDel(null);
 									openProjectMenu(ws, collapsed, isActive, e.clientX, e.clientY);
 								}}
+								{...(ws ? longPressHandlers((x, y) => {
+									setConfirmDel(null);
+									openProjectMenu(ws, collapsed, isActive, x, y);
+								}) : {})}
 							>
 								{ws ? (
 									<button
@@ -711,7 +764,26 @@ export function Sidebar({
 									/>
 								) : (
 									<>
-										<span className="proj-name">{ws ? ws.name : "其他"}</span>
+										{ws ? (
+											<button
+												type="button"
+												className="proj-name proj-name-btn"
+												title={`${collapsed ? "展开" : "折叠"}对话`}
+												aria-expanded={!collapsed}
+												onClick={(e) => {
+													e.stopPropagation();
+													toggleProject(ws.id);
+												}}
+												onDoubleClick={(e) => {
+													e.preventDefault();
+													e.stopPropagation();
+												}}
+											>
+												{ws.name}
+											</button>
+										) : (
+											<span className="proj-name">其他</span>
+										)}
 										{ws?.kind === "ssh" && <span className="badge accent">SSH</span>}
 										{collapsed && group.conversations.length > 0 && <span className="proj-count">{group.conversations.length}</span>}
 									</>
@@ -759,6 +831,20 @@ export function Sidebar({
 										<div className="sidebar-empty small">{searching ? "没有匹配的对话" : "暂无历史会话"}</div>
 									)}
 									{group.conversations.map(renderConversation)}
+									{ws && !searching && group.conversations.length > 0 && hasMoreConversations?.[ws.id] !== false && onLoadMoreConversations && (
+										<button
+											type="button"
+											className="conversation-load-more"
+											disabled={loadingMoreWorkspaceId === ws.id}
+											onClick={(e) => {
+												e.stopPropagation();
+												onLoadMoreConversations(ws.id);
+											}}
+										>
+											<Icon name="chevron-down" size={12} />
+											<span>{loadingMoreWorkspaceId === ws.id ? "加载中…" : "加载更多"}</span>
+										</button>
+									)}
 								</div>
 							)}
 						</div>

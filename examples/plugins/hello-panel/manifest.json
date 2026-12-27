@@ -1,0 +1,11 @@
+{
+	"id": "hello-panel",
+	"name": "Hello Panel（示例）",
+	"version": "1.0.0",
+	"description": "bottombar 状态徽标、/panel-ping 命令、事件订阅与样式注入示例。",
+	"permissions": ["ui:slots", "ui:commands", "ui:notify", "events"],
+	"contributes": {
+		"slots": [{ "slot": "bottombar", "align": "end", "title": "Hello Panel" }],
+		"commands": [{ "name": "panel-ping", "description": "Ping the Hello Panel example plugin" }]
+	}
+}

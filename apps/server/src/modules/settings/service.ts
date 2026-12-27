@@ -1,5 +1,11 @@
 import { join } from "node:path";
-import { normalizeAutoSettings, normalizeNotificationSettings, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
+import {
+	normalizeAutoSettings,
+	normalizeNotificationSettings,
+	normalizeShortcutSettings,
+	normalizeSoundSettings,
+	normalizeSubagentMaxSteps,
+} from "@app/protocol";
 import type {
 	ApprovalRule,
 	AutoSettings,
@@ -23,6 +29,8 @@ import { newId } from "../../infra/ids.js";
 import { badRequest } from "../../infra/errors.js";
 
 export interface StoredSettings {
+	/** Plaintext access token/password; null disables login protection. */
+	accessToken?: string | null;
 	/** Switchable prompt configurations (built-in + user-created). */
 	promptProfiles: PromptProfile[];
 	activePromptProfileId: string;
@@ -37,6 +45,8 @@ export interface StoredSettings {
 	approvalRules: ApprovalRule[] | null;
 	/** Maximum subagent nesting depth (0 disables subagent spawning; default 3). */
 	subagentMaxDepth: number;
+	/** Maximum tool-loop steps per subagent run (0 = unlimited; default 0). */
+	subagentMaxSteps: number;
 	/** Auto-continue the parent conversation when a background subagent finishes. */
 	subagentAutoContinue: boolean;
 	/** Allow conversation-to-conversation messaging across different workspaces. */
@@ -76,6 +86,7 @@ function normalizeTerminalCommands(value: unknown): TerminalCommandDef[] {
 
 function defaults(): StoredSettings {
 	return {
+		accessToken: null,
 		promptProfiles: normalizePromptProfiles(undefined),
 		activePromptProfileId: DEFAULT_ACTIVE_PROMPT_PROFILE_ID,
 		extraPrompts: [],
@@ -85,6 +96,7 @@ function defaults(): StoredSettings {
 		approvalEnabled: true,
 		approvalRules: null,
 		subagentMaxDepth: 3,
+		subagentMaxSteps: 0,
 		subagentAutoContinue: true,
 		linkCrossWorkspace: false,
 		linkAutoContinue: true,
@@ -100,6 +112,7 @@ function defaults(): StoredSettings {
 function normalizeDepth(value: unknown, fallback: number): number {
 	return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(6, Math.round(value))) : fallback;
 }
+
 
 function normalizeMcpServer(input: McpServerRecord): McpServerRecord {
 	const name = input.name.trim();
@@ -173,6 +186,7 @@ export class SettingsService {
 			activePromptProfileId = migrated.id;
 		}
 		return {
+			accessToken: typeof raw.accessToken === "string" && raw.accessToken.length > 0 ? raw.accessToken : null,
 			promptProfiles,
 			activePromptProfileId,
 			extraPrompts: Array.isArray(raw.extraPrompts)
@@ -197,6 +211,7 @@ export class SettingsService {
 					}))
 				: d.approvalRules,
 			subagentMaxDepth: normalizeDepth(raw.subagentMaxDepth, d.subagentMaxDepth),
+			subagentMaxSteps: normalizeSubagentMaxSteps(raw.subagentMaxSteps, d.subagentMaxSteps),
 			subagentAutoContinue: typeof raw.subagentAutoContinue === "boolean" ? raw.subagentAutoContinue : d.subagentAutoContinue,
 			linkCrossWorkspace: typeof raw.linkCrossWorkspace === "boolean" ? raw.linkCrossWorkspace : d.linkCrossWorkspace,
 			linkAutoContinue: typeof raw.linkAutoContinue === "boolean" ? raw.linkAutoContinue : d.linkAutoContinue,
@@ -226,6 +241,14 @@ export class SettingsService {
 	async update(patch: SettingsPatchInput): Promise<StoredSettings> {
 		const current = await this.get();
 		const next: StoredSettings = {
+			accessToken:
+				typeof patch.accessToken === "string"
+					? patch.accessToken.trim()
+						? patch.accessToken
+						: null
+					: patch.accessToken === null
+						? null
+						: current.accessToken,
 			promptProfiles: current.promptProfiles,
 			activePromptProfileId: current.activePromptProfileId,
 			extraPrompts: current.extraPrompts,
@@ -235,6 +258,7 @@ export class SettingsService {
 			approvalEnabled: current.approvalEnabled,
 			approvalRules: current.approvalRules,
 			subagentMaxDepth: current.subagentMaxDepth,
+			subagentMaxSteps: current.subagentMaxSteps,
 			subagentAutoContinue: current.subagentAutoContinue,
 			linkCrossWorkspace: current.linkCrossWorkspace,
 			linkAutoContinue: current.linkAutoContinue,
@@ -245,6 +269,9 @@ export class SettingsService {
 			auto: current.auto,
 			terminalCommands: patch.terminalCommands !== undefined ? normalizeTerminalCommands(patch.terminalCommands) : current.terminalCommands,
 		};
+		if (typeof patch.accessToken === "string" && patch.accessToken.length > 128) {
+			throw badRequest("访问 密码不能超过 128 个字符");
+		}
 		if (patch.approvalEnabled !== undefined) next.approvalEnabled = patch.approvalEnabled;
 		if (patch.approvalRules !== undefined) {
 			if (patch.approvalRules === null) {
@@ -268,6 +295,7 @@ export class SettingsService {
 			}
 		}
 		if (patch.subagentMaxDepth !== undefined) next.subagentMaxDepth = normalizeDepth(patch.subagentMaxDepth, current.subagentMaxDepth);
+		if (patch.subagentMaxSteps !== undefined) next.subagentMaxSteps = normalizeSubagentMaxSteps(patch.subagentMaxSteps, current.subagentMaxSteps);
 		if (patch.subagentAutoContinue !== undefined) next.subagentAutoContinue = patch.subagentAutoContinue;
 		if (patch.linkCrossWorkspace !== undefined) next.linkCrossWorkspace = patch.linkCrossWorkspace;
 		if (patch.linkAutoContinue !== undefined) next.linkAutoContinue = patch.linkAutoContinue;

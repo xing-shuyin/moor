@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutionBackend } from "@app/engine";
 import {
@@ -83,6 +83,8 @@ describe("prepareSessionPrompt", () => {
 			permission: "workspace",
 			memory: memoryStub(memoryCalls),
 			prefixSections: [prefix],
+			agentDir: join(workspace.path, "test-home"),
+			homeDir: join(workspace.path, "test-home"),
 		});
 
 		expect(prepared.profile.id).toBe(DEFAULT_ACTIVE_PROMPT_PROFILE_ID);
@@ -114,6 +116,8 @@ describe("prepareSessionPrompt", () => {
 			settings: settings(),
 			workspace,
 			backend: stubBackend(),
+			agentDir: join(workspace.path, "test-home"),
+			homeDir: join(workspace.path, "test-home"),
 		});
 		expect(withoutMemory.promptSections.some((section) => section.id === "memory")).toBe(false);
 
@@ -126,6 +130,8 @@ describe("prepareSessionPrompt", () => {
 			workspace,
 			backend: stubBackend(),
 			memory: memoryStub(memoryCalls),
+			agentDir: join(workspace.path, "test-home"),
+			homeDir: join(workspace.path, "test-home"),
 		});
 		expect(disabledMemory.promptSections.some((section) => section.id === "memory")).toBe(false);
 		expect(memoryCalls).toEqual([]);
@@ -140,6 +146,8 @@ describe("prepareSessionPrompt", () => {
 			settings: settings({ promptProfiles: profiles }),
 			workspace,
 			backend: stubBackend(),
+			agentDir: join(workspace.path, "test-home"),
+			homeDir: join(workspace.path, "test-home"),
 		});
 		expect(prepared.modelCompactionEnabled).toBe(false);
 	});
@@ -153,6 +161,8 @@ describe("prepareSessionPrompt", () => {
 			settings: settings({ promptProfiles: profiles }),
 			workspace,
 			backend: stubBackend(),
+			agentDir: join(workspace.path, "test-home"),
+			homeDir: join(workspace.path, "test-home"),
 		});
 		expect(prepared.promptSections.some((section) => section.id === "skills")).toBe(false);
 		expect(prepared.enabledSkills.map((skill) => skill.name)).toEqual(["alpha"]);

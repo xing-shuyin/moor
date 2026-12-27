@@ -54,7 +54,7 @@ export function createSubagentToolsPlugin(options: SubagentToolsOptions): Plugin
 								description: "Return immediately and report completion later (enables parallel fan-out).",
 							},
 							model: { type: "string", description: "Optional model id override (from list_models)." },
-							maxSteps: { type: "number", description: "Optional hard step limit (default 40)." },
+							maxSteps: { type: "number", minimum: 1, maximum: 10000, description: "Optional hard step limit, 1-10000 (default: unlimited unless configured in settings)." },
 						},
 						required: ["task"],
 						additionalProperties: false,
@@ -70,7 +70,7 @@ export function createSubagentToolsPlugin(options: SubagentToolsOptions): Plugin
 								background: args.background === true,
 								...(typeof args.model === "string" && args.model.trim() ? { model: args.model.trim() } : {}),
 								...(typeof args.maxSteps === "number" && Number.isFinite(args.maxSteps)
-									? { maxSteps: Math.max(1, Math.min(200, Math.floor(args.maxSteps))) }
+									? { maxSteps: Math.max(1, Math.min(10000, Math.floor(args.maxSteps))) }
 									: {}),
 							},
 							execCtx,

@@ -36,12 +36,13 @@ export function createShellToolPlugin(): PluginDef {
 							cwd: typeof args.cwd === "string" ? args.cwd : undefined,
 							timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : undefined,
 							signal: execCtx.signal,
+							callId: execCtx.callId,
 						});
 						const parts: string[] = [];
 						if (res.stdout) parts.push(res.stdout);
 						if (res.stderr) parts.push(`[stderr]\n${res.stderr}`);
 						if (res.timedOut) parts.push("[timed out]");
-						if (res.aborted) parts.push("[aborted]");
+						if (res.aborted) parts.push(res.abortNote || "[aborted]");
 						if (res.exitCode !== 0 && !res.timedOut && !res.aborted) parts.push(`(exit code ${res.exitCode})`);
 						const out = parts.join("\n").trim() || `(exit code ${res.exitCode})`;
 						return textResult(out, res.exitCode !== 0 || res.timedOut || res.aborted, res);

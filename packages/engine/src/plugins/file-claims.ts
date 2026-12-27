@@ -13,6 +13,8 @@ export interface ClaimFilesInput {
 export interface ClaimFilesOptions {
 	/** Host implementation (workspace file-claim service); the plugin only validates the shape. */
 	readonly claim: (input: ClaimFilesInput, ctx: ToolExecContext) => ToolResult | Promise<ToolResult>;
+	/** False for workers without `send_to_conversation` (subagents): never point them at messaging peers. */
+	readonly canMessage?: boolean;
 }
 
 const MAX_NOTE_LENGTH = 200;
@@ -33,7 +35,9 @@ export function createFileClaimPlugin(options: ClaimFilesOptions): PluginDef {
 					description: BUILTIN_TOOL_DESCRIPTIONS.claim_files,
 					defaultExposure: "direct",
 					promptGuideline:
-						"Before editing files, call `claim_files` with the workspace-relative paths (files, directories or globs) you are about to modify and a short intent — always when a `[Parallel work]` reminder says another conversation is running in the same workspace. Read the result: overlapping claims from other conversations are conflicts; coordinate via `send_to_conversation` or pick non-overlapping paths instead of overwriting their work. Claims accumulate (calling `claim_files` adds paths, it never drops the ones you already hold), so `release` paths you are done with and do not claim paths you will not actually edit (claims release automatically when your turn ends). Writing or editing a file claimed by another conversation automatically puts you in waiting state; wait for the release notice (or coordinate via `send_to_conversation`) before editing it again.",
+						options.canMessage === false
+							? "Before editing files, call `claim_files` with the workspace-relative paths (files, directories or globs) you are about to modify and a short intent — always when a `[Parallel work]` reminder says other work is running in the same workspace. Read the result: overlapping claims from other workers are conflicts; pick non-overlapping paths or wait for the release instead of overwriting their work (you cannot message them). Claims accumulate (calling `claim_files` adds paths, it never drops the ones you already hold), so `release` paths you are done with and do not claim paths you will not actually edit (claims release automatically when your run ends). Writing or editing a file claimed by another worker automatically puts you in waiting state; wait for the release notice before editing it again."
+							: "Before editing files, call `claim_files` with the workspace-relative paths (files, directories or globs) you are about to modify and a short intent — always when a `[Parallel work]` reminder says another conversation is running in the same workspace. Read the result: overlapping claims from other conversations are conflicts; coordinate via `send_to_conversation` or pick non-overlapping paths instead of overwriting their work. Claims accumulate (calling `claim_files` adds paths, it never drops the ones you already hold), so `release` paths you are done with and do not claim paths you will not actually edit (claims release automatically when your turn ends). Writing or editing a file claimed by another conversation automatically puts you in waiting state; wait for the release notice (or coordinate via `send_to_conversation`) before editing it again.",
 					parameters: {
 						type: "object",
 						properties: {

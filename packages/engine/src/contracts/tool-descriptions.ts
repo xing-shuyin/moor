@@ -11,8 +11,8 @@
 
 export const BUILTIN_TOOL_DESCRIPTIONS = {
 	read: "Read UTF-8 text content of a file. If path is a directory, lists its entries.",
-	write: "Create or overwrite a UTF-8 file.",
-	edit: "Replace an exact substring in a file. Line endings (LF vs CRLF) are matched automatically; newText follows the matched text's line endings.",
+	write: "Create or overwrite a UTF-8 file. Blocked if another conversation holds an active claim on the path (override only with force=true and forceReason).",
+	edit: "Replace an exact substring in a file. Line endings (LF vs CRLF) are matched automatically; newText follows the matched text's line endings. Blocked if the file changed since your last read (re-read first) or is actively claimed by another conversation (override claim only with force=true and forceReason).",
 	ls: "List directory entries.",
 	grep: "Search file contents by regex or substring.",
 	find: "Find files by glob pattern or substring.",
@@ -40,7 +40,7 @@ export const BUILTIN_TOOL_DESCRIPTIONS = {
 	todo_write:
 		"Replace the conversation's task checklist with the given items (pending / in_progress / completed). Use it for multi-step work and keep it current as you go: send the full updated list whenever an item starts or finishes, keep at most one item in_progress, and clear it with an empty list when the work is done or abandoned. The user sees the list above the composer.",
 	claim_files:
-		"Declare, release or inspect which workspace paths this conversation is modifying, so parallel conversations in the same workspace do not overwrite each other. Call it (action \"claim\", the default) before editing files, with workspace-relative files, directories or globs and an optional one-line note; the result lists conflicting claims from other running conversations and any parallel work in this workspace. Claims accumulate: each claim adds paths (upsert) and keeps existing ones; paths already claimed by another conversation are not added and become pending waits instead. Successful write/edit calls on unclaimed files auto-add them to your claims, while writing a path claimed by another conversation puts you in waiting state and notifies the holder; you are notified when the path is released. Claims last while your turn runs (released automatically when the turn ends). action \"release\" drops the given paths (or all), action \"list\" shows current claims, waits and peers.",
+		"Declare, release or inspect which workspace paths this conversation is modifying, so parallel conversations in the same workspace do not overwrite each other. Call it (action \"claim\", the default) before editing files, with workspace-relative files, directories or globs and an optional one-line note; the result lists conflicting claims from other running conversations and any parallel work in this workspace. Claims accumulate: each claim adds paths (upsert) and keeps existing ones; paths already claimed by another conversation are not added and become pending waits instead. Successful write/edit calls on unclaimed files auto-add them to your claims, while write/edit on a path claimed by another conversation is HARD-BLOCKED before writing (use claim_files to check/claim first, coordinate, or override only with force=true and forceReason); you are notified when the path is released. Claims last while your turn runs (released automatically when the turn ends). action \"release\" drops the given paths (or all), action \"list\" shows current claims, waits and peers.",
 	bg_task:
 		"Manage background processes in the workspace: start a long-running command (dev server, watcher, build), list tasks, read recent output, or stop a task. Tasks keep running across turns while the server is up.",
 	schedule_task:
@@ -49,7 +49,7 @@ export const BUILTIN_TOOL_DESCRIPTIONS = {
 	memory:
 		"Read or update persistent memory notes that survive across conversations: scope=workspace (this project) or global. Use it for durable user preferences, project conventions and recurring facts.",
 	compact_context:
-		"Summarize and drop older conversation history you no longer need, replacing it with a compact structured summary. Call it when starting a new top-level task, finishing a phase, or when earlier exploration and large tool outputs are stale. Put current goal, decisions and next steps in handoff, and facts that must survive in preserve.",
+		"Replace older conversation history you no longer need with a compact summary built directly from your arguments (no extra model call is made). Call it when starting a new top-level task, finishing a phase, or when earlier exploration and large tool outputs are stale. Put current goal, decisions and next steps in handoff (State), facts that must survive in preserve (Pinned), and any extra detail worth keeping in focus (Digest).",
 } as const;
 
 export type BuiltinToolName = keyof typeof BUILTIN_TOOL_DESCRIPTIONS;

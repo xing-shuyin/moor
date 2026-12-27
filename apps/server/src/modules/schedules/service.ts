@@ -28,6 +28,43 @@ function validateCron(cron: string, timezone: string | null): void {
 	}
 }
 
+const MAX_GRACE_MINUTES = 24 * 60;
+
+function normalizeGraceMinutes(v: unknown): number {
+	if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
+	return Math.min(MAX_GRACE_MINUTES, Math.floor(v));
+}
+
+/** Most recent cron fire time if it falls within `missedRunGraceMinutes` and hasn't been run yet; null otherwise. */
+export function missedTriggerDue(input: {
+	cron: string;
+	timezone?: string | null;
+	lastRunAt?: number;
+	missedRunGraceMinutes?: number;
+	now: number;
+}): number | null {
+	const grace = normalizeGraceMinutes(input.missedRunGraceMinutes);
+	if (grace <= 0) return null;
+	try {
+		const probe = new Cron(input.cron, {
+			paused: true,
+			...(input.timezone ? { timezone: input.timezone } : {}),
+		});
+		try {
+			const previous = probe.previousRuns(1, new Date(input.now))[0];
+			if (!previous) return null;
+			const prevAt = previous.getTime();
+			if (prevAt > input.now || input.now - prevAt > grace * 60_000) return null;
+			if (input.lastRunAt != null && prevAt <= input.lastRunAt) return null;
+			return prevAt;
+		} finally {
+			probe.stop();
+		}
+	} catch {
+		return null;
+	}
+}
+
 function rowToSchedule(row: Record<string, unknown>): Schedule {
 	return {
 		id: String(row.id),
@@ -39,6 +76,7 @@ function rowToSchedule(row: Record<string, unknown>): Schedule {
 		model: typeof row.model === "string" && row.model ? row.model : null,
 		thinkingLevel: typeof row.thinking_level === "string" ? (row.thinking_level as ThinkingLevel) : null,
 		reuseConversation: Number(row.reuse_conversation ?? 0) !== 0,
+		missedRunGraceMinutes: Math.max(0, Number(row.missed_run_grace_minutes ?? 0) || 0),
 		...(typeof row.conversation_id === "string" && row.conversation_id ? { conversationId: row.conversation_id } : {}),
 		enabled: Number(row.enabled ?? 1) !== 0,
 		createdAt: Number(row.created_at ?? 0),
@@ -114,13 +152,17 @@ export class SchedulesService {
 		return rows.map(rowToSchedule);
 	}
 
+	private readSchedulesSync(): Schedule[] {
+		return this.readSchedules();
+	}
+
 	private writeSchedules(list: Schedule[]): void {
 		const upsert = this.db.prepare(
-			`INSERT INTO schedules(id, name, cron, timezone, prompt, workspace_id, model, thinking_level, reuse_conversation, conversation_id, enabled, created_at, updated_at, last_run_at, last_status, next_run_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO schedules(id, name, cron, timezone, prompt, workspace_id, model, thinking_level, reuse_conversation, conversation_id, missed_run_grace_minutes, enabled, created_at, updated_at, last_run_at, last_status, next_run_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET name=excluded.name, cron=excluded.cron, timezone=excluded.timezone, prompt=excluded.prompt,
 			   workspace_id=excluded.workspace_id, model=excluded.model, thinking_level=excluded.thinking_level,
-			   reuse_conversation=excluded.reuse_conversation, conversation_id=excluded.conversation_id, enabled=excluded.enabled,
+			   reuse_conversation=excluded.reuse_conversation, conversation_id=excluded.conversation_id, missed_run_grace_minutes=excluded.missed_run_grace_minutes, enabled=excluded.enabled,
 			   updated_at=excluded.updated_at, last_run_at=excluded.last_run_at, last_status=excluded.last_status, next_run_at=excluded.next_run_at`,
 		);
 		const keep = new Set(list.map((s) => s.id));
@@ -136,6 +178,7 @@ export class SchedulesService {
 				s.thinkingLevel ?? null,
 				s.reuseConversation ? 1 : 0,
 				s.conversationId ?? null,
+				normalizeGraceMinutes(s.missedRunGraceMinutes),
 				s.enabled ? 1 : 0,
 				s.createdAt,
 				s.updatedAt,
@@ -182,6 +225,22 @@ export class SchedulesService {
 				),
 			);
 		}
+		this.catchUpMissed();
+	}
+
+	/** On startup, run schedules whose latest trigger fell inside their configured catch-up grace window. */
+	catchUpMissed(now = Date.now()): void {
+		for (const schedule of this.readSchedulesSync()) {
+			if (!schedule.enabled) continue;
+			const due = missedTriggerDue({
+				cron: schedule.cron,
+				timezone: schedule.timezone,
+				lastRunAt: schedule.lastRunAt,
+				missedRunGraceMinutes: schedule.missedRunGraceMinutes,
+				now,
+			});
+			if (due != null) void this.runNow(schedule.id).catch(() => {});
+		}
 	}
 
 	async list(): Promise<Schedule[]> {
@@ -208,6 +267,7 @@ export class SchedulesService {
 			model: input.model ?? null,
 			thinkingLevel: input.thinkingLevel ?? null,
 			reuseConversation: input.reuseConversation ?? false,
+			missedRunGraceMinutes: normalizeGraceMinutes(input.missedRunGraceMinutes),
 			enabled: input.enabled ?? true,
 			createdAt: now,
 			updatedAt: now,
@@ -230,6 +290,9 @@ export class SchedulesService {
 			...(patch.model !== undefined ? { model: patch.model ?? null } : {}),
 			...(patch.thinkingLevel !== undefined ? { thinkingLevel: patch.thinkingLevel ?? null } : {}),
 			...(patch.reuseConversation !== undefined ? { reuseConversation: patch.reuseConversation } : {}),
+			...(patch.missedRunGraceMinutes !== undefined
+				? { missedRunGraceMinutes: normalizeGraceMinutes(patch.missedRunGraceMinutes) }
+				: {}),
 			...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
 			updatedAt: Date.now(),
 		};

@@ -46,7 +46,7 @@
 - [ ] 临时目录建在 `os.tmpdir()` 或 `.tmp/` 下，没有用 `process.cwd()` 直接 `mkdtemp` 到仓库根（测试夹具确需避开 `tmpdir` 时走 `.tmp/`）。
 - [ ] 目录名用 `mkdtemp` + `app-<purpose>-` 前缀，不用固定路径。
 - [ ] `afterEach` / `finally` 中清理，并确保失败路径也会执行。
-- [ ] 服务端/浏览器验证使用隔离 `--data-dir` 与随机空闲端口（`freePort()` 风格），不连正在运行的用户实例，不碰默认 `data/`。
+- [ ] 服务端/浏览器验证使用隔离 `--data-dir` 与随机端口（进程内 `startApp({ port: 0 })` 或 CLI `--port` 随机端口，避免先探端口再释放的竞态），不连正在运行的用户实例，不碰默认 `data/`；进程内集成测试优先用 `createTestEnv`。
 - [ ] 一次性脚本用完删除；值得长期保留的脚本才放进 `scripts/` 并注册 npm script。
 - [ ] 截图/输出文件不在仓库根或源码目录，验证完清理。
 
@@ -59,4 +59,6 @@
 踩过的坑（不要重复）：
 - `apps/server/src/modules/import/service.test.ts` 曾用 `mkdtemp(join(process.cwd(), ".app-import-svc-"))` 在仓库根建临时工作区，正常结束会删，但被中断时就留下 `.app-import-svc-*` 目录；现已改为 `.tmp/app-import-svc-*`。
 - Windows 上用 `> nul` 重定向会留下无法直接删除的 `nul` 文件（需 `\\?\` 前缀才能删）；统一用 `$null` / `/dev/null`。
-- 手工验证直接对默认 `data/` 发请求会污染真实会话/工作区；始终起隔离实例（`--data-dir .tmp/... --port <free>`）。
+- 手工验证直接对默认 `data/` 发请求会污染真实会话/工作区；始终起隔离实例（进程内 `startApp({ dataDir: mkdtemp临时目录, port: 0 })` 或 `--data-dir .tmp/...`）。
+- Windows 上 SQLite 句柄未 `close()` 就 `rm` 临时目录会报 `EPERM`：集成测试直接用 `apps/server/testkit/harness.ts` 的 `createTestEnv`（已内置先 `await app.close()` 再 `rm(..., { maxRetries: 10 })` 的顺序），不要绕过它手写不关库的清理。
+- `node_modules` 是 npm 扁平布局且手工软链 `@app/*`：装测试依赖用 `npm install --workspaces=false --ignore-scripts --save-dev <pkg>`，不要直接跑 `pnpm add`（详见 `docs/ai-testing.md`）。

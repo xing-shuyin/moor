@@ -1227,3 +1227,42 @@
 	white-space: pre-wrap;
 	word-break: break-word;
 }
+
+/* Continue an interrupted or failed turn without sending a prompt */
+.continue-turn-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin: 0 auto 8px;
+	max-width: 100%;
+	padding: 7px 8px 7px 12px;
+	border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--border));
+	background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--bg-elev));
+	border-radius: 12px;
+	font-size: 12px;
+	color: var(--text-dim);
+}
+.continue-turn-label {
+	color: var(--text-dim);
+}
+.continue-turn-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 5px 13px;
+	border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+	background: var(--accent);
+	color: var(--accent-contrast);
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: filter 0.15s, transform 0.1s;
+}
+.continue-turn-btn:hover {
+	filter: brightness(1.08);
+}
+.continue-turn-btn:active {
+	transform: scale(0.98);
+}

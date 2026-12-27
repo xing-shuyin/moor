@@ -52,3 +52,8 @@
 @import "./styles/45-file-blocks.css";
 @import "./styles/46-rich-blocks.css";
 @import "./styles/47-auto.css";
+
+@import "./styles/48-plugins.css";
+@import "./styles/49-auth.css";
+@import "./styles/51-mobile.css";
+@import "./styles/50-prompt-nav.css";

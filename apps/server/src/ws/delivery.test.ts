@@ -43,6 +43,7 @@ describe("WebSocket event delivery scopes", () => {
 			"interaction",
 			"links",
 			"magpie",
+			"plugin",
 			"schedules",
 			"subagent",
 		]);

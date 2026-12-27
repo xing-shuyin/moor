@@ -320,6 +320,8 @@ export interface Conversation {
 	model: string | null;
 	createdAt: number;
 	updatedAt: number;
+	/** Extra system prompt section injected for turns of this conversation (e.g. external channel origin). */
+	extraSystemPrompt?: string;
 	/** Missing on older records: treat as `workspace`. */
 	permission?: ConversationPermission;
 	forkedFrom?: string;
@@ -336,6 +338,8 @@ export interface ConversationSummary extends Conversation {
 	messageCount: number;
 	/** True while a turn is running (or being prepared) for this conversation. */
 	running?: boolean;
+	/** True when the most recent turn ended via user abort or model/transport error. */
+	interruptedTurn?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -424,6 +428,8 @@ export interface ConversationDetail extends Conversation {
 	stats?: ConversationStats | null;
 	/** True while a turn is running (or being prepared) for this conversation. */
 	running?: boolean;
+	/** True when the most recent turn ended via user abort or model/transport error. */
+	interruptedTurn?: boolean;
 }
 
 export interface ConversationEntriesPage {
@@ -670,6 +676,8 @@ export interface Schedule {
 	reuseConversation?: boolean;
 	/** The persistent conversation used by reuse mode (created lazily on the first run). */
 	conversationId?: string;
+	/** Minutes after a missed trigger during which a catch-up run may fire on startup (0/undefined = never catch up). */
+	missedRunGraceMinutes?: number;
 	enabled: boolean;
 	createdAt: number;
 	updatedAt: number;
@@ -787,7 +795,10 @@ export type ChatEventPayload =
 
 export type ChatEvent = ChatEventPayload & { conversationId: string; seq: number };
 
+export * from "./plugin.js";
+
 export type ServerEvent =
+	| { channel: "plugin"; pluginId: string; epoch: number; type: string; payload: unknown }
 	| ({ channel: "chat" } & ChatEvent)
 	| { channel: "magpie"; type: "status_changed" }
 	| { channel: "schedules"; type: "changed" }
@@ -808,6 +819,7 @@ export interface ClientWsMessage {
 export const CreateConversationInput = z.object({
 	title: z.string().trim().min(1).max(200).optional(),
 	workspaceId: z.string().min(1),
+	extraSystemPrompt: z.string().max(4000).optional(),
 	model: z.string().nullable().optional(),
 	permission: ConversationPermissionSchema.optional(),
 	/** Internal/host schedule origin: marks the conversation as a scheduled-task run. */
@@ -816,6 +828,7 @@ export const CreateConversationInput = z.object({
 export type CreateConversationInput = z.infer<typeof CreateConversationInput>;
 
 export const UpdateConversationInput = z.object({
+	extraSystemPrompt: z.string().max(4000).nullable().optional(),
 	title: z.string().trim().min(1).max(200).optional(),
 	model: z.string().nullable().optional(),
 	permission: ConversationPermissionSchema.optional(),
@@ -894,6 +907,7 @@ export const ScheduleInput = z.object({
 	model: z.string().min(1).nullable().optional(),
 	thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).nullable().optional(),
 	reuseConversation: z.boolean().optional(),
+	missedRunGraceMinutes: z.number().int().min(0).max(24 * 60).optional(),
 	enabled: z.boolean().optional(),
 });
 export type ScheduleInput = z.infer<typeof ScheduleInput>;
@@ -1701,6 +1715,8 @@ export function deriveAutoNextGoal(goal: string, nextSteps: readonly string[] | 
 }
 
 export interface SettingsView {
+	/** Whether an access token/password has been configured (never exposes the secret itself). */
+	accessTokenSet: boolean;
 	/** Switchable prompt profiles (built-ins + user-created), with the currently active one. */
 	promptProfiles: PromptProfile[];
 	activePromptProfileId: string;
@@ -1720,6 +1736,8 @@ export interface SettingsView {
 	defaultApprovalRules: ApprovalRule[];
 	/** Maximum subagent nesting depth (0 disables spawning; default 3). */
 	subagentMaxDepth: number;
+	/** Maximum tool-loop steps per subagent run (0 = unlimited; default 0). */
+	subagentMaxSteps: number;
 	/** Auto-continue the parent conversation when a background subagent finishes (default true). */
 	subagentAutoContinue: boolean;
 	/** Allow conversation-to-conversation messaging across different workspaces (default false). */
@@ -1796,7 +1814,34 @@ export type TerminalCommandInput = z.infer<typeof TerminalCommandInput>;
 
 export type TerminalCommandDef = z.infer<typeof TerminalCommandInput>;
 
+/** Subagent tool-loop step limit: 0 means unlimited (default). Shared by storage, API and subagent runner. */
+export const SUBAGENT_MAX_STEPS_RANGE = { min: 0, max: 10000 } as const;
+
+/**
+ * Normalize a configured subagent step limit to an integer in [0, 10000].
+ * Non-numeric / non-finite values fall back to `fallback`; negative numbers clamp to 0 (unlimited).
+ */
+export function normalizeSubagentMaxSteps(value: unknown, fallback = 0): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+	return Math.round(Math.min(SUBAGENT_MAX_STEPS_RANGE.max, Math.max(SUBAGENT_MAX_STEPS_RANGE.min, value)));
+}
+
+/**
+ * Resolve the effective step limit for a subagent run: positive per-call limit wins,
+ * then positive configured limit; returns undefined when unlimited.
+ */
+export function resolveSubagentMaxSteps(explicit: unknown, configured: unknown): number | undefined {
+	for (const value of [explicit, configured]) {
+		if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+			return Math.min(SUBAGENT_MAX_STEPS_RANGE.max, Math.floor(value));
+		}
+	}
+	return undefined;
+}
+
 export const SettingsPatchInput = z.object({
+	/** Set or change the access token/password (non-empty string), or pass null to clear it. */
+	accessToken: z.union([z.string().max(128), z.null()]).optional(),
 	promptProfiles: z.array(PromptProfileInput).max(50).optional(),
 	activePromptProfileId: z.string().min(1).max(120).optional(),
 	extraPrompts: z.array(ExtraPromptInput).max(50).optional(),
@@ -1807,6 +1852,7 @@ export const SettingsPatchInput = z.object({
 	/** Explicit approval rule list; null resets to the built-in defaults. */
 	approvalRules: z.array(ApprovalRuleInput).max(200).nullable().optional(),
 	subagentMaxDepth: z.number().int().min(0).max(6).optional(),
+	subagentMaxSteps: z.number().min(SUBAGENT_MAX_STEPS_RANGE.min).max(SUBAGENT_MAX_STEPS_RANGE.max).optional(),
 	subagentAutoContinue: z.boolean().optional(),
 	linkCrossWorkspace: z.boolean().optional(),
 	linkAutoContinue: z.boolean().optional(),
