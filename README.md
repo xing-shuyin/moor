@@ -66,7 +66,7 @@ MOOR_NODE_DIST_URL=https://registry.npmmirror.com/-/binary/node npm run build:se
 
 ### 方式三（免本机上传）：GitHub Actions 云端打包发布
 
-仓库已内置 `.github/workflows/release-sea.yml`，会在 `macos-14` / `macos-13` / `ubuntu-latest` / `ubuntu-24.04-arm` / `windows-latest` 原生 runner 上并行构建、类型检查、原生冒烟测试并打包压缩（`.tar.gz` / `.zip`），自动发布到 GitHub Release：
+仓库已内置 `.github/workflows/release-sea.yml`，在 Linux `ubuntu-latest` runner 上通过跨平台注入（自动下载各平台官方 Node 运行时）一次性构建全部 5 个平台的二进制，执行类型检查与 Linux 原生启动健康检查，压缩打包（`.tar.gz` / `.zip`）并自动发布到 GitHub Release（不依赖紧张的 macOS runner）：
 
 ```bash
 # 推送新 tag 自动触发：
