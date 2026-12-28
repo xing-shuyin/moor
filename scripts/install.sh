@@ -260,7 +260,7 @@ EOF
 		pkill -f "$TARGET start" >/dev/null 2>&1 || true
 		(
 			cd "$BASE_DIR"
-			nohup env APP_DATA_DIR="$DATA_DIR" APP_PLUGINS_DIR="$PLUGINS_DIR" APP_PORT="$PORT" APP_HOST="$HOST" APP_WORKSPACE="$WORKSPACE" MOOR_RUNTIME_DIR="$RUNTIME_DIR" "$TARGET" start >>"$LOG_DIR/server.log" 2>&1 &
+			nohup env APP_DATA_DIR="$DATA_DIR" APP_PLUGINS_DIR="$PLUGINS_DIR" APP_PORT="$PORT" APP_HOST="$HOST" APP_WORKSPACE="$WORKSPACE" MOOR_RUNTIME_DIR="$RUNTIME_DIR" MOOR_NODE_BIN="${NODE_BIN:-node}" "$TARGET" start >>"$LOG_DIR/server.log" 2>&1 &
 			echo $! > "$BASE_DIR/moor.pid"
 		)
 		echo "[install] Started via nohup (PID $(cat "$BASE_DIR/moor.pid"))."
