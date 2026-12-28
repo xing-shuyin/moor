@@ -64,6 +64,19 @@ MOOR_NODE_DIST_URL=https://registry.npmmirror.com/-/binary/node npm run build:se
 
 产物位于 `dist-sea/`：`moor-darwin-arm64`、`moor-darwin-x64`、`moor-linux-x64`、`moor-linux-arm64`、`moor-win32-x64.exe` 及 `SHA256SUMS`。
 
+### 方式三（免本机上传）：GitHub Actions 云端打包发布
+
+仓库已内置 `.github/workflows/release-sea.yml`，会在 `macos-14` / `macos-13` / `ubuntu-latest` / `ubuntu-24.04-arm` / `windows-latest` 原生 runner 上并行构建、类型检查、原生冒烟测试并打包压缩（`.tar.gz` / `.zip`），自动发布到 GitHub Release：
+
+```bash
+# 推送新 tag 自动触发：
+git tag v0.1.1 && git push origin v0.1.1
+
+# 或者直接在 GitHub 网页 Actions → Build & Release SEA Binaries → Run workflow，填一个 tag（如 v0.1.0 会覆盖同名产物）。
+```
+
+安装脚本 `install.sh` 默认下载体积更小的压缩包（约为裸二进制的 40%）并自动解压、校验 SHA256；若下载源没有压缩包会自动回退到裸二进制。
+
 `GET /api/health` 返回 `{ ok, name: "app", version, pid, uptimeMs, time }`。
 
 首次启动会自动：

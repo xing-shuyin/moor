@@ -116,34 +116,65 @@ if [ -n "$FROM_BINARY" ]; then
 	chmod 755 "$TARGET.tmp"
 	mv -f "$TARGET.tmp" "$TARGET"
 else
-	# Official releases cover darwin-arm64, darwin-x64, linux-x64, linux-arm64 (glibc/musl via fallback).
-	ARTIFACT="moor-${PLATFORM}-${ARCH_TAG}"
-	URL="$REPO_URL/$ARTIFACT"
+	# Official releases ship compressed archives (<name>.tar.gz on Unix, <name>.zip on Windows)
+	# to cut download size by ~60%; fall back to the uncompressed binary if no archive exists.
+	BARE_NAME="moor-${PLATFORM}-${ARCH_TAG}"
+	ARCHIVE_NAME="${BARE_NAME}.tar.gz"
+	URL="$REPO_URL/$ARCHIVE_NAME"
+	DOWNLOAD_FILE="$BASE_DIR/download.pkg.tmp"
 	echo "[install] Downloading $URL ..."
 	if command -v curl >/dev/null 2>&1; then
-		curl -fSL --retry 3 -o "$TARGET.tmp" "$URL"
+		if ! curl -fSL --retry 3 -o "$DOWNLOAD_FILE" "$URL"; then
+			echo "[install] Archive not found, falling back to uncompressed binary $BARE_NAME ..."
+			ARCHIVE_NAME="$BARE_NAME"
+			URL="$REPO_URL/$ARCHIVE_NAME"
+			curl -fSL --retry 3 -o "$DOWNLOAD_FILE" "$URL"
+		fi
 	else
-		wget -O "$TARGET.tmp" "$URL"
+		if ! wget -O "$DOWNLOAD_FILE" "$URL"; then
+			ARCHIVE_NAME="$BARE_NAME"
+			wget -O "$DOWNLOAD_FILE" "$REPO_URL/$ARCHIVE_NAME"
+		fi
 	fi
 	# Verify SHA256 if checksums file is available (best effort).
 	if command -v curl >/dev/null 2>&1 && curl -fsSL -o "$BASE_DIR/SHA256SUMS.tmp" "$REPO_URL/SHA256SUMS" 2>/dev/null; then
-		EXPECTED=$(grep "  $ARTIFACT\$" "$BASE_DIR/SHA256SUMS.tmp" | awk '{print $1}' | head -n 1)
+		EXPECTED=$(grep "  ${ARCHIVE_NAME}\$" "$BASE_DIR/SHA256SUMS.tmp" | awk '{print $1}' | head -n 1)
 		if [ -n "$EXPECTED" ]; then
 			if command -v shasum >/dev/null 2>&1; then
-				ACTUAL=$(shasum -a 256 "$TARGET.tmp" | awk '{print $1}')
+				ACTUAL=$(shasum -a 256 "$DOWNLOAD_FILE" | awk '{print $1}')
 			else
-				ACTUAL=$(sha256sum "$TARGET.tmp" | awk '{print $1}')
+				ACTUAL=$(sha256sum "$DOWNLOAD_FILE" | awk '{print $1}')
 			fi
 			if [ "$EXPECTED" != "$ACTUAL" ]; then
-				rm -f "$TARGET.tmp" "$BASE_DIR/SHA256SUMS.tmp"
+				rm -f "$DOWNLOAD_FILE" "$BASE_DIR/SHA256SUMS.tmp"
 				echo "[install] SHA256 mismatch! Expected $EXPECTED, got $ACTUAL" >&2
 				exit 1
 			fi
 		fi
 		rm -f "$BASE_DIR/SHA256SUMS.tmp"
 	fi
-	chmod 755 "$TARGET.tmp"
-	mv -f "$TARGET.tmp" "$TARGET"
+
+	if [ "$ARCHIVE_NAME" != "$BARE_NAME" ]; then
+		EXTRACT_DIR="$BASE_DIR/.extract.tmp"
+		rm -rf "$EXTRACT_DIR"
+		mkdir -p "$EXTRACT_DIR"
+		# Use a pure relative path from inside EXTRACT_DIR so tar never mistakes a drive letter for a remote host.
+		(cd "$EXTRACT_DIR" && tar -xzf ../download.pkg.tmp)
+		rm -f "$DOWNLOAD_FILE"
+		BIN_IN_ARCHIVE="$EXTRACT_DIR/$BARE_NAME"
+		if [ ! -f "$BIN_IN_ARCHIVE" ]; then
+			rm -rf "$EXTRACT_DIR"
+			echo "[install] Archive did not contain expected binary $BARE_NAME" >&2
+			exit 1
+		fi
+		chmod 755 "$BIN_IN_ARCHIVE"
+		mv -f "$BIN_IN_ARCHIVE" "$TARGET"
+		rm -rf "$EXTRACT_DIR"
+	else
+		chmod 755 "$DOWNLOAD_FILE"
+		mv -f "$DOWNLOAD_FILE" "$TARGET"
+	fi
+
 	# Cross-built macOS SEA binaries need a local ad-hoc re-signature after postject injection.
 	if [ "$PLATFORM" = "darwin" ] && command -v codesign >/dev/null 2>&1; then
 		codesign --sign - --force "$TARGET" >/dev/null 2>&1 || true
