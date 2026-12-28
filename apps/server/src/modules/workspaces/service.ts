@@ -616,9 +616,26 @@ export class WorkspaceService {
 		}
 	}
 
-	/** List directories on the local machine (folder picker for new local workspaces). */
+	/** List directories on the local machine (folder picker for new local workspaces). `path: ""` is the Windows drives view. */
 	async browseLocalDirectories(input: LocalBrowseInput): Promise<LocalDirectoryListing> {
 		const requested = input.path?.trim();
+		const roots: { name: string; path: string }[] = [];
+		if (process.platform === "win32") {
+			for (let code = 65; code <= 90; code++) {
+				const letter = String.fromCharCode(code);
+				const root = `${letter}:\\`;
+				try {
+					if (existsSync(root)) roots.push({ name: `${letter}:`, path: root });
+				} catch {
+					// Ignore unavailable drives.
+				}
+			}
+		} else {
+			roots.push({ name: "/", path: "/" });
+		}
+		if (process.platform === "win32" && input.path !== undefined && requested === "") {
+			return { path: "", parent: null, directories: roots, roots };
+		}
 		const target = requested ? resolve(requested) : resolve(homedir());
 		let info;
 		try {
@@ -637,22 +654,9 @@ export class WorkspaceService {
 				if (aHidden !== bHidden) return aHidden ? 1 : -1;
 				return a.name.localeCompare(b.name);
 			});
-		const parent = dirname(target);
-		const roots: { name: string; path: string }[] = [];
-		if (process.platform === "win32") {
-			for (let code = 65; code <= 90; code++) {
-				const letter = String.fromCharCode(code);
-				const root = `${letter}:\\`;
-				try {
-					if (existsSync(root)) roots.push({ name: `${letter}:`, path: root });
-				} catch {
-					// Ignore unavailable drives.
-				}
-			}
-		} else {
-			roots.push({ name: "/", path: "/" });
-		}
-		return { path: target, parent: parent === target ? null : parent, directories, roots };
+		const parentDir = dirname(target);
+		const parent = parentDir === target ? (process.platform === "win32" ? "" : null) : parentDir;
+		return { path: target, parent, directories, roots };
 	}
 
 	/** Create a folder inside a local directory and return the refreshed listing of its parent (folder picker). */

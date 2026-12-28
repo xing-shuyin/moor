@@ -115,7 +115,7 @@ function DirPickerBody(props: DirPickerBodyProps) {
 					data-tip-pos="down"
 					aria-label="上一级目录"
 					onClick={onUp}
-					disabled={!listing?.parent || loading}
+					disabled={listing?.parent === null || listing?.parent === undefined || loading}
 				>
 					<Icon name="arrow-up" size={14} />
 				</button>
@@ -182,7 +182,7 @@ function DirPickerBody(props: DirPickerBodyProps) {
 				{!loading && !listing && !error && <div className="project-dir-empty">暂无目录内容</div>}
 				{!loading && listing && (
 					<>
-						{listing.parent && (
+						{listing.parent !== null && (
 							<div className="project-dir-row parent">
 								<button type="button" className="project-dir-main" onClick={() => onNavigate(listing.parent!)}>
 									<Icon name="folder" size={15} className="project-folder-icon" />
@@ -191,7 +191,7 @@ function DirPickerBody(props: DirPickerBodyProps) {
 							</div>
 						)}
 						{listing.directories.length === 0 && (
-							<div className="project-dir-empty">{listing.parent ? "此目录下没有子文件夹" : "此目录下没有子文件夹"}</div>
+							<div className="project-dir-empty">{listing.path === "" ? "没有可用的磁盘" : "此目录下没有子文件夹"}</div>
 						)}
 						{listing.directories.map((dir) => (
 							<div className="project-dir-row" key={dir.path}>
@@ -274,7 +274,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 		setLocalLoading(true);
 		setLocalError(null);
 		try {
-			const res = await api.post<LocalDirectoryListing>("/api/workspaces/local/browse", path ? { path } : {});
+			const res = await api.post<LocalDirectoryListing>("/api/workspaces/local/browse", path !== undefined ? { path } : {});
 			setLocalListing(res);
 			setLocalPath(toDisplayPath(res.path));
 			setBookmarksOpen(false);
@@ -569,7 +569,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 			<div className="project-dialog-body">
 				{tab === "local" && (
 					<DirPickerBody
-						pathLine={toDisplayPath(localListing?.path ?? localPath)}
+						pathLine={localListing ? (localListing.path ? toDisplayPath(localListing.path) : "此电脑") : toDisplayPath(localPath)}
 						inputPath={localPath}
 						onInputPathChange={setLocalPath}
 						onInputEnter={() => void fetchLocalDirs(localPath.trim() || undefined)}
@@ -581,7 +581,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 						error={localError}
 						busy={busy === "local"}
 						onHome={() => void fetchLocalDirs(undefined)}
-						onUp={() => localListing?.parent && void fetchLocalDirs(localListing.parent)}
+						onUp={() => localListing?.parent != null && void fetchLocalDirs(localListing.parent)}
 						onOpenCurrent={() => void openLocal()}
 						onOpenDir={(path) => void openLocal(path)}
 						onNavigate={(path) => void fetchLocalDirs(path)}
@@ -648,7 +648,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 									data-tip="新建文件夹"
 									data-tip-pos="down"
 									aria-label="新建文件夹"
-									disabled={!localListing}
+									disabled={!localListing || localListing.path === ""}
 									onClick={() => {
 										setNewFolderOpen((v) => !v);
 										setNewFolderName("");

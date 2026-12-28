@@ -1,6 +1,6 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openAppDatabase } from "../../infra/db/index.js";
 import { WorkspaceService } from "./service.js";
@@ -73,5 +73,39 @@ describe("WorkspaceService legacy SSH connection migration", () => {
 		const restarted = new WorkspaceService({ dataDir: dir, db: reopened, defaultWorkspace: join(dir, "default") });
 		await restarted.init();
 		expect(await restarted.listConnections()).toEqual([]);
+	});
+});
+
+describe("WorkspaceService browseLocalDirectories", () => {
+	it("defaults to home and resolves normal parents", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "app-ws-browse-test-"));
+		const child = join(dir, "child");
+		await mkdir(child);
+		const { db } = openAppDatabase(dir);
+		const service = new WorkspaceService({ dataDir: dir, db, defaultWorkspace: dir });
+		expect((await service.browseLocalDirectories({})).path).toBe(resolve(homedir()));
+		const listing = await service.browseLocalDirectories({ path: child });
+		expect(listing.path).toBe(child);
+		expect(listing.parent).toBe(dir);
+		expect(listing.roots.length).toBeGreaterThan(0);
+		db.close();
+	});
+
+	it("lets Windows drive roots navigate up to the virtual drives view", async () => {
+		if (process.platform !== "win32") return;
+		const dir = await mkdtemp(join(tmpdir(), "app-ws-drives-test-"));
+		const { db } = openAppDatabase(dir);
+		const service = new WorkspaceService({ dataDir: dir, db, defaultWorkspace: dir });
+		const driveRoot = `${resolve(dir).slice(0, 1)}:\\`;
+		const listing = await service.browseLocalDirectories({ path: driveRoot });
+		expect(listing.path).toBe(driveRoot);
+		expect(listing.parent).toBe("");
+		expect(dirname(listing.path)).toBe(driveRoot);
+
+		const drives = await service.browseLocalDirectories({ path: listing.parent! });
+		expect(drives.path).toBe("");
+		expect(drives.parent).toBeNull();
+		expect(drives.directories.some((entry) => entry.path === driveRoot)).toBe(true);
+		db.close();
 	});
 });
