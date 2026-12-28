@@ -3,14 +3,13 @@
 // Lets a running ACP agent talk directly to peer ACP chats (or the host main conversation)
 // via the host loopback callback server, plus coordinate file claims.
 import { createInterface } from "node:readline";
-import { pathToFileURL } from "node:url";
 
 const BASE_URL = (process.env.ACP_CHAT_BRIDGE_URL || "").trim();
 const TOKEN = (process.env.ACP_CHAT_BRIDGE_TOKEN || "").trim();
 
-export const ACP_BRIDGE_TOOL_DESCRIPTION = "You are an ACP chat session. This tool lets YOU talk DIRECTLY to other running ACP chat sessions (peer-to-peer, without the main agent relaying) and to the main user conversation.\n\n- Discover peers: action=\"list\" returns running ACP chats with their chatId, agent and status. Your own chatId is bound automatically.\n- Message another ACP session directly: action=\"send\", chatId=<peer chatId>, prompt=<your message>. The peer reply is delivered back to YOU automatically as an incoming message starting with [来自 ACP 会话 <chatId> ...] — you do not need the main agent to forward anything.\n- Reply to a peer message: when you receive a message prefixed with [来自 ACP 会话 <chatId> ...], send back with action=\"send\", chatId=<that chatId>, prompt=<your reply>.\n- Message the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>. Delivers a message into the main conversation inbox (not auto-replied).\n- Create a new ACP session: action=\"start\", agent=<profile id>, prompt=<first message>. Prefer action=\"list\" + \"send\" when an existing session for that agent is already available.\n- Other actions: action=\"read\" (chatId, check history/replies), action=\"agents\" (available agent profiles to start).\n\nmode: \"steer\" (default) interrupts a busy recipient; use \"queue\" if your message is not urgent.\nMessages are sent asynchronously from this tool; after sending, finish your turn or continue your own work — replies are pushed to you. Always put the message body in prompt (not message).";
+const ACP_BRIDGE_TOOL_DESCRIPTION = "You are an ACP chat session. This tool lets YOU talk DIRECTLY to other running ACP chat sessions (peer-to-peer, without the main agent relaying) and to the main user conversation.\n\n- Discover peers: action=\"list\" returns running ACP chats with their chatId, agent and status. Your own chatId is bound automatically.\n- Message another ACP session directly: action=\"send\", chatId=<peer chatId>, prompt=<your message>. The peer reply is delivered back to YOU automatically as an incoming message starting with [来自 ACP 会话 <chatId> ...] — you do not need the main agent to forward anything.\n- Reply to a peer message: when you receive a message prefixed with [来自 ACP 会话 <chatId> ...], send back with action=\"send\", chatId=<that chatId>, prompt=<your reply>.\n- Message the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>. Delivers a message into the main conversation inbox (not auto-replied).\n- Create a new ACP session: action=\"start\", agent=<profile id>, prompt=<first message>. Prefer action=\"list\" + \"send\" when an existing session for that agent is already available.\n- Other actions: action=\"read\" (chatId, check history/replies), action=\"agents\" (available agent profiles to start).\n\nmode: \"steer\" (default) interrupts a busy recipient; use \"queue\" if your message is not urgent.\nMessages are sent asynchronously from this tool; after sending, finish your turn or continue your own work — replies are pushed to you. Always put the message body in prompt (not message).";
 
-export const ACP_BRIDGE_SESSION_GUIDE = "[Host capability notice: direct ACP chat bridge]\nYou have an MCP tool named acp_chat (Claude Code: mcp__acp-bridge__acp_chat; Codex: namespace mcp__acp_bridge, tool acp_chat). It is provided by MCP server acp-bridge and is loaded ON DEMAND (deferred): if its schema is not callable yet, load it FIRST via ToolSearch (query select:mcp__acp-bridge__acp_chat) or tool_search (query acp_chat) before calling it. Its full usage is in its tool description once loaded.\nUse acp_chat whenever you should talk or work with other ACP agents/sessions directly, or report back to the main conversation:\n- Find peer sessions: action=\"list\" (returns chatId/agent/status of running ACP chats).\n- Talk to a peer directly (peer-to-peer, NO main agent relay needed): action=\"send\", chatId=<peer chatId>, prompt=<message>. Peer replies arrive back to you automatically as messages starting with [来自 ACP 会话 <chatId> ...]; reply to them with action=\"send\" to that chatId.\n- Send a message to the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>.\n- Open a brand-new ACP session when none fits: action=\"start\", agent=<profile id>, prompt=<task>. Prefer list+send to reuse an existing peer session.\nAlways pass message text in prompt (NOT message) and the target session id in chatId. Do NOT use list_conversations / send_to_conversation — those belong to the main agent, not to you.";
+const ACP_BRIDGE_SESSION_GUIDE = "[Host capability notice: direct ACP chat bridge]\nYou have an MCP tool named acp_chat (Claude Code: mcp__acp-bridge__acp_chat; Codex: namespace mcp__acp_bridge, tool acp_chat). It is provided by MCP server acp-bridge and is loaded ON DEMAND (deferred): if its schema is not callable yet, load it FIRST via ToolSearch (query select:mcp__acp-bridge__acp_chat) or tool_search (query acp_chat) before calling it. Its full usage is in its tool description once loaded.\nUse acp_chat whenever you should talk or work with other ACP agents/sessions directly, or report back to the main conversation:\n- Find peer sessions: action=\"list\" (returns chatId/agent/status of running ACP chats).\n- Talk to a peer directly (peer-to-peer, NO main agent relay needed): action=\"send\", chatId=<peer chatId>, prompt=<message>. Peer replies arrive back to you automatically as messages starting with [来自 ACP 会话 <chatId> ...]; reply to them with action=\"send\" to that chatId.\n- Send a message to the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>.\n- Open a brand-new ACP session when none fits: action=\"start\", agent=<profile id>, prompt=<task>. Prefer list+send to reuse an existing peer session.\nAlways pass message text in prompt (NOT message) and the target session id in chatId. Do NOT use list_conversations / send_to_conversation — those belong to the main agent, not to you.";
 
 function send(payload) {
   process.stdout.write(JSON.stringify(payload) + String.fromCharCode(10));
@@ -20,7 +19,7 @@ function str(args, name, required = true) {
   const value = args?.[name];
   if (typeof value === "string" && value.trim()) return value.trim();
   if (required) throw new Error("Missing required argument " + JSON.stringify(name));
-  return undefined;
+  return /(^|[\/])chat-bridge-mcp\.mjs$/.test(entry);
 }
 
 function num(args, name) {
@@ -129,8 +128,8 @@ async function handleRequest(msg) {
 }
 
 function isMainEntry() {
-	if (!process.argv[1]) return false;
-	try { return import.meta.url === pathToFileURL(process.argv[1]).href; } catch { return false; }
+  const entry = process.argv[1] || "";
+  return /(^|[\\/])chat-bridge-mcp\.mjs$/.test(entry);
 }
 
 if (isMainEntry()) {

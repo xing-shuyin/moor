@@ -605,10 +605,11 @@ export class ChatManager {
 		const bridgeToken = this.chatBridge?.registerToken(chat.id);
 		const bridgeBase = this.chatBridge?.baseUrl();
 		const bridgeScript = defaultChatBridgeMcpScript();
+		const seaBridge = Boolean(process.env.MOOR_CHAT_BRIDGE_MCP_SCRIPT?.trim());
 		const extraMcpServers = bridgeToken && bridgeBase
 			? [{
 					name: "acp-bridge",
-					command: process.execPath,
+					command: seaBridge ? (process.env.MOOR_NODE_BIN?.trim() || "node") : process.execPath,
 					args: [bridgeScript],
 					env: [
 						{ name: "ACP_CHAT_BRIDGE_URL", value: bridgeBase },

@@ -18,6 +18,7 @@ export interface SeaApi {
 }
 
 const DELEGATE_ASSET_KEY = "acp/delegate-mcp.mjs";
+const CHAT_BRIDGE_ASSET_KEY = "acp/chat-bridge-mcp.mjs";
 const WEB_ASSET_PREFIX = "web/";
 
 /** Returns the node:sea API when running inside a single executable binary, otherwise null. */
@@ -63,6 +64,12 @@ export function prepareSeaAssets(sea: SeaApi, dataDir: string): { webDist: strin
 	try {
 		const script = sea.getAsset(DELEGATE_ASSET_KEY, "utf8");
 		writeIfChanged(delegateScript, script);
+	} catch {}
+	const chatBridgeScript = join(runtimeDir, "chat-bridge-mcp.mjs");
+	try {
+		const script = sea.getAsset(CHAT_BRIDGE_ASSET_KEY, "utf8");
+		writeIfChanged(chatBridgeScript, script);
+		process.env.MOOR_CHAT_BRIDGE_MCP_SCRIPT = chatBridgeScript;
 	} catch {}
 	process.env.APP_WEB_DIST = webDist;
 	process.env.MOOR_DELEGATE_MCP_SCRIPT = delegateScript;

@@ -45,6 +45,8 @@ export interface SanitizedProfile {
 
 /** Standalone Node script injected into ACP workers as their delegate MCP tool bridge. */
 export function defaultChatBridgeMcpScript(): string {
+	const seaScript = process.env.MOOR_CHAT_BRIDGE_MCP_SCRIPT?.trim();
+	if (seaScript) return seaScript;
 	return join(dirname(fileURLToPath(import.meta.url)), "chat-bridge-mcp.mjs");
 }
 

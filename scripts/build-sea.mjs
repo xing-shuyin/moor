@@ -217,7 +217,10 @@ async function main() {
 	});
 	if (result.warnings.length) console.warn(`[sea] esbuild warnings: ${result.warnings.length}`);
 
-	const assets = { "acp/delegate-mcp.mjs": path.join(ROOT, "packages", "acp", "src", "delegate-mcp.mjs") };
+	const assets = {
+		"acp/delegate-mcp.mjs": path.join(ROOT, "packages", "acp", "src", "delegate-mcp.mjs"),
+		"acp/chat-bridge-mcp.mjs": path.join(ROOT, "packages", "acp", "src", "chat-bridge-mcp.mjs"),
+	};
 	const webDist = path.join(ROOT, "apps", "web", "dist");
 	for (const rel of collectFiles(webDist)) {
 		assets[`web/${rel}`] = path.join(webDist, rel);

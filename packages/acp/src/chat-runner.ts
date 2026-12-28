@@ -5,7 +5,7 @@ import { errorMessage } from "./errors.js";
 import { normalizeChatConfigOptions, resolveModelConfigOption } from "./session-config.js";
 import { childEnvironment, killProcessTree, spawnSpec, type InitInfo, type RunOutcome } from "./runner.js";
 import type { ProfileConfig } from "./types.js";
-import { ACP_BRIDGE_SESSION_GUIDE } from "./chat-bridge-mcp.mjs";
+import { ACP_BRIDGE_SESSION_GUIDE } from "./chat-bridge-guide.js";
 import { SERVER_NAME, VERSION } from "./version.js";
 
 export interface ChatWorkerJob {
