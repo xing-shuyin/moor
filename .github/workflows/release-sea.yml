@@ -45,7 +45,7 @@ jobs:
       # macOS binaries are ad-hoc re-signed locally by install.sh on the user's Mac.
       - name: Build all 5 SEA targets
         run: |
-          MOOR_NODE_DIST_URL=https://nodejs.org/dist node scripts/build-sea.mjs --all-platforms --skip-web-build=false
+          MOOR_NODE_DIST_URL=https://nodejs.org/dist node scripts/build-sea.mjs --all-platforms
           ls -lh dist-sea
 
       - name: Smoke check Linux binary on native OS
