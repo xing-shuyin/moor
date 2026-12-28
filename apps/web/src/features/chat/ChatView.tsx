@@ -40,6 +40,7 @@ import { canContinueTurn } from "./continue-turn";
 import { AssistantFlow, DISABLED_NOCOPY_ACTIONS, LiveBlock, LiveElapsed, LiveThinkingCapsule, LiveToolCapsule, MessageItem, type AssistantLiveTail, type LiveCapsuleTool, type LiveToolMap, type LiveToolState, type MessageItemActions, type MessageDisplay } from "./MessageItem";
 import { LiveThinkingText } from "./ThinkingMarkdown";
 import { MarkdownBody } from "./MarkdownBody";
+import { SmoothPacer, takeDeltaSlice } from "../../stream-smoothing";
 import { buildCapsuleRenderItems, finalAssistantEntryIds } from "./capsule-blocks";
 import { ApprovalCard, QuestionCard } from "./QuestionCard";
 import { TodoStrip } from "./TodoStrip";
@@ -379,6 +380,7 @@ export function ChatView({
 	const pendingDeltasRef = useRef<PendingDelta[]>([]);
 	const pendingDeltaOwnerRef = useRef<string | null>(null);
 	const deltaRafRef = useRef<number | null>(null);
+	const deferredFinalRef = useRef<(() => void) | null>(null);
 	// Refs keep transcript-derived callbacks stable so memoized message rows don't re-render per token.
 	const entriesRef = useRef<MessageEntryRef[]>([]);
 	const streamingRef = useRef(streaming);
@@ -1069,18 +1071,10 @@ export function ChatView({
 			stepStartedAtRef.current = null;
 			setLiveResponseMs(Math.max(0, Date.now() - startedAt));
 		};
-		const flushDeltas = () => {
-			if (deltaRafRef.current !== null) {
-				window.cancelAnimationFrame(deltaRafRef.current);
-				deltaRafRef.current = null;
-			}
-			const queue = pendingDeltasRef.current;
-			const owner = pendingDeltaOwnerRef.current;
-			pendingDeltasRef.current = [];
-			pendingDeltaOwnerRef.current = null;
+		let lastDrainAt = 0;
+		const pacer = new SmoothPacer();
+		const applyDeltas = (queue: PendingDelta[]) => {
 			if (queue.length === 0) return;
-			// A conversation switch clears the queue, but discard defensively if the owner changed mid-frame.
-			if (owner !== currentIdRef.current) return;
 			setLive((l) => {
 				let text = l.text;
 				let thinking = l.thinking;
@@ -1125,16 +1119,54 @@ export function ChatView({
 				return nextLive;
 			});
 		};
+		const flushDeltas = () => {
+			if (deltaRafRef.current !== null) {
+				window.cancelAnimationFrame(deltaRafRef.current);
+				deltaRafRef.current = null;
+			}
+			const queue = pendingDeltasRef.current;
+			const owner = pendingDeltaOwnerRef.current;
+			pendingDeltasRef.current = [];
+			pendingDeltaOwnerRef.current = null;
+			if (owner !== currentIdRef.current) return;
+			applyDeltas(queue);
+		};
+		// Adaptive jitter buffer: release buffered deltas smoothly in rAF frames, accelerating when bursty.
+		const drainSmoothly = (now: number) => {
+			deltaRafRef.current = null;
+			const owner = pendingDeltaOwnerRef.current;
+			if (owner !== currentIdRef.current) {
+				pendingDeltasRef.current = [];
+				pendingDeltaOwnerRef.current = null;
+				return;
+			}
+			const dt = lastDrainAt ? now - lastDrainAt : 16.67;
+			lastDrainAt = now;
+			// Both thinking and answer text share the backlog budget so long reasoning bursts catch up smoothly.
+			let backlog = 0;
+			for (const d of pendingDeltasRef.current) backlog += d.delta.length;
+			const budget = pacer.step(dt, backlog, now);
+			const { batch, rest } = takeDeltaSlice(pendingDeltasRef.current, budget);
+			pendingDeltasRef.current = rest;
+			if (rest.length === 0) pendingDeltaOwnerRef.current = null;
+			applyDeltas(batch);
+			if (rest.length > 0 && deltaRafRef.current === null) {
+				deltaRafRef.current = window.requestAnimationFrame(drainSmoothly);
+			} else if (rest.length === 0 && deferredFinalRef.current) {
+				// Tail buffer fully played out: now commit the persisted assistant message / turn_end cleanly.
+				const finish = deferredFinalRef.current;
+				deferredFinalRef.current = null;
+				finish();
+			}
+		};
 		const scheduleFlush = () => {
 			if (deltaRafRef.current !== null) return;
-			deltaRafRef.current = window.requestAnimationFrame(() => {
-				deltaRafRef.current = null;
-				flushDeltas();
-			});
+			deltaRafRef.current = window.requestAnimationFrame(drainSmoothly);
 		};
 		const enqueueDelta = (event: ChatEvent, item: PendingDelta) => {
 			if (pendingDeltasRef.current.length === 0) pendingDeltaOwnerRef.current = event.conversationId;
 			pendingDeltasRef.current.push(item);
+			pacer.recordArrival(item.delta.length, performance.now());
 			scheduleFlush();
 		};
 		const handle = (event: ChatEvent) => {
@@ -1259,16 +1291,31 @@ export function ChatView({
 					const message: ChatMessage = payload.message;
 					stepStartedAtRef.current = null;
 					setLiveResponseMs(null);
-					setDetail((d) =>
-						d
-							? {
-									...d,
-									entries: [...d.entries, { id: `live-${Date.now()}-${d.entries.length}`, message }],
-								}
-							: d,
-					);
-					setLive(EMPTY_LIVE);
-					setRetryInfo(null);
+					const commitMessage = () => {
+						deferredFinalRef.current = null;
+						flushDeltas();
+						setDetail((d) =>
+							d
+								? {
+										...d,
+										entries: [...d.entries, { id: `live-${Date.now()}-${d.entries.length}`, message }],
+									}
+								: d,
+						);
+						setLive(EMPTY_LIVE);
+						setRetryInfo(null);
+					};
+					// If text is still buffered for smooth playback, let the pacer drain it briskly (~0.3s)
+					// before swapping in the persisted message — avoids a sudden dump of trailing paragraphs.
+					if (pendingDeltasRef.current.some((d) => d.type === "text" || d.type === "thinking")) {
+						deferredFinalRef.current = commitMessage;
+						let backlog = 0;
+						for (const d of pendingDeltasRef.current) backlog += d.delta.length;
+						pacer.beginDrain(backlog, performance.now());
+						scheduleFlush();
+					} else {
+						commitMessage();
+					}
 					break;
 				}
 				case "context_compacted":
@@ -1276,26 +1323,44 @@ export function ChatView({
 					void refreshDetail(event.conversationId, true);
 					break;
 				case "turn_end": {
-					setLastTurnAborted(Boolean(payload.aborted || payload.error));
 					setContinuingTurn(false);
 					const eventId = soundEventForTurnEnd(payload);
 					playSoundEvent(eventId);
 					void notifyEvent(eventId);
 					stepStartedAtRef.current = null;
 					setLiveResponseMs(null);
-					setStreaming(false);
-					setRetryInfo(null);
-					setLive(EMPTY_LIVE);
-					if (payload.error) setTurnError(payload.error);
-					const id = event.conversationId;
-					void refreshDetail(id, true);
-					void refreshPendingInteraction(id);
-					void refreshSubagents(id);
-					void refreshInbox(id);
-					void refreshTodos(id);
-					void refreshQueue(id);
-					onTurnEnd?.(id);
-					onRefreshConversations();
+					const commitTurnEnd = () => {
+						deferredFinalRef.current = null;
+						flushDeltas();
+						setLastTurnAborted(Boolean(payload.aborted || payload.error));
+						setStreaming(false);
+						setRetryInfo(null);
+						setLive(EMPTY_LIVE);
+						if (payload.error) setTurnError(payload.error);
+						const id = event.conversationId;
+						void refreshDetail(id, true);
+						void refreshPendingInteraction(id);
+						void refreshSubagents(id);
+						void refreshInbox(id);
+						void refreshTodos(id);
+						void refreshQueue(id);
+						onTurnEnd?.(id);
+						onRefreshConversations();
+					};
+					if (!payload.error && !payload.aborted && (pendingDeltasRef.current.length > 0 || deferredFinalRef.current)) {
+						// Chain after any deferred assistant_message commit so trailing text finishes playing first.
+						const prevFinish = deferredFinalRef.current;
+						deferredFinalRef.current = () => {
+							if (prevFinish) prevFinish();
+							commitTurnEnd();
+						};
+						let backlog = 0;
+						for (const d of pendingDeltasRef.current) backlog += d.delta.length;
+						pacer.beginDrain(backlog, performance.now());
+						scheduleFlush();
+					} else {
+						commitTurnEnd();
+					}
 					break;
 				}
 			}
@@ -1335,6 +1400,7 @@ export function ChatView({
 		});
 		return () => {
 			off();
+			deferredFinalRef.current = null;
 			if (deltaRafRef.current !== null) {
 				window.cancelAnimationFrame(deltaRafRef.current);
 				deltaRafRef.current = null;

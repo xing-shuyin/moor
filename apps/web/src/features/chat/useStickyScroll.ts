@@ -80,6 +80,9 @@ export function useStickyScroll<T extends HTMLElement>() {
 	const followRef = useRef(true);
 	const lastScrollTopRef = useRef(0);
 	const anchorRef = useRef<ScrollAnchor | null>(null);
+	const smoothRafRef = useRef<number | null>(null);
+	/** Count of scroll events expected from programmatic scrollTop writes (so reflow/self-writes never look like user escape). */
+	const programmaticScrollsRef = useRef(0);
 	const [following, setFollowingState] = useState(true);
 	/** Growing content wrapper; stored in state so conditional mounts re-attach the observer. */
 	const [contentEl, setContentEl] = useState<HTMLElement | null>(null);
@@ -90,18 +93,68 @@ export function useStickyScroll<T extends HTMLElement>() {
 		setFollowingState(next);
 	}, []);
 
+	const cancelSmoothScroll = useCallback(() => {
+		if (smoothRafRef.current !== null) {
+			window.cancelAnimationFrame(smoothRafRef.current);
+			smoothRafRef.current = null;
+		}
+	}, []);
+
 	const scrollToBottom = useCallback(() => {
+		cancelSmoothScroll();
 		const el = ref.current;
 		if (!el) return;
 		el.scrollTop = el.scrollHeight;
 		anchorRef.current = null;
 		// Record our own pinned position so the async scroll event it schedules is not read as user movement.
 		lastScrollTopRef.current = el.scrollTop;
-	}, []);
+	}, [cancelSmoothScroll]);
 
+	/**
+	 * Continuously chase the live bottom while following is on.
+	 * Unlike a fixed-duration tween from a captured startTop, this loop retargets every frame against the
+	 * current `scrollHeight`, keeps running until it actually reaches the bottom, and never bails on large
+	 * single-chunk growth (e.g. a code block rendering at once). Never causes `following` to turn off.
+	 */
 	const follow = useCallback(() => {
-		if (followRef.current) scrollToBottom();
-	}, [scrollToBottom]);
+		if (!followRef.current) return;
+		const el = ref.current;
+		if (!el) return;
+		if (el.scrollHeight - el.clientHeight - el.scrollTop <= 0.5) {
+			cancelSmoothScroll();
+			return;
+		}
+		if (smoothRafRef.current !== null) return; // loop already running and retargeting every frame
+		const step = (now: number) => {
+			smoothRafRef.current = null;
+			const current = ref.current;
+			if (!current || !followRef.current) return;
+			const goal = current.scrollHeight - current.clientHeight;
+			const remaining = goal - current.scrollTop;
+			if (remaining <= 0.6) {
+				current.scrollTop = goal;
+				lastScrollTopRef.current = current.scrollTop;
+				return;
+			}
+			// Exponential ease-out per 16.67ms frame, with a gentle floor so tails never creep.
+			// If layout temporarily shrinks (e.g. fence highlight swap), keep scrollTop clamped to current goal
+			// via an immediate correction that `onScroll` will not mistake for a user scroll-up.
+			if (remaining < 0) {
+				programmaticScrollsRef.current += 1;
+				current.scrollTop = goal;
+			} else {
+				const dtScale = 16.67; // rAF cadence
+				const factor = 1 - Math.exp(-dtScale / 48); // ~48ms time constant: ~3–5 frames for a line
+				const delta = Math.min(remaining, Math.max(2, remaining * factor));
+				programmaticScrollsRef.current += 1;
+				current.scrollTop = Math.min(goal, current.scrollTop + delta);
+			}
+			lastScrollTopRef.current = current.scrollTop;
+			void now;
+			smoothRafRef.current = window.requestAnimationFrame(step);
+		};
+		smoothRafRef.current = window.requestAnimationFrame(step);
+	}, [cancelSmoothScroll]);
 
 	/**
 	 * Remember the DOM element currently at the top of the reading viewport and its offset. When the user is
@@ -226,18 +279,32 @@ export function useStickyScroll<T extends HTMLElement>() {
 		if (!el) return;
 		const previousTop = lastScrollTopRef.current;
 		const scrollTop = el.scrollTop;
+		const isProgrammatic = programmaticScrollsRef.current > 0;
+		if (programmaticScrollsRef.current > 0) programmaticScrollsRef.current -= 1;
 		lastScrollTopRef.current = scrollTop;
+		// Only genuine external upward movement (scrollbar drag / keyboard PageUp, not from our own writes)
+		// stops following via onScroll. Layout reflow or self-issued easing never disables following.
+		if (followRef.current && !(isProgrammatic === false && scrollTop < previousTop - 0.5)) {
+			anchorRef.current = null;
+			// If following is active and the browser fires a trailing scroll event without a loop running,
+			// resume chasing the bottom instead of snapping (`scrollToBottom`).
+			follow();
+			return;
+		}
 		const outcome = resolveScroll({
 			distance: distanceFromBottom(el),
 			scrollTop,
 			previousTop,
-			following: followRef.current,
+			following: false,
 		});
-		setFollowing(outcome.following);
-		if (outcome.following) anchorRef.current = null;
-		else captureAnchor();
-		if (outcome.pin) scrollToBottom();
-	}, [captureAnchor, scrollToBottom, setFollowing]);
+		if (outcome.following) {
+			setFollowing(true);
+			anchorRef.current = null;
+			follow();
+		} else {
+			captureAnchor();
+		}
+	}, [captureAnchor, follow, setFollowing]);
 
 	// Callback ref (not a RefObject) so `.chat-inner` mounting later (empty state -> conversation) is observed too.
 	const contentRef = useCallback((node: HTMLElement | null) => {
@@ -256,10 +323,13 @@ export function useStickyScroll<T extends HTMLElement>() {
 		});
 		observer.observe(el);
 		if (contentEl) observer.observe(contentEl);
-		// Catch growth that already happened before this observer attached.
-		follow();
-		return () => observer.disconnect();
-	}, [contentEl, follow, preserveAnchor]);
+		// Catch growth that already happened before this observer attached (snap once on mount).
+		scrollToBottom();
+		return () => {
+			observer.disconnect();
+			cancelSmoothScroll();
+		};
+	}, [contentEl, cancelSmoothScroll, preserveAnchor, scrollToBottom]);
 
 	// Mark "escaped" immediately on upward user intent, before the async scroll event / ResizeObserver race.
 	useEffect(() => {
@@ -271,7 +341,10 @@ export function useStickyScroll<T extends HTMLElement>() {
 			captureAnchor();
 		};
 		const onWheel = (event: WheelEvent) => {
-			if (event.deltaY < 0 && el.scrollTop > 0) escape();
+			if (event.deltaY < 0) {
+				cancelSmoothScroll();
+				if (el.scrollTop > 0) escape();
+			}
 		};
 		const onTouchStart = (event: TouchEvent) => {
 			touchY = event.touches[0]?.clientY ?? null;

@@ -1,7 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, memo, useMemo } from "react";
 import { parseThinkingBlocks, parseThinkingInline, type ThinkingInline } from "./thinking-markdown";
+import { splitStreamingBlocks } from "../../markdown-stream";
 import { useStickyScroll } from "./useStickyScroll";
-import { ScrollJumpButton } from "./ScrollJumpButton";
 
 function renderInline(part: ThinkingInline, key: number) {
 	switch (part.kind) {
@@ -22,9 +22,13 @@ function renderInline(part: ThinkingInline, key: number) {
 	}
 }
 
-/** Lightweight Markdown view for thinking text: paragraphs, lists, quotes, fences and inline emphasis. */
-export function ThinkingMarkdown({ text }: { text: string }) {
-	const blocks = parseThinkingBlocks(text);
+/** Frozen prefix segment: memoized so new thinking tokens never re-parse or re-render it. */
+const FrozenThinkingChunk = memo(function FrozenThinkingChunk({ source }: { source: string }) {
+	return <ThinkingMarkdownBlocks text={source} />;
+});
+
+function ThinkingMarkdownBlocks({ text }: { text: string }) {
+	const blocks = useMemo(() => parseThinkingBlocks(text), [text]);
 	return (
 		<div className="thinking-md">
 			{blocks.map((block, index) => {
@@ -73,12 +77,18 @@ export function ThinkingMarkdown({ text }: { text: string }) {
 	);
 }
 
+/** Lightweight Markdown view for thinking text: paragraphs, lists, quotes, fences and inline emphasis. */
+export function ThinkingMarkdown({ text }: { text: string }) {
+	return <ThinkingMarkdownBlocks text={text} />;
+}
+
 /**
- * Live streaming thinking text: renders lightweight Markdown, follows the tail while the user is at the
- * bottom, and pauses following (showing a "回到底部" button) once the user scrolls up.
+ * Live streaming thinking text: frozen prefix chunks are memoized and only the tail re-parses.
+ * Follows the tail while the user is at the bottom, pausing once the user scrolls up.
  */
 export function LiveThinkingText({ text }: { text: string }) {
-	const { ref, contentRef, onScroll, jumpToBottom, following } = useStickyScroll<HTMLDivElement>();
+	const { ref, contentRef, onScroll } = useStickyScroll<HTMLDivElement>();
+	const { frozen, tail } = useMemo(() => splitStreamingBlocks(text), [text]);
 	return (
 		<div className="live-thinking-wrap">
 			<div
@@ -89,10 +99,12 @@ export function LiveThinkingText({ text }: { text: string }) {
 				aria-label="实时思考内容"
 			>
 				<div ref={contentRef}>
-					<ThinkingMarkdown text={text} />
+					{frozen.map((chunk, index) => (
+						<FrozenThinkingChunk key={index} source={chunk} />
+					))}
+					{tail && <ThinkingMarkdownBlocks text={tail} />}
 				</div>
 			</div>
-			{!following && <ScrollJumpButton onJump={jumpToBottom} variant="thinking" />}
 		</div>
 	);
 }

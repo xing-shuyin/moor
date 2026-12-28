@@ -1266,3 +1266,33 @@
 .continue-turn-btn:active {
 	transform: scale(0.98);
 }
+.md-code-streaming {
+	margin: 0.7em 0;
+	padding: 0.75em 1em;
+	border-radius: var(--radius, 8px);
+	background: var(--md-code-bg, var(--bg-elevated, #171a20));
+	color: var(--md-code-fg, inherit);
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 12.5px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	overflow-x: auto;
+}
+.md-code-streaming .md-code-head {
+	display: flex;
+	margin-bottom: 6px;
+	font-size: 11px;
+	opacity: 0.65;
+}
+.md-stream-caret {
+	display: inline-block;
+	width: 2px;
+	height: 1em;
+	margin-left: 1px;
+	vertical-align: -0.15em;
+	background: currentColor;
+	animation: md-caret-blink 1s steps(2, start) infinite;
+}
+@keyframes md-caret-blink {
+	to { visibility: hidden; }
+}

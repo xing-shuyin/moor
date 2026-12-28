@@ -52,8 +52,20 @@ export function highlightSource(
 	return { html: escapeHtml(source), language: normalized || null, highlighted: false };
 }
 
+const FENCE_CACHE_LIMIT = 200;
+const fenceHtmlCache = new Map<string, string>();
+
 function highlightFenceCode(source: string, lang: string): string {
-	return highlightSource(source, lang).html;
+	const key = `${lang}\u0000${source}`;
+	const cached = fenceHtmlCache.get(key);
+	if (cached !== undefined) return cached;
+	const html = highlightSource(source, lang).html;
+	if (fenceHtmlCache.size >= FENCE_CACHE_LIMIT) {
+		const oldest = fenceHtmlCache.keys().next().value;
+		if (oldest !== undefined) fenceHtmlCache.delete(oldest);
+	}
+	fenceHtmlCache.set(key, html);
+	return html;
 }
 
 /** Render a fenced code block as a styled card: language label + copy button + highlighted code. */
