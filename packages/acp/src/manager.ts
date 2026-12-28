@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { defaultHome } from "./config.js";
 import { extractPermissionWarning, normalizeDialectUpdate } from "./dialects.js";
@@ -29,6 +29,7 @@ export interface StartTaskInput {
 	prompt: string;
 	cwd?: string;
 	parentTaskId?: string;
+	model?: string;
 }
 
 export interface SanitizedProfile {
@@ -43,6 +44,10 @@ export interface SanitizedProfile {
 }
 
 /** Standalone Node script injected into ACP workers as their delegate MCP tool bridge. */
+export function defaultChatBridgeMcpScript(): string {
+	return join(dirname(fileURLToPath(import.meta.url)), "chat-bridge-mcp.mjs");
+}
+
 export function defaultDelegateMcpScript(): string {
 	return process.env.APP_ACP_DELEGATE_MCP?.trim() || fileURLToPath(new URL("./delegate-mcp.mjs", import.meta.url));
 }
@@ -333,6 +338,7 @@ export class GatewayManager {
 			prompt,
 			cwd,
 			status: "queued",
+			...(input.model?.trim() ? { model: input.model.trim() } : {}),
 			depth,
 			...(parent ? { parentTaskId: parent.id } : {}),
 			output: "",
@@ -465,6 +471,10 @@ export class GatewayManager {
 			onSession: (sessionId) => {
 				task.sessionId = sessionId;
 				this.emit(task, { kind: "session_created", text: sessionId });
+				this.scheduleSave();
+			},
+			onModelApplied: (model) => {
+				task.model = model;
 				this.scheduleSave();
 			},
 			onUpdate: (update) => this.applyUpdate(task, update),

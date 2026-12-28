@@ -224,7 +224,9 @@ export const UpdateWorkspaceInput = z.object({
 export type UpdateWorkspaceInput = z.infer<typeof UpdateWorkspaceInput>;
 
 export interface LocalDirectoryListing {
+	/** Current absolute directory, or "" for the Windows virtual drives view ("此电脑"). */
 	path: string;
+	/** Parent directory; "" (the Windows drives view) for a drive root, null only in the drives view or POSIX "/". */
 	parent: string | null;
 	directories: BrowseDirectoryEntry[];
 	roots: { name: string; path: string }[];

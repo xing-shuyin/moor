@@ -412,6 +412,10 @@ class MockAgent {
                 await this.textChunk(session.id, cx, "rich:done");
                 return { stopReason: "end_turn" };
             }
+            if (text.startsWith("model?")) {
+                await this.textChunk(session.id, cx, "model=" + session.configOptions.find((item) => item.id === "model")?.currentValue);
+                return { stopReason: "end_turn" };
+            }
             await this.textChunk(session.id, cx, `echo:${text}`);
             return { stopReason: "end_turn" };
         }

@@ -41,7 +41,8 @@ export function previewableToolPath(call: ToolLikeCall): string | null {
  */
 export function acpTaskIdOfToolCall(call: ToolLikeCall, resultText?: string): string | null {
 	const base = call.name.includes("__") ? call.name.slice(call.name.lastIndexOf("__") + 2) : call.name;
-	if (base !== "acp_start" && base !== "acp_wait") return null;
+	if (base !== "acp_start" && base !== "acp_wait" && base !== "acp_chat") return null;
+	if (base === "acp_chat" && call.args?.action !== "start") return null;
 	const argId = call.args?.taskId;
 	if (typeof argId === "string" && argId.trim()) return argId.trim();
 	if (!resultText) return null;

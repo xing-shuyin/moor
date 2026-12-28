@@ -7,8 +7,10 @@ export interface AcpToolResult {
 }
 
 export interface AcpToolContext {
-	/** Working directory used when acp_start omits cwd (App passes the current workspace root). */
+	/** Working directory used when ACP start omits cwd (App passes the current workspace root). */
 	defaultCwd?: string;
+	/** Current main conversation id (when invoked from a main conversation's toolset). */
+	conversationId?: string;
 }
 
 export interface AcpToolDefinition {
@@ -36,81 +38,98 @@ function tool(name: string, description: string, readOnly: boolean, properties: 
 
 export const ACP_TOOL_DEFINITIONS: readonly AcpToolDefinition[] = [
 	tool(
-		"acp_list_agents",
-		"List configured ACP agent profiles (Claude Code, Codex, Antigravity, ...) available through App's built-in ACP component.",
-		true,
-		{},
-	),
-	tool(
-		"acp_start",
-		"Start a new ACP agent task asynchronously. Returns a task id immediately; use acp_wait or acp_status to collect progress/result. When cwd is omitted the current workspace is used. ACP agents run headless in their own worker process and can call other ACP agents through the delegate tools.",
+		"acp_chat",
+		`Unified tool for talking to ACP agents (Claude Code, Codex, ...). Call action="agents" to list available agent profile ids along with each agent’s selectable models (models + defaultModel; pass refreshModels=true to re-probe, includeModels=false to skip). Use start with agent + prompt to launch work; pass model (e.g. \"opus\", \"deepseek\") to pick a different model on that session so you can run orchestrator and worker agents on different models. To switch an existing chat model later, call action=\"config\" with chatId and model (or configId + value for effort/mode). persistent=true (default) opens a durable multi-turn session that remembers context so you can follow up with send; persistent=false runs a one-shot fire-and-forget task (pass wait=false to fire in background and poll later with wait/read by taskId). list returns both kinds, each item tagged temporary: false (persistent chat) or temporary: true (one-shot task). Actions: start, send (chatId follow-up), read (chat turns or task status/result/approvals via chatId or taskId), list, wait (block until done or timeoutSec, max 85s), cancel (taskId/chatId; cascade for task descendants), respond (answer permission approvalId with optionId or cancel=true; works for both chats and tasks), approvals (permission approvals). start/send default wait=true and return partial state with timedOut=true if still running or blocked on approval. Peer ACP chats also receive their own MCP bridge tool acp_chat (action=list/send) so they can talk to each other directly without you relaying: to arrange a direct ACP-to-ACP conversation, tell each side the other peer's chatId and ask them to use their built-in acp_chat tool — do NOT tell them to use main-conversation tools like send_to_conversation or list_conversations.`,
 		false,
 		{
-			agent: { type: "string", description: "ACP agent profile id from acp_list_agents (e.g. claude, codex, agy, kimi)." },
-			prompt: { type: "string", description: "Task prompt sent to the ACP agent." },
-			cwd: { type: "string", description: "Optional working directory (absolute, or relative to the current workspace). Defaults to the current workspace." },
+			action: {
+				type: "string",
+				enum: ["agents", "list", "read", "start", "send", "wait", "cancel", "respond", "approvals", "config"],
+				description: "Operation to perform.",
+			},
+			refreshModels: {
+				type: "boolean",
+				description: "For action=agents: re-probe each agent’s model list instead of using the cached result.",
+			},
+			includeModels: {
+				type: "boolean",
+				description: "For action=agents: include selectable model lists per profile (default true).",
+			},
+			model: {
+				type: "string",
+				description: "Model for the ACP session (e.g. \"opus\", \"sonnet\", \"deepseek-v4\" — exact id, name or unambiguous substring of the agent session configOptions). For action=start: applied before the first prompt; if invalid, start fails and returns the available models. For action=config on an existing chat: switches its model live. Omit to use the agent default.",
+			},
+			persistent: {
+				type: "boolean",
+				description: "For start: true (default) = persistent multi-turn chat, false = one-shot task. For list: filter by temporary=false/true.",
+			},
+			chatId: {
+				type: "string",
+				description: "Persistent chat id (or acp:<id>).",
+			},
+			taskId: {
+				type: "string",
+				description: "One-shot task id from a persistent=false start. Use to target one-shot tasks in read/wait/cancel/respond/approvals.",
+			},
+			agent: {
+				type: "string",
+				description: "ACP profile id from action=agents (required for start).",
+			},
+			prompt: {
+				type: "string",
+				description: "Message or task prompt (required for start/send).",
+			},
+			cwd: {
+				type: "string",
+				description: "Working directory for start (absolute, or relative to current workspace).",
+			},
+			limit: {
+				type: "number",
+				description: "For list: max items (1-200, default 20). For read: max recent chat turns (1-50, default 10).",
+			},
+			wait: {
+				type: "boolean",
+				description: "For start/send/respond: wait for completion before returning (default true). Pass false to run in background and poll with wait/read.",
+			},
+			timeoutSec: {
+				type: "number",
+				description: "Max seconds to wait in wait/start/send/respond (0-85, default 85).",
+			},
+			cursor: {
+				type: "number",
+				description: "For task read/wait: only include events with seq greater than this cursor.",
+			},
+			includeEvents: {
+				type: "boolean",
+				description: "For task read/wait: include event log page.",
+			},
+			maxEvents: {
+				type: "number",
+				description: "For task read/wait: max events per page (1-100).",
+			},
+			cascade: {
+				type: "boolean",
+				description: "For cancel on a task: also cancel descendant tasks (default true).",
+			},
+			status: {
+				type: "string",
+				enum: ["pending", "answered", "cancelled", "timeout", "all"],
+				description: "For approvals: filter task approvals by status (default pending).",
+			},
+			approvalId: {
+				type: "string",
+				description: "Approval id to answer (for respond).",
+			},
+			optionId: {
+				type: "string",
+				description: "Approval option id to select (for respond).",
+			},
+			cancel: {
+				type: "boolean",
+				description: "For respond: cancel the permission request instead of selecting optionId.",
+			},
 		},
-		["agent", "prompt"],
-	),
-	tool(
-		"acp_wait",
-		`Wait for an ACP task to finish (or for the timeout, max ${MAX_WAIT_SEC}s). Returns the latest task state, result, pending approvals and new events. Use nextCursor with acp_status to page more events.`,
-		true,
-		{
-			taskId: { type: "string", description: "Task id returned by acp_start." },
-			timeoutSec: { type: "number", description: `Optional wait timeout in seconds (clamped to 0-${MAX_WAIT_SEC}).` },
-			cursor: { type: "number", description: "Only include events with seq greater than this cursor." },
-			includeEvents: { type: "boolean", description: "Include event log page (default true)." },
-		},
-		["taskId"],
-	),
-	tool(
-		"acp_status",
-		"Get a bounded snapshot of an ACP task: status, outcome, result excerpt, tools, plan, usage, pending approvals and an event page. Omit cursor (or pass nextCursor) to poll incrementally; set includeEvents=false for status only.",
-		true,
-		{
-			taskId: { type: "string", description: "Task id." },
-			cursor: { type: "number", description: "Only include events with seq greater than this cursor." },
-			includeEvents: { type: "boolean", description: "Include event log page (default true)." },
-			maxEvents: { type: "number", description: "Maximum events in this page (1-100, default 40)." },
-		},
-		["taskId"],
-	),
-	tool(
-		"acp_cancel",
-		"Cancel a running or queued ACP task. By default also cancels all descendant tasks started through delegate calls.",
-		false,
-		{
-			taskId: { type: "string", description: "Task id to cancel." },
-			cascade: { type: "boolean", description: "Cancel descendant tasks too (default true)." },
-		},
-		["taskId"],
-	),
-	tool(
-		"acp_list_tasks",
-		"List recent ACP tasks known to App (newest first).",
-		true,
-		{ limit: { type: "number", description: "Maximum number of tasks (1-200, default 20)." } },
-	),
-	tool(
-		"acp_approvals",
-		'List ACP permission approvals waiting for a decision. Defaults to pending approvals; use acp_respond with an approval id and optionId to answer.',
-		true,
-		{
-			status: { type: "string", enum: ["pending", "answered", "cancelled", "timeout", "all"], description: "Filter by approval status (default pending)." },
-			taskId: { type: "string", description: "Optional task id filter." },
-		},
-	),
-	tool(
-		"acp_respond",
-		"Answer a pending ACP permission approval with a selected optionId (from acp_approvals) or cancel it.",
-		false,
-		{
-			approvalId: { type: "string", description: "Approval id from acp_approvals / pendingApprovals." },
-			optionId: { type: "string", description: "Option id to select (e.g. an allow_once option)." },
-			cancel: { type: "boolean", description: "Cancel the permission request instead of selecting an option." },
-		},
-		["approvalId"],
+		["action"],
 	),
 ];
 
@@ -144,7 +163,10 @@ function truncateMiddle(text: string, max: number): { text: string; truncated: b
 	if (text.length <= max) return { text, truncated: false };
 	const head = Math.floor(max * 0.45);
 	const tail = max - head;
-	return { text: `${text.slice(0, head)}\n...[truncated ${text.length - max} chars]...\n${text.slice(-tail)}`, truncated: true };
+	return {
+		text: `${text.slice(0, head)}\n...[truncated ${text.length - max} chars]...\n${text.slice(-tail)}`,
+		truncated: true,
+	};
 }
 
 function boundRaw(raw: unknown): unknown {
@@ -177,7 +199,11 @@ function compactEvent(event: TaskEvent): Record<string, unknown> {
 export function summarizeTask(
 	task: PublicTask,
 	pendingApprovals: ApprovalRecord[],
-	options: { cursor?: number; includeEvents?: boolean; maxEvents?: number } = {},
+	options: {
+		cursor?: number;
+		includeEvents?: boolean;
+		maxEvents?: number;
+	} = {},
 ): Record<string, unknown> {
 	const cursor = Math.max(0, Math.floor(options.cursor ?? 0));
 	const includeEvents = options.includeEvents !== false;
@@ -188,8 +214,7 @@ export function summarizeTask(
 	const resultText = task.result ?? task.output ?? "";
 	const result = truncateMiddle(resultText, 12_000);
 	const thinking = task.thinking ? truncateMiddle(task.thinking, 2_000) : undefined;
-	const outcome =
-		task.status === "done" ? "succeeded" : task.status === "error" ? "failed" : task.status === "cancelled" ? "cancelled" : "pending";
+	const outcome = task.status === "done" ? "succeeded" : task.status === "error" ? "failed" : task.status === "cancelled" ? "cancelled" : "pending";
 	return {
 		id: task.id,
 		agent: task.agent,

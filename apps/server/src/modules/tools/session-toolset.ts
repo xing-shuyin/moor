@@ -156,7 +156,7 @@ export interface SessionToolsetOptions {
 	/** Approval middleware; required so no session scope can accidentally run without it. */
 	readonly approval: PluginDef;
 	readonly mcp?: McpService;
-	readonly acp?: { readonly component: AcpComponent; readonly defaultCwd: string };
+	readonly acp?: { readonly component: AcpComponent; readonly defaultCwd: string; readonly conversationId?: string };
 	/** Register the shell tool (default true). */
 	readonly shell?: boolean;
 	/** When set, registers `tool_search` with this on-demand policy and guideline. */
@@ -187,7 +187,7 @@ export function buildSessionToolset(options: SessionToolsetOptions): PluginDef[]
 		}),
 	];
 	if (options.mcp) plugins.push(createMcpToolsPlugin(options.mcp));
-	if (options.acp) plugins.push(createAcpToolsPlugin(options.acp.component, options.acp.defaultCwd));
+	if (options.acp) plugins.push(createAcpToolsPlugin(options.acp.component, options.acp.defaultCwd, options.acp.conversationId));
 	plugins.push(createDisabledToolsGuard(options.disabledTools));
 	if (options.readOnly) plugins.push(createReadOnlyGuard());
 	plugins.push(

@@ -112,27 +112,9 @@ export const PRESET_DEFINITIONS: Record<PresetId, PresetDefinition> = {
 		id: "opencode",
 		title: "OpenCode",
 		description: "OpenCode over its native `opencode acp` stdio server",
-		env: {
-			// Isolated data dir avoids clashing with OpenCode desktop's custom SQLite schema.
-			XDG_DATA_HOME: join(PACKAGE_ROOT, "..", "..", "data", "opencode-cli"),
-			// Provide a Magpie-backed default model without requiring OpenCode account login.
-			OPENCODE_CONFIG_CONTENT: JSON.stringify({
-				// Without an explicit default, OpenCode picks its free model which fails once free quota is exhausted.
-				model: "magpie/kimi-k3.2-flash",
-				provider: {
-					magpie: {
-						name: "Magpie",
-						npm: "@ai-sdk/openai-compatible",
-						options: { baseURL: process.env.MOOR_MAGPIE_BASE_URL || "http://127.0.0.1:3425/v1", apiKey: "magpie-app" },
-						models: {
-							"kimi-k3.2-flash": { name: "Kimi K3.2 Flash", limit: { context: 200000, output: 8192 } },
-						},
-					},
-				},
-			}),
-		},
+		env: {},
 		wrapperNames: ["opencode"],
-		authNote: "Auto-configured with Magpie provider (no OpenCode login needed). Select model `magpie/kimi-k3.2-flash` or change it via Magpie.",
+		authNote: "Uses local opencode auth login and default model. Set model/provider overrides in profile env (e.g. OPENCODE_CONFIG_CONTENT) if needed.",
 		installHint: "Install the OpenCode CLI via `npm install -g opencode-ai` (not only the desktop app).",
 	},
 };

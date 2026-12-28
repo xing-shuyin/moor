@@ -58,7 +58,10 @@ function decodeSegment(segment: string): string {
 	}
 }
 
-export function createGatewayServer(manager: GatewayManager): http.Server {
+export function createGatewayServer(
+	manager: GatewayManager,
+	extraHandler?: (info: { req: IncomingMessage; res: ServerResponse; pathname: string; token: string | null; readBody: () => Promise<Record<string, unknown>> }) => Promise<boolean>,
+): http.Server {
 	const startedAt = Date.now();
 
 	const server = http.createServer((req, res) => {
@@ -85,6 +88,17 @@ export function createGatewayServer(manager: GatewayManager): http.Server {
 			if (method !== "GET") throw new GatewayError(405, "method not allowed");
 			sendJson(res, 200, { ok: true, name: "app-acp-gateway", version: VERSION, uptimeSec: Math.floor((Date.now() - startedAt) / 1000) });
 			return;
+		}
+
+		if (extraHandler) {
+			const handled = await extraHandler({
+				req,
+				res,
+				pathname: url.pathname,
+				token: bearerToken(req),
+				readBody: () => readJsonBody(req),
+			});
+			if (handled) return;
 		}
 
 		if (segments[0] !== "v1") throw new GatewayError(404, "not found");

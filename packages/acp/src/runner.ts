@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { errorMessage } from "./errors.js";
+import { normalizeChatConfigOptions, resolveModelConfigOption } from "./session-config.js";
 import type { GatewayLimits, ProfileConfig, TaskRecord } from "./types.js";
 import { DELEGATE_MCP_NAME, SERVER_NAME, VERSION } from "./version.js";
 
@@ -30,6 +31,7 @@ export interface RunTaskOptions {
 	delegate?: DelegateRuntime;
 	onInit(info: InitInfo): void;
 	onSession(sessionId: string): void;
+	onModelApplied?: (model: string) => void;
 	onUpdate(update: acp.SessionUpdate): void;
 	onPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
 }
@@ -289,6 +291,23 @@ export function runAcpTask(options: RunTaskOptions): RunHandle {
 						sessionId = session.sessionId;
 						options.onSession(session.sessionId);
 						if (cancelReason) throw new Error("task cancelled");
+
+						if (task.model) {
+							let rawConfig = (session.newSessionResponse as { configOptions?: unknown } | null)?.configOptions;
+							let resolved = resolveModelConfigOption(normalizeChatConfigOptions(rawConfig), task.model);
+							if (resolved.currentValue !== resolved.value) {
+								const cfgResult = await ctx.request(acp.methods.agent.session.setConfigOption, {
+									sessionId: session.sessionId,
+									configId: resolved.configId,
+									value: resolved.value,
+								} as never);
+								rawConfig = (cfgResult as { configOptions?: unknown } | null)?.configOptions;
+								if (Array.isArray(rawConfig)) {
+									resolved = resolveModelConfigOption(normalizeChatConfigOptions(rawConfig), resolved.value);
+								}
+							}
+							options.onModelApplied?.(resolved.value);
+						}
 
 						const promptPromise = session.prompt(task.prompt);
 						promptPromise.catch(() => {});

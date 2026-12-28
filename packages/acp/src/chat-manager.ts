@@ -5,6 +5,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { startAcpChatWorker, type ChatWorkerHandle, type StartChatWorkerOptions } from "./chat-runner.js";
 import { defaultHome } from "./config.js";
 import { extractPermissionWarning, normalizeDialectUpdate } from "./dialects.js";
+import { defaultChatBridgeMcpScript } from "./manager.js";
 import { GatewayError, errorMessage } from "./errors.js";
 import type { RunOutcome } from "./runner.js";
 import { normalizeChatConfigOptions } from "./session-config.js";
@@ -13,6 +14,8 @@ import type {
 	AcpChatRecord,
 	ApprovalOption,
 	ChatApprovalRecord,
+	ChatPromptOptions,
+	ChatReplyTarget,
 	ChatTurnRecord,
 	GatewayConfig,
 	PermissionPolicy,
@@ -31,6 +34,9 @@ export interface CreateChatInput {
 	timeoutMs?: number;
 	/** Optional permission policy override for this chat; defaults to the profile's permissionPolicy. */
 	permissionPolicy?: PermissionPolicy;
+	/** Model to select on the ACP session before the first prompt is sent. */
+	model?: string;
+	originConversationId?: string;
 }
 
 export interface RespondChatApprovalInput {
@@ -41,12 +47,16 @@ export interface RespondChatApprovalInput {
 export interface ChatManagerOptions {
 	/** Test/embedding seam: replace the persistent worker factory. */
 	workerFactory?: (options: StartChatWorkerOptions) => ChatWorkerHandle;
+	/** Callback URL for worker-injected chat bridge MCP (set by AcpComponent). */
+	chatBridge?: { baseUrl: () => string | null; registerToken: (chatId: string) => string };
+	/** Invoked when a turn with a replyTo target completes successfully (or errors). */
+	onTurnReply?: (chat: AcpChatRecord, turn: ChatTurnRecord, target: ChatReplyTarget) => void | Promise<void>;
 }
 
 interface ActiveTurnState {
 	chatId: string;
 	turnId: string;
-	cancelReason: "user" | "timeout" | "shutdown" | null;
+	cancelReason: "user" | "timeout" | "shutdown" | "steer" | null;
 	timeout: NodeJS.Timeout | null;
 	timeoutMs: number;
 }
@@ -116,10 +126,13 @@ export class ChatManager {
 	private readonly chatPolicies = new Map<string, PermissionPolicy>();
 	private readonly chatTimeouts = new Map<string, number>();
 	private readonly activeTurns = new Map<string, ActiveTurnState>();
+	private readonly steeringTurns = new Set<string>();
 	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
 	private readonly store: JsonStore<AcpChatRecord[]>;
 	private readonly home: string;
 	private readonly workerFactory: (options: StartChatWorkerOptions) => ChatWorkerHandle;
+	private readonly chatBridge?: ChatManagerOptions["chatBridge"];
+	private readonly onTurnReply?: ChatManagerOptions["onTurnReply"];
 	private saveTimer: NodeJS.Timeout | null = null;
 	private initialized = false;
 	private shuttingDown = false;
@@ -131,6 +144,8 @@ export class ChatManager {
 	) {
 		this.home = home;
 		this.workerFactory = options.workerFactory ?? startAcpChatWorker;
+		this.chatBridge = options.chatBridge;
+		this.onTurnReply = options.onTurnReply;
 		this.store = new JsonStore<AcpChatRecord[]>(resolve(home, "chats.json"), () => []);
 	}
 
@@ -280,11 +295,15 @@ export class ChatManager {
 			.slice(0, max);
 	}
 
+	listAllChats(): AcpChatRecord[] {
+		return [...this.chats.values()];
+	}
+
 	getChat(chatId: string): AcpChatRecord | null {
 		return this.chats.get(chatId) ?? null;
 	}
 
-	createChat(input: CreateChatInput): AcpChatRecord {
+	createChat(input: CreateChatInput & { replyTo?: ChatReplyTarget; mode?: "steer" | "queue"; hops?: number }): AcpChatRecord {
 		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
 		const agent = typeof input.agent === "string" ? input.agent.trim() : "";
 		const prompt = typeof input.prompt === "string" ? input.prompt : "";
@@ -326,13 +345,14 @@ export class ChatManager {
 			cwd,
 			createdAt: now,
 			updatedAt: now,
+			...(input.originConversationId ? { originConversationId: input.originConversationId } : {}),
 			turns: [],
 			approvals: [],
 		};
 		this.chats.set(chat.id, chat);
 		if (policy !== undefined) this.chatPolicies.set(chat.id, policy);
 		if (timeoutMs !== undefined) this.chatTimeouts.set(chat.id, timeoutMs);
-		if (prompt.trim()) this.enqueueTurn(chat, prompt, timeoutMs);
+		if (prompt.trim()) this.enqueueTurn(chat, prompt, input.replyTo ? { replyTo: input.replyTo, mode: input.mode, hops: input.hops } : {});
 		return chat;
 	}
 
@@ -342,9 +362,12 @@ export class ChatManager {
 		if (!profile) throw new GatewayError(400, `unknown agent profile "${chat.agent}"`);
 		const worker = this.ensureWorker(chat, profile);
 		const deadline = Date.now() + timeoutMs;
+		let sessionSeenAt: number | undefined;
 		await new Promise<void>((resolve) => {
 			const check = () => {
-				if (chat.sessionId || (chat.configOptions && chat.configOptions.length > 0) || Date.now() >= deadline) {
+				if (chat.sessionId && sessionSeenAt === undefined) sessionSeenAt = Date.now();
+				const graceElapsed = sessionSeenAt !== undefined && Date.now() - sessionSeenAt >= 1500;
+				if ((chat.configOptions && chat.configOptions.length > 0) || graceElapsed || Date.now() >= deadline) {
 					resolve();
 					return;
 				}
@@ -358,23 +381,50 @@ export class ChatManager {
 		return chat;
 	}
 
-	sendPrompt(chatId: string, promptRaw: string): AcpChatRecord {
+	sendPrompt(chatId: string, promptRaw: string, options: ChatPromptOptions = {}): AcpChatRecord {
 		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
 		const chat = this.requireChat(chatId);
 		const prompt = typeof promptRaw === "string" ? promptRaw : "";
 		if (!prompt.trim()) throw new GatewayError(400, 'missing required field "prompt"');
-		if (chat.turns.some((turn) => turn.status === "queued" || turn.status === "running")) {
-			throw new GatewayError(409, "chat is busy; wait for the current turn to finish or cancel it");
-		}
 		if (chat.turns.length === 0 && chat.title === "新 ACP 对话") chat.title = titleFromPrompt(prompt);
-		this.enqueueTurn(chat, prompt);
+
+		const mode = options.mode ?? "steer";
+		if (mode === "queue") {
+			this.enqueueTurn(chat, prompt, options);
+			return chat;
+		}
+		// steer: run right after the currently running turn (interrupting it); jump ahead of other queued prompts.
+		const running = chat.turns.find((item) => item.status === "running");
+		this.enqueueTurn(chat, prompt, options, true);
+		if (running) this.cancelTurnForSteer(chat, running);
 		return chat;
+	}
+
+	private cancelTurnForSteer(chat: AcpChatRecord, turn: ChatTurnRecord): void {
+		const state = this.activeTurns.get(turn.id);
+		if (!state || state.cancelReason) return;
+		state.cancelReason = "steer";
+		this.steeringTurns.add(turn.id);
+		this.cancelPendingApprovalsForTurn(chat, turn);
+		this.emitTurn(chat, turn, { kind: "cancel_requested", status: "cancelling", text: "steer: interrupted by newer message" });
+		this.workers.get(chat.id)?.cancel();
+		this.scheduleSave();
 	}
 
 	cancelChat(chatId: string): AcpChatRecord {
 		const chat = this.requireChat(chatId);
-		const turn = [...chat.turns].reverse().find((item) => item.status === "queued" || item.status === "running");
+		const turn = [...chat.turns].reverse().find((item) => item.status === "running") ?? [...chat.turns].reverse().find((item) => item.status === "queued");
 		if (!turn) return chat;
+		if (turn.status === "queued") {
+			turn.status = "cancelled";
+			turn.stopReason = "cancelled";
+			turn.finishedAt = Date.now();
+			turn.result = turn.output;
+			this.emitTurn(chat, turn, { kind: "task_cancelled", status: "cancelled", text: "queued turn cancelled" });
+			this.scheduleSave();
+			this.pumpChatQueue(chat.id);
+			return chat;
+		}
 		const state = this.activeTurns.get(turn.id);
 		if (!state || state.cancelReason) return chat;
 		state.cancelReason = "user";
@@ -406,6 +456,9 @@ export class ChatManager {
 		}
 		const normalized = normalizeChatConfigOptions(rawOptions);
 		if (normalized.length > 0) chat.configOptions = normalized;
+		if (typeof value === "string" && (id === "model" || normalized.find((o) => o.id === id)?.category === "model")) {
+			chat.model = value;
+		}
 		chat.updatedAt = Date.now();
 		this.scheduleSave();
 		return chat;
@@ -492,45 +545,83 @@ export class ChatManager {
 	// ---------------------------------------------------------------------
 	// Turn execution
 
-	private enqueueTurn(chat: AcpChatRecord, prompt: string, timeoutOverrideMs?: number): void {
+	private enqueueTurn(chat: AcpChatRecord, prompt: string, options: ChatPromptOptions = {}, front = false): void {
 		const now = Date.now();
 		const turn: ChatTurnRecord = {
 			id: newId("turn"),
 			prompt,
-			status: "running",
+			status: "queued",
 			createdAt: now,
-			startedAt: now,
 			output: "",
 			thinking: "",
 			tools: [],
 			events: [],
+			...(options.replyTo ? { replyTo: options.replyTo } : {}),
+			...(options.hops !== undefined ? { hops: options.hops } : {}),
+			...(options.mode ? { deliveryMode: options.mode } : {}),
 		};
 		chat.turns.push(turn);
+		if (front) {
+			// Place before any other queued turns (but after completed/running ones).
+			chat.turns = chat.turns.filter((t) => t.id !== turn.id);
+			const firstQueued = chat.turns.findIndex((t) => t.status === "queued");
+			if (firstQueued < 0) chat.turns.push(turn);
+			else chat.turns.splice(firstQueued, 0, turn);
+		}
 		chat.updatedAt = now;
-		this.emitTurn(chat, turn, { kind: "task_started", status: "running", text: `started on ${chat.agent}` });
+		this.scheduleSave();
+		this.pumpChatQueue(chat.id);
+	}
 
-		const timeoutMs = timeoutOverrideMs ?? this.chatTimeouts.get(chat.id) ?? this.config.limits.taskTimeoutMs;
-		const state: ActiveTurnState = { chatId: chat.id, turnId: turn.id, cancelReason: null, timeout: null, timeoutMs };
+	private pumpChatQueue(chatId: string): void {
+		const chat = this.chats.get(chatId);
+		if (!chat || this.shuttingDown) return;
+		if (chat.turns.some((t) => t.status === "running")) return;
+		const next = chat.turns.find((t) => t.status === "queued");
+		if (!next) return;
+		const now = Date.now();
+		next.status = "running";
+		next.startedAt = now;
+		this.emitTurn(chat, next, { kind: "task_started", status: "running", text: `started on ${chat.agent}` });
+
+		const timeoutMs = this.chatTimeouts.get(chat.id) ?? this.config.limits.taskTimeoutMs;
+		const state: ActiveTurnState = { chatId: chat.id, turnId: next.id, cancelReason: null, timeout: null, timeoutMs };
 		state.timeout = setTimeout(() => {
-			const current = this.activeTurns.get(turn.id);
+			const current = this.activeTurns.get(next.id);
 			if (!current || current.cancelReason) return;
 			current.cancelReason = "timeout";
-			this.cancelPendingApprovalsForTurn(chat, turn);
+			this.cancelPendingApprovalsForTurn(chat, next);
 			this.workers.get(chat.id)?.cancel();
 		}, timeoutMs);
 		state.timeout.unref?.();
-		this.activeTurns.set(turn.id, state);
+		this.activeTurns.set(next.id, state);
 		this.scheduleSave();
-		void this.runTurn(chat, turn).catch((error) => console.error(`[acp-gateway] chat turn failed: ${errorMessage(error)}`));
+		void this.runTurn(chat, next).catch((error) => console.error(`[acp-gateway] chat turn failed: ${errorMessage(error)}`));
 	}
 
 	private ensureWorker(chat: AcpChatRecord, profile: ProfileConfig, turn?: ChatTurnRecord): ChatWorkerHandle {
 		const existing = this.workers.get(chat.id);
 		if (existing) return existing;
+		const bridgeToken = this.chatBridge?.registerToken(chat.id);
+		const bridgeBase = this.chatBridge?.baseUrl();
+		const bridgeScript = defaultChatBridgeMcpScript();
+		const extraMcpServers = bridgeToken && bridgeBase
+			? [{
+					name: "acp-bridge",
+					command: process.execPath,
+					args: [bridgeScript],
+					env: [
+						{ name: "ACP_CHAT_BRIDGE_URL", value: bridgeBase },
+						{ name: "ACP_CHAT_BRIDGE_TOKEN", value: bridgeToken },
+					],
+				}]
+			: undefined;
 		const worker = this.workerFactory({
 			agent: profile.id,
 			profile,
 			cwd: chat.cwd,
+			...(chat.model ? { model: chat.model } : {}),
+			...(extraMcpServers ? { extraMcpServers } : {}),
 			onInit: (info) => {
 				chat.protocolVersion = info.protocolVersion;
 				if (turn) {
@@ -604,11 +695,11 @@ export class ChatManager {
 			if (result.ok) turn.stopReason = result.outcome.stopReason;
 			turn.result = turn.output;
 			this.emitTurn(chat, turn, { kind: "task_failed", status: "error", text: turn.error });
-		} else if (reason === "user") {
+		} else if (reason === "user" || reason === "steer") {
 			turn.status = "cancelled";
-			turn.stopReason = result.ok ? result.outcome.stopReason : "cancelled";
+			turn.stopReason = reason === "steer" ? "steer" : result.ok ? result.outcome.stopReason : "cancelled";
 			turn.result = turn.output;
-			this.emitTurn(chat, turn, { kind: "task_cancelled", status: "cancelled", text: "turn cancelled" });
+			this.emitTurn(chat, turn, { kind: "task_cancelled", status: "cancelled", text: reason === "steer" ? "turn interrupted by steer message" : "turn cancelled" });
 		} else if (reason === "shutdown") {
 			turn.status = "cancelled";
 			turn.stopReason = "cancelled";
@@ -627,6 +718,22 @@ export class ChatManager {
 			this.emitTurn(chat, turn, { kind: "task_finished", status: "done", text: `stopReason=${result.outcome.stopReason}` });
 		}
 		this.scheduleSave();
+		this.pumpChatQueue(chat.id);
+		this.dispatchTurnReply(chat, turn);
+	}
+
+	private dispatchTurnReply(chat: AcpChatRecord, turn: ChatTurnRecord): void {
+		const target = turn.replyTo;
+		if (!target || !this.onTurnReply) return;
+		const wasSteered = turn.status === "cancelled" && turn.stopReason === "steer";
+		this.steeringTurns.delete(turn.id);
+		if (wasSteered) return;
+		const replyText = (turn.result || turn.output || "").trim();
+		if (!replyText && turn.status === "done") return;
+		const body = replyText || (turn.error ? `(peer error: ${turn.error})` : "(peer finished without a text reply)");
+		Promise.resolve(this.onTurnReply(chat, { ...turn, result: body }, target)).catch((error) => {
+			console.warn(`[acp-gateway] auto-reply delivery failed: ${errorMessage(error)}`);
+		});
 	}
 
 	// ---------------------------------------------------------------------
@@ -832,6 +939,7 @@ export class ChatManager {
 
 	// ---------------------------------------------------------------------
 	// Persistence / lifecycle
+
 
 	private scheduleSave(): void {
 		if (!this.initialized) return;

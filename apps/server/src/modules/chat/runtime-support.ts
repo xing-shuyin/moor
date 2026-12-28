@@ -100,7 +100,7 @@ export function createMcpToolsPlugin(mcp: McpService): PluginDef {
 }
 
 /** Built-in ACP component tools (Claude Code / Codex / Agy) registered directly — no MCP transport. */
-export function createAcpToolsPlugin(acp: AcpComponent, defaultCwd: string): PluginDef {
+export function createAcpToolsPlugin(acp: AcpComponent, defaultCwd: string, conversationId?: string): PluginDef {
 	return {
 		id: "host-acp-tools",
 		requires: ["tools"],
@@ -116,7 +116,7 @@ export function createAcpToolsPlugin(acp: AcpComponent, defaultCwd: string): Plu
 						readOnly: tool.readOnly,
 						async execute(args) {
 							try {
-								const res = await acp.execute(tool.name, args, { defaultCwd });
+								const res = await acp.execute(tool.name, args, { defaultCwd, ...(conversationId ? { conversationId } : {}) });
 								return textResult(res.text, Boolean(res.isError));
 							} catch (error) {
 								return textResult(

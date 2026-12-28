@@ -74,6 +74,8 @@ export interface TaskRecord {
 	prompt: string;
 	cwd: string;
 	status: TaskStatus;
+	/** Requested model for session/new (applied before first prompt). */
+	model?: string;
 	parentTaskId?: string;
 	depth: number;
 	sessionId?: string;
@@ -140,6 +142,18 @@ export interface ChatApprovalRecord {
 	response?: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
 }
 
+export type ChatReplyTarget =
+	| { kind: "chat"; chatId: string }
+	| { kind: "conversation"; conversationId: string };
+
+export interface ChatPromptOptions {
+	/** steer (default): interrupt a running turn with session/cancel and run this prompt next. queue: append after current turn. */
+	mode?: "steer" | "queue";
+	/** Where the agent's completed reply is automatically delivered. */
+	replyTo?: ChatReplyTarget;
+	hops?: number;
+}
+
 export interface ChatTurnRecord {
 	id: string;
 	prompt: string;
@@ -156,6 +170,9 @@ export interface ChatTurnRecord {
 	stopReason?: string;
 	error?: string;
 	result?: string;
+	replyTo?: ChatReplyTarget;
+	hops?: number;
+	deliveryMode?: "steer" | "queue";
 }
 
 /** One selectable value of an ACP session config option (model / effort / mode ...). */
@@ -186,8 +203,12 @@ export interface AcpChatRecord {
 	cwd: string;
 	createdAt: number;
 	updatedAt: number;
+	/** Main conversation that spawned this chat (used by bridge tools to reach the main conversation). */
+	originConversationId?: string;
 	sessionId?: string;
 	protocolVersion?: number;
+	/** Requested model to apply before the first prompt of a new session. */
+	model?: string;
 	/** Latest session config options reported by the ACP agent (model / effort / mode ...). */
 	configOptions?: ChatConfigOption[];
 	turns: ChatTurnRecord[];

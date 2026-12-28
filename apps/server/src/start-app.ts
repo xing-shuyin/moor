@@ -105,7 +105,23 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const importService = new ImportService({ dataDir: config.dataDir, db: database, conversations, workspaces });
 	const magpie = options.magpie ?? new MagpieService(events);
 	const attachments = new AttachmentsService({ workspaces, magpie });
-	const acp = new AcpComponent({ dataDir: resolve(config.dataDir, "acp") });
+	const acp = new AcpComponent({
+		dataDir: resolve(config.dataDir, "acp"),
+		notifyConversation: async (conversationId, message) => {
+			await chat.notifyConversation(conversationId, { kind: "link", title: message.title, body: message.body });
+		},
+		claimFiles: async (input, actor) => {
+			const workspaceId = actor.workspaceId || "default";
+			const res = await parallel.claimFiles({ id: actor.id, title: actor.title, workspaceId, root: actor.root }, input);
+			const text = res.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+			return { text };
+		},
+		resolveWorkspaceId: async (root) => {
+			const list = await workspaces.list();
+			const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+			return list.find((w) => norm(w.path) === norm(root))?.id;
+		},
+	});
 	const claims = new FileClaimService();
 	const parallel = new ParallelWorkCoordinator(claims);
 	const plugins = new PluginManager({ dataDir: config.dataDir, pluginsDir: config.pluginsDir, eventBus: events });

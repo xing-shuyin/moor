@@ -373,7 +373,7 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 		readOnly: permission === "readonly",
 		approval: approvalPlugin,
 		mcp: input.mcp,
-		...(input.acp ? { acp: { component: input.acp, defaultCwd: input.root } } : {}),
+		...(input.acp ? { acp: { component: input.acp, defaultCwd: input.root, conversationId: input.conversationId } } : {}),
 		deferred,
 		hooks: input.hooks,
 		hostTools,

@@ -2,8 +2,10 @@ import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "n
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { errorMessage } from "./errors.js";
+import { normalizeChatConfigOptions, resolveModelConfigOption } from "./session-config.js";
 import { childEnvironment, killProcessTree, spawnSpec, type InitInfo, type RunOutcome } from "./runner.js";
 import type { ProfileConfig } from "./types.js";
+import { ACP_BRIDGE_SESSION_GUIDE } from "./chat-bridge-mcp.mjs";
 import { SERVER_NAME, VERSION } from "./version.js";
 
 export interface ChatWorkerJob {
@@ -18,8 +20,11 @@ export interface StartChatWorkerOptions {
 	cwd: string;
 	onInit?: (info: InitInfo) => void;
 	onSession?: (sessionId: string) => void;
+	extraMcpServers?: Array<{ name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }>;
 	/** Called with the initial session `configOptions` and after every config-option change. */
 	onConfigOptions?: (options: unknown) => void;
+	/** Model to select via session/set_config_option before the first prompt. */
+	model?: string;
 }
 
 export interface ChatWorkerHandle {
@@ -156,6 +161,7 @@ export function startAcpChatWorker(options: StartChatWorkerOptions): ChatWorkerH
 		return configOptions;
 	};
 
+
 	const cancel = () => {
 		if (cancelRequested || closing) return;
 		cancelRequested = true;
@@ -282,11 +288,28 @@ export function startAcpChatWorker(options: StartChatWorkerOptions): ChatWorkerH
 						.filter((id) => id.length > 0)
 				: [];
 			try {
-				const session = await ctx.buildSession({ cwd: options.cwd, mcpServers: [] }).start();
+				const supportsSystemPrompt = Boolean(init.agentCapabilities?.sessionCapabilities?.systemPrompt);
+				const mcpList = options.extraMcpServers ?? [];
+				const session = await ctx.buildSession({ cwd: options.cwd, mcpServers: mcpList, ...(supportsSystemPrompt && mcpList.length > 0 ? { systemPrompt: { mode: "append" as const, content: [{ type: "text", text: ACP_BRIDGE_SESSION_GUIDE }] } } : {}) }).start();
 				sessionId = session.sessionId;
 				options.onSession?.(session.sessionId);
-				const initialConfigOptions = (session.newSessionResponse as { configOptions?: unknown } | null)?.configOptions;
-				if (Array.isArray(initialConfigOptions)) options.onConfigOptions?.(initialConfigOptions);
+				let currentConfigOptions = (session.newSessionResponse as { configOptions?: unknown } | null)?.configOptions;
+				if (Array.isArray(currentConfigOptions)) options.onConfigOptions?.(currentConfigOptions);
+				if (options.model && !cancelRequested) {
+					const resolved = resolveModelConfigOption(normalizeChatConfigOptions(currentConfigOptions), options.model);
+					if (resolved.currentValue !== resolved.value) {
+						const cfgResult = await ctx.request(acp.methods.agent.session.setConfigOption, {
+							sessionId: session.sessionId,
+							configId: resolved.configId,
+							value: resolved.value,
+						} as never);
+						const nextConfigOptions = (cfgResult as { configOptions?: unknown } | null)?.configOptions;
+						if (Array.isArray(nextConfigOptions)) {
+							currentConfigOptions = nextConfigOptions;
+							options.onConfigOptions?.(nextConfigOptions);
+						}
+					}
+				}
 				markSessionReady();
 				if (closing) throw new Error("chat worker closed");
 				if (cancelRequested) throw new Error("task cancelled");
