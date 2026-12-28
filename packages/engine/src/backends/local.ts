@@ -183,12 +183,32 @@ export class LocalExecutionBackend implements ExecutionBackend {
 				return { next: combined.subarray(combined.length - MAX_OUTPUT_BYTES), truncated: true };
 			};
 
+			let idleTimedOut = false;
+			const idleTimeoutMs = opts.idleTimeoutMs && opts.idleTimeoutMs > 0 ? opts.idleTimeoutMs : undefined;
+			let idleTimer: ReturnType<typeof setTimeout> | undefined;
+			const armIdleTimer = () => {
+				if (!idleTimeoutMs) return;
+				if (idleTimer) clearTimeout(idleTimer);
+				idleTimer = setTimeout(() => {
+					if (settled) return;
+					idleTimedOut = true;
+					aborted = true;
+					terminateAndScheduleSettle();
+				}, idleTimeoutMs);
+				idleTimer.unref?.();
+			};
+			armIdleTimer();
+
 			child.stdout.on("data", (buf: Buffer) => {
+				if (!settled) armIdleTimer();
+				opts.onActivity?.();
 				const res = appendBounded(stdout, buf);
 				stdout = res.next;
 				if (res.truncated) stdoutTruncated = true;
 			});
 			child.stderr.on("data", (buf: Buffer) => {
+				if (!settled) armIdleTimer();
+				opts.onActivity?.();
 				const res = appendBounded(stderr, buf);
 				stderr = res.next;
 				if (res.truncated) stderrTruncated = true;
@@ -250,6 +270,7 @@ export class LocalExecutionBackend implements ExecutionBackend {
 				if (settled) return;
 				settled = true;
 				clearTimeout(timer);
+				if (idleTimer) clearTimeout(idleTimer);
 				if (forceTimer) clearTimeout(forceTimer);
 				if (hardCapTimer) clearTimeout(hardCapTimer);
 				signal?.removeEventListener("abort", onAbort);
@@ -261,6 +282,7 @@ export class LocalExecutionBackend implements ExecutionBackend {
 					stderr: stderrTruncated ? `[...stderr truncated to last 50KB...]\n${finalStderr}` : finalStderr,
 					timedOut,
 					aborted,
+					...(idleTimedOut ? { idleTimedOut: true } : {}),
 				});
 			};
 

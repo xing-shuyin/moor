@@ -108,7 +108,7 @@ function toContentBlocks(blocks: readonly CoreContentBlock[]): ContentBlock[] {
 	const out: ContentBlock[] = [];
 	for (const block of blocks) {
 		if (block.type === "text") out.push({ type: "text", text: block.text });
-		else if (block.type === "thinking") out.push({ type: "thinking", thinking: block.thinking });
+		else if (block.type === "thinking") out.push({ type: "thinking", thinking: block.thinking, ...(block.durationMs !== undefined ? { durationMs: block.durationMs } : {}) });
 		else if (block.type === "tool_call") out.push({ type: "tool_call", callId: block.callId, name: block.name, args: block.args ?? {} });
 		else if (block.type === "image") out.push({ type: "image", data: block.data, mimeType: block.mimeType });
 	}

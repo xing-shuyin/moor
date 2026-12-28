@@ -10,6 +10,10 @@ import {
 	createFetchToolPlugin,
 	createFileClaimPlugin,
 	createFsToolsPlugin,
+	createCheckpointPlugin,
+	createLspToolsPlugin,
+	createPostEditHooksPlugin,
+	createStopGatePlugin,
 	localMtimeOf,
 	createMemoryToolPlugin,
 	createModelListPlugin,
@@ -161,6 +165,8 @@ export interface SessionToolsetOptions {
 	readonly hostTools?: SessionHostToolOptions;
 	/** Appended after all built-in groups (session-specific tools such as auto-mode tools). */
 	readonly extraPlugins?: readonly PluginDef[];
+	/** Enable the Stop hook typecheck gate (default off in embedded hosts unless opted in). */
+	readonly enableStopGate?: boolean;
 }
 
 /**
@@ -231,6 +237,8 @@ export function buildSessionToolset(options: SessionToolsetOptions): PluginDef[]
 	if (hostTools.links) plugins.push(createConversationLinkPlugin(hostTools.links));
 	if (hostTools.claimFiles) plugins.push(createFileClaimPlugin(hostTools.claimFiles));
 	if (hostTools.fileProduction) plugins.push(createFileProductionPlugin(hostTools.fileProduction));
+	plugins.push(createCheckpointPlugin(), createLspToolsPlugin(), createPostEditHooksPlugin());
+	if (options.enableStopGate !== false) plugins.push(createStopGatePlugin());
 	if (options.extraPlugins?.length) plugins.push(...options.extraPlugins);
 	return plugins;
 }

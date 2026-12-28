@@ -13,7 +13,7 @@
 	backdrop-filter: blur(18px) saturate(145%);
 	-webkit-backdrop-filter: blur(18px) saturate(145%);
 	position: relative;
-	z-index: 60;
+	z-index: var(--z-chrome);
 }
 .topbar-left,
 .topbar-right {

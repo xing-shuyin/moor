@@ -8,7 +8,7 @@ import { SettingsService } from "./service.js";
 
 describe("access token auth", () => {
 	async function makeSettings() {
-		const dir = await mkdtemp(join(tmpdir(), "keel-auth-"));
+		const dir = await mkdtemp(join(tmpdir(), "moor-auth-"));
 		return new SettingsService(openAppDatabase(dir).db);
 	}
 
@@ -39,9 +39,9 @@ describe("access token auth", () => {
 	});
 
 	it("reads cookie and bearer headers", () => {
-		expect(readAccessCookie("foo=1; keel_access=my%20token; bar=2")).toBe("my token");
-		expect(extractRequestToken({ authorization: "Bearer tok-1", cookie: "keel_access=tok-2" })).toBe("tok-1");
-		expect(extractRequestToken({ cookie: "keel_access=tok-2" })).toBe("tok-2");
+		expect(readAccessCookie("foo=1; moor_access=my%20token; bar=2")).toBe("my token");
+		expect(extractRequestToken({ authorization: "Bearer tok-1", cookie: "moor_access=tok-2" })).toBe("tok-1");
+		expect(extractRequestToken({ cookie: "moor_access=tok-2" })).toBe("tok-2");
 		expect(extractRequestToken({})).toBeNull();
 	});
 });

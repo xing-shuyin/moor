@@ -48,7 +48,7 @@ function fakeManager(pluginsDir: string) {
 
 describe("plugin management routes security", () => {
 	it("rejects cross-site Origin and Sec-Fetch-Site on all mutating routes", async () => {
-		const dir = await mkdtemp(path.join(os.tmpdir(), "keel-plug-"));
+		const dir = await mkdtemp(path.join(os.tmpdir(), "moor-plug-"));
 		cleanups.push(() => rm(dir, { recursive: true, force: true }));
 		const mgr = fakeManager(path.join(dir, "plugins"));
 		const app = express();
@@ -103,7 +103,7 @@ describe("plugin management routes security", () => {
 	});
 
 	it("rejects invalid or self-copying sourcePath on install", async () => {
-		const dir = await mkdtemp(path.join(os.tmpdir(), "keel-plug-"));
+		const dir = await mkdtemp(path.join(os.tmpdir(), "moor-plug-"));
 		cleanups.push(() => rm(dir, { recursive: true, force: true }));
 		const pluginsDir = path.join(dir, "plugins");
 		await mkdir(pluginsDir, { recursive: true });
@@ -194,7 +194,7 @@ describe("plugin management routes security", () => {
 
 describe("plugin management routes response contracts", () => {
 	it("returns bare arrays for GET /api/plugins and POST /api/plugins/install (loader contract)", async () => {
-		const dir = await mkdtemp(path.join(os.tmpdir(), "keel-plug-contract-"));
+		const dir = await mkdtemp(path.join(os.tmpdir(), "moor-plug-contract-"));
 		cleanups.push(() => rm(dir, { recursive: true, force: true }));
 		const src = path.join(dir, "source");
 		await mkdir(src, { recursive: true });
@@ -221,7 +221,7 @@ describe("plugin management routes response contracts", () => {
 
 describe("plugin data clear and reload-scan routes", () => {
 	it("clears data only for non-active known plugins and reloads scan", async () => {
-		const dir = await mkdtemp(path.join(os.tmpdir(), "keel-plug-clear-"));
+		const dir = await mkdtemp(path.join(os.tmpdir(), "moor-plug-clear-"));
 		cleanups.push(() => rm(dir, { recursive: true, force: true }));
 		const mgr = fakeManager(path.join(dir, "plugins"));
 		(mgr.listInfos as unknown as ReturnType<typeof vi.fn>).mockReturnValue([

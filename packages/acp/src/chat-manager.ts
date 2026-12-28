@@ -24,7 +24,8 @@ import type {
 
 export interface CreateChatInput {
 	agent: string;
-	prompt: string;
+	/** Omit to pre-create the session (start worker + session/new) without running a first turn. */
+	prompt?: string;
 	cwd?: string;
 	/** Optional per-chat turn timeout override (ms); defaults to config.limits.taskTimeoutMs. */
 	timeoutMs?: number;
@@ -273,7 +274,10 @@ export class ChatManager {
 
 	listChats(limit = 100): AcpChatRecord[] {
 		const max = Math.min(Math.max(Math.floor(Number.isFinite(limit) ? limit : 100), 1), CHAT_LIMIT_MAX);
-		return [...this.chats.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, max);
+		return [...this.chats.values()]
+			.filter((chat) => chat.turns.length > 0)
+			.sort((a, b) => b.updatedAt - a.updatedAt)
+			.slice(0, max);
 	}
 
 	getChat(chatId: string): AcpChatRecord | null {
@@ -290,7 +294,6 @@ export class ChatManager {
 			const ids = this.config.profiles.map((item) => item.id).join(", ") || "none configured";
 			throw new GatewayError(400, `unknown agent profile "${agent}" (available: ${ids})`);
 		}
-		if (!prompt.trim()) throw new GatewayError(400, 'missing required field "prompt"');
 
 		const base = resolve(this.config.cwd);
 		const requested = typeof input.cwd === "string" && input.cwd.trim() ? input.cwd.trim() : profile.cwd ? profile.cwd : base;
@@ -319,7 +322,7 @@ export class ChatManager {
 		const chat: AcpChatRecord = {
 			id: newId("chat"),
 			agent: profile.id,
-			title: titleFromPrompt(prompt),
+			title: prompt.trim() ? titleFromPrompt(prompt) : "新 ACP 对话",
 			cwd,
 			createdAt: now,
 			updatedAt: now,
@@ -329,7 +332,29 @@ export class ChatManager {
 		this.chats.set(chat.id, chat);
 		if (policy !== undefined) this.chatPolicies.set(chat.id, policy);
 		if (timeoutMs !== undefined) this.chatTimeouts.set(chat.id, timeoutMs);
-		this.enqueueTurn(chat, prompt, timeoutMs);
+		if (prompt.trim()) this.enqueueTurn(chat, prompt, timeoutMs);
+		return chat;
+	}
+
+	/** Pre-start the chat's worker so `session/new` configOptions (model picker) arrive before the first prompt. */
+	async prepareChat(chat: AcpChatRecord, timeoutMs = 30_000): Promise<AcpChatRecord> {
+		const profile = this.getProfile(chat.agent);
+		if (!profile) throw new GatewayError(400, `unknown agent profile "${chat.agent}"`);
+		const worker = this.ensureWorker(chat, profile);
+		const deadline = Date.now() + timeoutMs;
+		await new Promise<void>((resolve) => {
+			const check = () => {
+				if (chat.sessionId || (chat.configOptions && chat.configOptions.length > 0) || Date.now() >= deadline) {
+					resolve();
+					return;
+				}
+				setTimeout(check, 100);
+			};
+			void worker.closed.then(() => resolve());
+			check();
+		});
+		chat.updatedAt = Date.now();
+		this.scheduleSave();
 		return chat;
 	}
 
@@ -341,6 +366,7 @@ export class ChatManager {
 		if (chat.turns.some((turn) => turn.status === "queued" || turn.status === "running")) {
 			throw new GatewayError(409, "chat is busy; wait for the current turn to finish or cancel it");
 		}
+		if (chat.turns.length === 0 && chat.title === "新 ACP 对话") chat.title = titleFromPrompt(prompt);
 		this.enqueueTurn(chat, prompt);
 		return chat;
 	}

@@ -66,6 +66,34 @@ test("preset builder uses detected local adapters, npx fallback, env inference a
 	assert.equal(agyPlatform.profile.env?.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
 
 	assert.throws(() => buildPresetProfile("agy", null), /Antigravity \(agy\) preset not found/);
+
+	assert.equal(normalizePresetId("Kimi"), "kimi");
+	assert.equal(normalizePresetId("kimi-code"), "kimi");
+	assert.equal(normalizePresetId("kimi acp"), null);
+
+	const kimi = buildPresetProfile(
+		"kimi",
+		{ command: "C:/Users/c/.kimi-code/bin/kimi.exe", args: ["acp"], source: "known-path", path: "C:/Users/c/.kimi-code/bin/kimi.exe" },
+		{ policy: "ask" },
+	);
+	assert.deepEqual(kimi.profile, {
+		id: "kimi",
+		name: "Kimi Code CLI",
+		description: "Moonshot Kimi Code CLI over its native `kimi acp` stdio server",
+		command: "C:/Users/c/.kimi-code/bin/kimi.exe",
+		args: ["acp"],
+		permissionPolicy: "ask",
+	});
+	assert.equal(kimi.profile.authMethodId, undefined);
+	assert.equal(kimi.profile.dialect, undefined);
+	assert.equal(kimi.profile.env, undefined);
+	assert.deepEqual(kimi.warnings, []);
+
+	const kimiCustom = buildPresetProfile("kimi", null, { command: "C:/custom/kimi.exe", args: ["acp"] });
+	assert.equal(kimiCustom.profile.command, "C:/custom/kimi.exe");
+	assert.deepEqual(kimiCustom.profile.args, ["acp"]);
+
+	assert.throws(() => buildPresetProfile("kimi", null), /Kimi Code CLI preset not found/);
 	assert.match(PRESET_DEFINITIONS.agy.authNote, /agy login/);
 });
 

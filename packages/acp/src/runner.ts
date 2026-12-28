@@ -77,10 +77,14 @@ export function childEnvironment(profile: ProfileConfig): NodeJS.ProcessEnv {
 }
 
 function buildDelegateServer(delegate: DelegateRuntime): acp.McpServerStdio {
+	// In a SEA binary process.execPath is Moor itself, so run the extracted script
+	// through the user's Node runtime instead of re-launching Moor's server entry.
+	const seaScript = process.env.MOOR_DELEGATE_MCP_SCRIPT?.trim();
+	const nodeBin = process.env.MOOR_NODE_BIN?.trim() || "node";
 	return {
 		name: DELEGATE_MCP_NAME,
-		command: process.execPath,
-		args: [delegate.mcpScript],
+		command: seaScript ? nodeBin : process.execPath,
+		args: [seaScript || delegate.mcpScript],
 		env: [
 			{ name: "ACP_GATEWAY_URL", value: delegate.url },
 			{ name: "ACP_GATEWAY_DELEGATE_TOKEN", value: delegate.token },

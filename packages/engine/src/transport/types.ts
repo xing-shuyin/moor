@@ -16,7 +16,7 @@ export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhi
 
 export type CoreContentBlock =
 	| { readonly type: "text"; readonly text: string }
-	| { readonly type: "thinking"; readonly thinking: string }
+	| { readonly type: "thinking"; readonly thinking: string; readonly durationMs?: number }
 	| {
 			readonly type: "tool_call";
 			readonly callId: string;

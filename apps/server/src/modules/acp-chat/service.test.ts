@@ -56,6 +56,10 @@ function fakeSource(overrides: Partial<AcpChatSource> = {}): AcpChatSource & { c
 	const calls: Array<Record<string, unknown>> = [];
 	return {
 		calls,
+		async prepareChat(chatId: string) {
+			calls.push({ method: "prepareChat", chatId });
+			return CHAT;
+		},
 		async listProfiles() {
 			calls.push({ method: "listProfiles" });
 			return AGENTS;
@@ -70,7 +74,7 @@ function fakeSource(overrides: Partial<AcpChatSource> = {}): AcpChatSource & { c
 		},
 		async createChat(input) {
 			calls.push({ method: "createChat", input });
-			return { ...CHAT, id: "chat_new", title: input.prompt, agent: input.agent };
+			return { ...CHAT, id: "chat_new", title: input.prompt ?? "新 ACP 对话", agent: input.agent };
 		},
 		async sendChatPrompt(chatId, prompt) {
 			calls.push({ method: "sendChatPrompt", chatId, prompt });
@@ -259,9 +263,19 @@ describe("ACP chat routes", () => {
 		const invalid = await fetch(`${baseUrl}/api/acp/chats`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ agent: "claude" }),
+			body: JSON.stringify({ prompt: "hi" }),
 		});
 		expect(invalid.status).toBe(400);
+
+		const prewarm = await fetch(`${baseUrl}/api/acp/chats`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ agent: "claude" }),
+		});
+		expect(prewarm.status).toBe(201);
+		const prepared = await fetch(`${baseUrl}/api/acp/chats/chat_new/prepare`, { method: "POST" });
+		expect(prepared.status).toBe(200);
+		expect(acp.calls).toContainEqual({ method: "prepareChat", chatId: "chat_new" });
 
 		const created = await fetch(`${baseUrl}/api/acp/chats`, {
 			method: "POST",

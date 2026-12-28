@@ -8,6 +8,7 @@ export type AcpChatSource = Pick<
 	| "listChats"
 	| "getChat"
 	| "createChat"
+	| "prepareChat"
 	| "sendChatPrompt"
 	| "cancelChat"
 	| "respondChatApproval"
@@ -112,8 +113,12 @@ export class AcpChatService {
 		return { chat };
 	}
 
-	async create(input: { agent: string; prompt: string; cwd?: string }): Promise<AcpChatDetailResult> {
+	async create(input: { agent: string; prompt?: string; cwd?: string }): Promise<AcpChatDetailResult> {
 		return { chat: await this.acp.createChat(input) };
+	}
+
+	async prepare(chatId: string): Promise<AcpChatDetailResult> {
+		return { chat: await this.acp.prepareChat(chatId.trim()) };
 	}
 
 	async sendPrompt(chatId: string, prompt: string): Promise<AcpChatDetailResult> {

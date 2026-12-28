@@ -10,7 +10,7 @@ export interface PluginStudioOptions {
 }
 
 export const PLUGIN_STUDIO_GUIDELINE = [
-	"You can create live UI/tool plugins for Keel dynamically (DeepSeek-Harness style) WITHOUT compiling, bundling, or refreshing the page.",
+	"You can create live UI/tool plugins for Moor dynamically (DeepSeek-Harness style) WITHOUT compiling, bundling, or refreshing the page.",
 	"When the user asks to create/add a widget, mini-app, dashboard or panel on the page, write PLAIN JavaScript files (NO TypeScript type syntax, NO npm imports, NO esbuild) with the `write` tool into a temp folder (e.g. <cwd>/.tmp/plugins/<id>/):",
 	"  1) manifest.json: {\"id\":\"<id>\",\"name\":\"标题\",\"version\":\"1.0.0\",\"description\":\"...\",\"permissions\":[\"http\",\"storage\",\"ui:slots\",\"ui:notify\"],\"contributes\":{\"slots\":[{\"slot\":\"topbar.primary\",\"align\":\"end\",\"title\":\"标题\"}]}}",
 	"  2) server.mjs (only needed for server logic/storage/tools): export default { activate(host) { host.http?.handle('GET','/hello',()=>({body:{ok:true}})); } }",
@@ -27,7 +27,7 @@ export const PLUGIN_STUDIO_GUIDELINE = [
 export function createPluginStudioPluginDef(opts: PluginStudioOptions): PluginDef {
 	return {
 		id: "core:plugin-studio",
-		description: "Hot-install and manage pure-JS Keel plugins created on the fly by the agent",
+		description: "Hot-install and manage pure-JS Moor plugins created on the fly by the agent",
 		requires: ["tools"],
 		apply: (ctx) => {
 			const tools = ctx.get("tools");

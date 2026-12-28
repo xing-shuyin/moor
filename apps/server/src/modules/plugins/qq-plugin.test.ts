@@ -10,7 +10,7 @@ const src = (name: string) => join(pkgDir, "lib", name);
 const roots: string[] = [];
 
 async function makeRoot() {
-	const root = await mkdtemp(join(tmpdir(), "keel-qq-test-"));
+	const root = await mkdtemp(join(tmpdir(), "moor-qq-test-"));
 	roots.push(root);
 	return root;
 }
@@ -125,7 +125,7 @@ describe("QQ plugin modules", () => {
 	});
 });
 
-describe("QQ plugin with Keel PluginManager", () => {
+describe("QQ plugin with Moor PluginManager", () => {
 	it("manifest 校验通过、安装启用后注册工具与 HTTP hooks", async () => {
 		const root = await makeRoot();
 		const mgr = new PluginManager({ dataDir: join(root, "data"), eventBus: new EventBus() });
@@ -171,9 +171,9 @@ describe("QQ plugin with Keel PluginManager", () => {
 	});
 });
 
-describe("KeelBridge 会话桥接", () => {
+describe("MoorBridge 会话桥接", () => {
 	it("投递回合、解析 turn_end 并通过 hookSecret 保护配置不泄露", async () => {
-		const { KeelBridge } = await import(src("keel-bridge.mjs") as string);
+		const { MoorBridge } = await import(src("moor-bridge.mjs") as string);
 		const requests: Array<{ method: string; url: string; body?: unknown }> = [];
 		class MockWs {
 			readyState = 1;
@@ -210,7 +210,7 @@ describe("KeelBridge 会话桥接", () => {
 				return new Response(JSON.stringify({
 					running: false,
 					entries: turnStarted
-						? [{ id: "u1", message: { role: "user", content: "测试消息" } }, { id: "a1", message: { role: "assistant", content: [{ type: "text", text: "这是 Keel 的回复" }] } }]
+						? [{ id: "u1", message: { role: "user", content: "测试消息" } }, { id: "a1", message: { role: "assistant", content: [{ type: "text", text: "这是 Moor 的回复" }] } }]
 						: [],
 				}));
 			}
@@ -221,7 +221,7 @@ describe("KeelBridge 会话桥接", () => {
 			constructor(url: string) { super(url); wsInstance = this; }
 		}
 
-		const bridge = new KeelBridge({
+		const bridge = new MoorBridge({
 			getConfig: () => ({ httpBaseUrl: "http://127.0.0.1:8787", sessionScope: "chat", workspacePath: "", inboundMedia: false }),
 			storage: { get: async () => undefined, set: async () => {}, delete: async () => {} },
 			fetchImpl: fakeFetch,
@@ -229,7 +229,7 @@ describe("KeelBridge 会话桥接", () => {
 		});
 		await bridge.init();
 		const res = await bridge.dispatch({ target: { kind: "group", groupOpenid: "g1", targetKey: "group:g1" } }, "测试消息");
-		expect(res.finalText).toBe("这是 Keel 的回复");
+		expect(res.finalText).toBe("这是 Moor 的回复");
 		const turnReq = requests.find((r) => r.url.endsWith("/turns"));
 		expect(turnReq?.body).toMatchObject({ text: "测试消息" });
 		expect(wsInstance!.sent.some((s) => JSON.parse(s).conversationId === "c1")).toBe(true);
@@ -237,9 +237,9 @@ describe("KeelBridge 会话桥接", () => {
 	});
 });
 
-describe("KeelBridge originContext -> extraSystemPrompt", () => {
+describe("MoorBridge originContext -> extraSystemPrompt", () => {
 	it("syncs origin into conversation extraSystemPrompt (create + patch + cache)", async () => {
-		const { KeelBridge } = await import(src("keel-bridge.mjs") as string);
+		const { MoorBridge } = await import(src("moor-bridge.mjs") as string);
 		const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
 		const extraById: Record<string, string | null> = {};
 		const fakeFetch = (async (url: string, init?: RequestInit) => {
@@ -260,7 +260,7 @@ describe("KeelBridge originContext -> extraSystemPrompt", () => {
 			}
 			return new Response("{}", { status: 200 });
 		}) as typeof fetch;
-		const bridge = new KeelBridge({
+		const bridge = new MoorBridge({
 			getConfig: () => ({ httpBaseUrl: "http://127.0.0.1:8787", sessionScope: "chat", workspacePath: process.cwd(), inboundMedia: false }),
 			storage: { get: async () => undefined, set: async () => {}, delete: async () => {} },
 			fetchImpl: fakeFetch,

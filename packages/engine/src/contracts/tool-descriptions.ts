@@ -12,7 +12,7 @@
 export const BUILTIN_TOOL_DESCRIPTIONS = {
 	read: "Read UTF-8 text content of a file. If path is a directory, lists its entries.",
 	write: "Create or overwrite a UTF-8 file. Blocked if another conversation holds an active claim on the path (override only with force=true and forceReason).",
-	edit: "Replace an exact substring in a file. Line endings (LF vs CRLF) are matched automatically; newText follows the matched text's line endings. Blocked if the file changed since your last read (re-read first) or is actively claimed by another conversation (override claim only with force=true and forceReason).",
+	edit: "Replace an exact substring in a file. Falls back from exact to ignoring trailing whitespace or indentation offsets (auto-aligning newText indentation). Blocked if the file changed since your last read or is claimed by another conversation. On failure returns the closest matching lines with real line numbers.",
 	ls: "List directory entries.",
 	grep: "Search file contents by regex or substring.",
 	find: "Find files by glob pattern or substring.",
@@ -48,6 +48,10 @@ export const BUILTIN_TOOL_DESCRIPTIONS = {
 	fetch: "Fetch a web page or HTTP(S) resource and return it as readable text/markdown (size-limited, with timeout).",
 	memory:
 		"Read or update persistent memory notes that survive across conversations: scope=workspace (this project) or global. Use it for durable user preferences, project conventions and recurring facts.",
+	go_to_definition: "Go to a symbol's definition via LSP (path + line/column or symbol).",
+	find_references: "Find all semantic references to a symbol via LSP without same-name noise (path + line/column or symbol).",
+	get_diagnostics: "Get TypeScript/LSP compiler diagnostics (type errors, warnings) for one or more file paths.",
+	checkpoint: "Inspect or roll back automatic file snapshots taken before edit/write. Use action=rollback with checkpointId to undo a batch of broken edits at once.",
 	compact_context:
 		"Replace older conversation history you no longer need with a compact summary built directly from your arguments (no extra model call is made). Call it when starting a new top-level task, finishing a phase, or when earlier exploration and large tool outputs are stale. Put current goal, decisions and next steps in handoff (State), facts that must survive in preserve (Pinned), and any extra detail worth keeping in focus (Digest).",
 } as const;

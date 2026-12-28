@@ -39,7 +39,7 @@ export interface TokenUsage {
 
 export type ContentBlock =
 	| { type: "text"; text: string }
-	| { type: "thinking"; thinking: string }
+	| { type: "thinking"; thinking: string; durationMs?: number }
 	| { type: "tool_call"; callId: string; name: string; args: Record<string, unknown> }
 	| { type: "image"; data: string; mimeType: string };
 

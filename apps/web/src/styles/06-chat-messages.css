@@ -9,11 +9,18 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	/* Hidden scrollbar keeps the transcript right edge flush with the composer. */
+	scrollbar-width: none;
+	-ms-overflow-style: none;
 	/* Keep browser scroll anchoring from fighting our own sticky-bottom scrollTop updates. */
 	overflow-anchor: none;
 	/* Keep only a small breathing gap between the transcript edge and the composer dock. */
 	padding: 16px 24px 4px;
 }
+.chat-scroll::-webkit-scrollbar {
+	display: none;
+}
+
 .chat-inner {
 	max-width: 860px;
 	margin: 0 auto;
@@ -165,6 +172,8 @@
 	border: none;
 	border-left: 3px solid var(--accent);
 	border-radius: 0;
+	/* Accent bar overhangs left into the rail; user text starts on the body axis (x = 0). */
+	margin-left: calc(-1 * var(--chat-rail));
 	padding: 2px 0 2px calc(var(--chat-rail) - 3px);
 	color: var(--text);
 	font-weight: 500;
@@ -177,8 +186,8 @@
 	margin: 8px 0;
 }
 .msg-assistant-body {
-	/* Body axis: every prose block, heading, list body, capsule and card content starts at --chat-rail. */
-	padding: 0 0 0 var(--chat-rail);
+	/* Body axis: prose, lists, capsules and tool lines align flush with the composer edges. */
+	padding: 0;
 	font-size: 14px;
 	line-height: 1.62;
 	letter-spacing: 0.012em;
@@ -507,8 +516,8 @@
 	color: var(--text-dim);
 }
 
-/* Chat rail: inside message prose, markers hang in the left rail (x = 0) while every text start
-   (headings, paragraphs, list bodies, quotes, checkboxes) stays on the body axis at --chat-rail.
+/* Hanging rail: body text aligns with the composer left edge (x = 0); markers (bars, list ticks,
+   numbers, checkboxes) overhang into the left gutter by --chat-rail.
    Scoped to messages so the same .md-body class in preview panels keeps its standalone layout. */
 .msg-assistant-body .md-body h2 {
 	padding-left: 0;
@@ -523,11 +532,10 @@
 .msg-assistant-body .md-body li {
 	padding-left: 0;
 }
-/* Top-level list markers become rail pseudo-markers on the 3px rail stroke axis (x = 1.5px from
-   the message edge): unordered items get a 2px gradient rail tick spanning the whole item so
-   wrapped lines stay visually grouped, ordered numbers end 3px before the body axis. Native
-   ::marker glyphs are hidden only at the top level; nested lists keep native markers and their
-   relative indent. */
+/* Top-level list markers overhang left of the text axis: unordered items get a 2px gradient rail
+   tick in the outer gutter spanning the whole item so wrapped lines stay visually grouped, ordered
+   numbers sit right-aligned just left of the body text. Native ::marker glyphs are hidden only at
+   the top level; nested lists keep native markers and their relative indent. */
 .msg-assistant-body .md-body > ul > li::marker,
 .msg-assistant-body .md-body > .md-html-segment > ul > li::marker,
 .msg-assistant-body .md-body > ol > li::marker,
@@ -553,7 +561,7 @@
 .msg-assistant-body .md-body > .md-html-segment > ul > li:not(:has(> input[type="checkbox"]))::before {
 	content: "";
 	position: absolute;
-	left: calc(1.5px - var(--chat-rail) - 1px);
+	left: calc(-1 * var(--chat-rail));
 	top: 0.26em;
 	bottom: 0.26em;
 	width: 2px;
@@ -568,7 +576,7 @@
 .msg-assistant-body .md-body > .md-html-segment > ol > li:not(:has(> input[type="checkbox"]))::before {
 	content: counter(list-item) ".";
 	position: absolute;
-	right: calc(100% + 3px);
+	right: calc(100% + 6px);
 	top: 0;
 	color: var(--accent);
 	font-weight: 650;
@@ -585,8 +593,8 @@
 	padding-left: 0;
 }
 .msg-assistant-body .md-body input[type="checkbox"] {
-	margin-left: calc(1px - var(--chat-rail));
-	margin-right: calc(var(--chat-rail) - 15px);
+	margin-left: calc(-1 * var(--chat-rail));
+	margin-right: calc(var(--chat-rail) - 18px);
 }
 .msg-assistant-body .md-body blockquote {
 	margin-left: calc(-1 * var(--chat-rail));
@@ -795,7 +803,7 @@
 }
 .msg.msg-tool {
 	margin: 2px 0;
-	padding-left: var(--chat-rail);
+	padding-left: 0;
 }
 .msg.msg-tool .capsule-row {
 	margin: 0 0 0 calc(-1 * var(--chat-optical));
@@ -815,7 +823,7 @@
    rail); the rail is reserved for markers such as quote / heading bars, list bullets and checkboxes. */
 .chat-inner > .msg-error,
 .transcript-stream > .msg-error {
-	margin-left: var(--chat-rail);
+	margin-left: 0;
 }
 .block-card {
 	border: 1px solid var(--border-soft);
@@ -1036,7 +1044,7 @@
 	position: absolute;
 	right: 0;
 	top: calc(100% + 4px);
-	z-index: 90;
+	z-index: var(--z-menu);
 	min-width: 150px;
 	padding: 4px;
 	background: var(--menu-bg);
@@ -1091,7 +1099,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	margin: 4px 0 6px var(--chat-rail);
+	margin: 4px 0 6px 0;
 	padding: 2px 6px 2px 0;
 	border: 0;
 	border-radius: 6px;
@@ -1138,7 +1146,7 @@
 .quiet-gap::before {
 	content: "···";
 	position: absolute;
-	left: var(--chat-rail);
+	left: 0;
 	top: -5px;
 	font-size: 13px;
 	line-height: 1;
@@ -1266,6 +1274,7 @@
 .continue-turn-btn:active {
 	transform: scale(0.98);
 }
+
 .md-code-streaming {
 	margin: 0.7em 0;
 	padding: 0.75em 1em;

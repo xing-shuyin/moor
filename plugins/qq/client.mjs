@@ -200,7 +200,7 @@ export default {
       const backdrop = el("div", { class: "qq-workbench-backdrop qq-root" });
       const panel = el("div", { class: "qq-workbench", role: "dialog", "aria-modal": "true" });
       backdrop.appendChild(panel);
-      const subtitle = el("p", { class: "qq-workbench-subtitle", text: "QQ 机器人已连接 Keel 会话 · 群聊 / 私聊收发桥接" });
+      const subtitle = el("p", { class: "qq-workbench-subtitle", text: "QQ 机器人已连接 Moor 会话 · 群聊 / 私聊收发桥接" });
       const closeBtn = el("button", { class: "qq-workbench-close", type: "button", title: "关闭 (Esc)", text: "×" });
       const head = el(
         "div",
@@ -319,7 +319,7 @@ export default {
               items.push(buildRecentCard({
                 scopeKey: k,
                 authorLabel: k.startsWith("c2c:") ? "QQ 单聊" : "QQ 群聊",
-                lastUserText: `已绑定 Keel 会话 ${shortId(mappings[k])}`,
+                lastUserText: `已绑定 Moor 会话 ${shortId(mappings[k])}`,
                 lastAssistantText: "",
                 updatedAt: 0
               }));
@@ -415,10 +415,10 @@ export default {
           text: "复制会话 ID",
           onclick: () => {
             if (convId === "尚未创建") {
-              toast("该对话尚未创建 Keel 会话", true);
+              toast("该对话尚未创建 Moor 会话", true);
               return;
             }
-            void navigator.clipboard?.writeText(convId).then(() => toast("已复制 Keel 会话 ID"));
+            void navigator.clipboard?.writeText(convId).then(() => toast("已复制 Moor 会话 ID"));
           }
         });
         const resetBtn = el("button", {
@@ -451,7 +451,7 @@ export default {
             try {
               const [kind, openid] = scopeKey.split(":");
               const target = kind === "group" ? { groupOpenid: openid } : kind === "c2c" ? { userOpenid: openid } : { channelId: openid };
-              await api("POST", "/send", { target, text: testIn.value.trim() || "测试消息来自 Keel QQ 工作台" });
+              await api("POST", "/send", { target, text: testIn.value.trim() || "测试消息来自 Moor QQ 工作台" });
               showInlineError("");
               toast("测试消息已发送到 QQ");
               testIn.value = "";
@@ -479,7 +479,7 @@ export default {
               { class: "qq-kv" },
               el("span", { class: "k", text: "对话标识" }),
               el("span", { class: "v", text: scopeKey }),
-              el("span", { class: "k", text: "Keel 会话" }),
+              el("span", { class: "k", text: "Moor 会话" }),
               el("span", { class: "v", text: convId }),
               el("span", { class: "k", text: "最近活跃" }),
               el("span", { class: "v", text: item?.updatedAt ? fmtTime(item.updatedAt) : "-" })
@@ -576,14 +576,14 @@ export default {
         ]);
         const dmListF = mkInput("私聊白名单（user_openid）", "text", "多个用逗号分隔，仅在私聊策略为 allowlist 时生效");
         const scopeF = mkSelect("会话映射方式", [
-          ["chat", "chat — 按 QQ 会话隔离 Keel 会话（推荐）"],
+          ["chat", "chat — 按 QQ 会话隔离 Moor 会话（推荐）"],
           ["sender", "sender — 按发言者隔离"],
-          ["channel", "channel — 整个群/频道共享一个 Keel 会话"]
+          ["channel", "channel — 整个群/频道共享一个 Moor 会话"]
         ]);
         const prefixF = mkInput("非 @ 群消息触发前缀", "text", "默认 !（仅群非 @ 全量消息需要）");
         const ackF = mkInput("收到消息即时回复提示", "text", "可选，例如「收到，思考中…」；留空则不发送");
-        const wsPathF = mkInput("Keel 工作区路径", "text", "可选，默认取 Keel 第一个工作区");
-        const keelBaseF = mkInput("Keel 服务地址", "text", `默认取当前页面地址（${window.location.origin}）`);
+        const wsPathF = mkInput("Moor 工作区路径", "text", "可选，默认取 Moor 第一个工作区");
+        const moorBaseF = mkInput("Moor 服务地址", "text", `默认取当前页面地址（${window.location.origin}）`);
         const enabledF = mkToggle("启用 QQ 桥接", "关闭后断开网关并停止自动重连", true);
         const ackHintEnabledF = mkToggle("收到消息提示开关", "与「收到消息即时回复提示」配合使用", true);
         const section = (title, ...nodes) => {
@@ -592,7 +592,7 @@ export default {
         };
         section("连接凭证", appIdF.wrap, appSecretF.wrap, sandboxF.wrap, enabledF.wrap);
         section("接收策略", groupPolicyF.wrap, groupListF.wrap, dmPolicyF.wrap, dmListF.wrap);
-        section("会话与提示", scopeF.wrap, prefixF.wrap, ackF.wrap, ackHintEnabledF.wrap, wsPathF.wrap, keelBaseF.wrap);
+        section("会话与提示", scopeF.wrap, prefixF.wrap, ackF.wrap, ackHintEnabledF.wrap, wsPathF.wrap, moorBaseF.wrap);
         form.appendChild(el("div", { class: "qq-note", text: "提示：修改 AppID / AppSecret / Intents 后请点击「保存并重连」使其生效。切换环境（沙箱/正式）也建议重连。" }));
         let initialLoaded = false;
         const populate = async () => {
@@ -611,7 +611,7 @@ export default {
           prefixF.input.value = c.commandPrefix || "!";
           ackF.input.value = c.ackMessage || "";
           wsPathF.input.value = c.workspacePath || "";
-          keelBaseF.input.value = c.httpBaseUrl || window.location.origin;
+          moorBaseF.input.value = c.httpBaseUrl || window.location.origin;
           if (!c.ackMessage) ackHintEnabledF.wrap.style.display = "none";
         };
         const collect = () => {
@@ -631,7 +631,7 @@ export default {
             commandPrefix: prefixF.input.value,
             ackMessage: ackOn ? ackF.input.value.trim() : "",
             workspacePath: wsPathF.input.value.trim(),
-            httpBaseUrl: keelBaseF.input.value.trim() || window.location.origin
+            httpBaseUrl: moorBaseF.input.value.trim() || window.location.origin
           };
         };
         const saveOnly = async () => {

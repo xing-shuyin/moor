@@ -113,3 +113,28 @@
 - 图标统一用图标墨色 token：`--icon`（默认，暗色近白 / 亮色近黑）、`--icon-strong`（悬浮/强调）、`--icon-muted`（次要折叠箭头、状态勾等）；纯文本仍用 `--text` / `--text-dim` / `--text-faint`，不要用文本灰去压暗图标。字重基线为 `500`（正文、按钮、输入框与下拉项继承），标题/强调用 `600–700`；字体栈优先可变字重系统字体（Segoe UI Variable / PingFang SC / Noto Sans SC）以保证中等字重真实生效。
 - 胶囊/卡片/按钮复用现有类：`.btn.sm` / `.btn.primary` / `.icon-btn.sm` / `.chip` / `.badge`（`accent/green/blue/amber/red`）/ `.capsule.toolcall.tone-*` / `.block-card` / `.settings-row` / `.dropdown-item`（`.di-main` / `.di-sub` / `.di-check`）/ `.switch`。
 - 中文文案：工具名用英文 `name` + `MessageItem` 的 `toolDisplayName()` 映射中文标签。
+
+### 6.1 弹层层级（`z-index`）与 Portal 约定
+
+**全局层级变量统一定义在 `styles/01-tokens.css` 的 `:root` 中。跨组件浮层禁止再写硬编码 `z-index`（尤其禁止 `999` / `9999`），必须使用下表变量；只有组件内部的局部层（`1–40`，只在自身 stacking context 内比较）可直接写小整数。**
+
+| 变量 | 值 | 用途 |
+| --- | --- | --- |
+| `--z-modal` | `200` | 桌面模态框基准层（`.modal-backdrop` 实际为 `calc(var(--modal-z, var(--z-modal)) + var(--modal-depth, 0))`） |
+| `--z-chrome` / `--z-chrome-base` | `60` / `50` | 常驻顶栏 / 状态栏 / 分栏 resize 把手（`60`）、终端 tab 栏等（`50`） |
+| `--z-drawer-backdrop` | `425` | 移动端侧滑抽屉遮罩 |
+| `--z-drawer` | `440` | 移动端抽屉面板（工作台全屏页用 `var(--z-drawer)` 与 `calc(+1)`，即 `440/441`） |
+| `--z-sheet` | `500` | 移动端底部 sheet / 全屏化 `.modal-backdrop`（实际含 `var(--modal-depth, 0)` 深度偏移） |
+| `--z-tooltip` | `600` | 内联 CSS `[data-tip]` 气泡（不 portal，受父级层叠上下文约束） |
+| `--z-composer-menu` | `700` | 输入框 `+` 面板遮罩；其弹层用 `calc(var(--z-composer-menu) + 1)` |
+| `--z-resize-mask` | `900` | 拖动分栏条时覆盖全局的鼠标捕获层 `.panel-resize-overlay` |
+| `--z-tooltip-global` | `1200` | Portal 到 body 的全局 `[data-tip]` tooltip（`.global-tooltip`） |
+| `--z-menu` | `1500` | **所有 Portal 菜单/下拉**：`ContextMenu`（`.ctx-menu`）、`Dropdown`（`.dropdown-portal`）、`@文件` 菜单（`.composer-plus-menu`）、终端命令菜单（`.terminal-cmd-menu-portal`） |
+| `--z-toast` | `1700` | 全局 toast（`.toast`），高于菜单和移动端 sheet，不被弹窗/抽屉遮挡 |
+| `--z-gate` | `2000` | 全屏登录门禁 `.auth-gate-page`，高于一切业务弹层 |
+
+规则说明：
+- **Portal 是硬要求**：带 `transform` 的祖先（如移动端 `.mobile-left-drawer-wrap` 的 `translateX(...)`）会成为 `position: fixed` 的包含块并创建独立层叠上下文，跨层浮层必须 `createPortal(..., document.body)`，否则会定位错乱或被父级压层。
+- **菜单统一高于 sheet 和模态**：所有 portal 菜单（下拉、`@文件`、右键菜单、终端菜单）统一用 `--z-menu`（1500），天然高于移动端 sheet（500）和抽屉（440），也高于 sheet 内打开的菜单。不要按触发位置单独调数值。
+- **tooltip 在菜单之下**：`.global-tooltip`（1200）低于 `--z-menu`（1500），避免悬停提示盖住右键菜单/下拉菜单；若未来需要菜单内 tooltip，再单独设计，不要直接调高全局 tooltip。
+- **嵌套 `Modal` 自动叠层**：`Modal` 组件按单调递增序号写入 `--modal-depth`，z-index 为 `基准 + depth * 2`（步长 2 预留间隔），从模态框内打开的新模态框永远稳定盖在已有弹窗之上，不受中间弹窗先关闭影响。

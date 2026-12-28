@@ -6,7 +6,7 @@
 	"type": "module",
 	"license": "MIT",
 	"engines": {
-		"node": ">=22.19.0"
+		"node": ">=26.0.0"
 	},
 	"workspaces": [
 		"packages/*",
@@ -23,7 +23,8 @@
 		"test:watch": "vitest",
 		"test:scroll": "tsx scripts/scroll-stability-e2e.ts",
 		"test:it": "vitest run --project integration",
-		"test:all": "npm run test && npm run test:it"
+		"test:all": "npm run test && npm run test:it",
+		"build:sea": "node scripts/build-sea.mjs"
 	},
 	"allowScripts": {
 		"esbuild@0.28.2": true,
@@ -43,6 +44,7 @@
 		"@vitejs/plugin-react": "^6.3.0",
 		"concurrently": "^10.0.7",
 		"jsdom": "^31.3.0",
+		"postject": "^1.0.0-alpha.6",
 		"tsx": "^4.23.15",
 		"typescript": "^7.0.2",
 		"vite": "^8.4.0",

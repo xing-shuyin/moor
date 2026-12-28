@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import type { StoredSettings, SettingsService } from "./service.js";
 
-export const AUTH_COOKIE = "keel_access";
+export const AUTH_COOKIE = "moor_access";
+export const LEGACY_AUTH_COOKIE = "keel_access";
 
 export class AccessAuth {
 	private token: string | null = null;
@@ -49,7 +50,8 @@ export function readAccessCookie(cookieHeader: string | undefined): string | nul
 	for (const part of cookieHeader.split(";")) {
 		const eq = part.indexOf("=");
 		if (eq < 0) continue;
-		if (part.slice(0, eq).trim() !== AUTH_COOKIE) continue;
+		const name = part.slice(0, eq).trim();
+		if (name !== AUTH_COOKIE && name !== LEGACY_AUTH_COOKIE) continue;
 		try {
 			return decodeURIComponent(part.slice(eq + 1).trim());
 		} catch {

@@ -3,7 +3,7 @@ import type { MessageEntryRef } from "../../quiet";
 import { plainTextOfMessage } from "../../quiet";
 import { Icon } from "../../components/Icon";
 
-const PINNED_KEY = "keel.chat.stickyLastPrompt";
+const PINNED_KEY = "moor.chat.stickyLastPrompt";
 
 export function loadStickyLastPrompt(): boolean {
 	try {
@@ -126,10 +126,10 @@ export function UserPromptNav({
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") setListOpen(false);
 		};
-		document.addEventListener("mousedown", onPointerDown);
+		document.addEventListener("pointerdown", onPointerDown);
 		document.addEventListener("keydown", onKeyDown);
 		return () => {
-			document.removeEventListener("mousedown", onPointerDown);
+			document.removeEventListener("pointerdown", onPointerDown);
 			document.removeEventListener("keydown", onKeyDown);
 		};
 	}, [listOpen]);

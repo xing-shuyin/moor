@@ -1,7 +1,37 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import * as pty from "node-pty";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
+
+type PtyModule = typeof import("node-pty");
+let cachedPty: PtyModule | null | undefined;
+
+/** Lazily resolve node-pty (external native module; optional in SEA single binaries). */
+function loadNodePty(): PtyModule {
+	if (cachedPty !== undefined) {
+		if (!cachedPty) throw new Error("本地 PTY 不可用：未找到 node-pty（原生模块），可使用 SSH 终端。");
+		return cachedPty;
+	}
+	try {
+		const require = createRequire(import.meta.url);
+		const candidates = [
+			process.env.MOOR_RUNTIME_DIR,
+			join(dirname(process.execPath), "runtime"),
+			join(process.cwd(), "runtime"),
+		].filter((p): p is string => Boolean(p));
+		for (const dir of candidates) {
+			try {
+				cachedPty = require(require.resolve("node-pty", { paths: [dir] })) as PtyModule;
+				return cachedPty;
+			} catch {}
+		}
+		cachedPty = require("node-pty") as PtyModule;
+		return cachedPty;
+	} catch {
+		cachedPty = null;
+		throw new Error("本地 PTY 不可用：未找到 node-pty（原生模块），可使用 SSH 终端。");
+	}
+}
 import type { TerminalServerMessage, WorkspaceKind } from "@app/protocol";
 import { resolveCommandCwd } from "./commands.js";
 import type { WorkspaceService } from "../workspaces/index.js";
@@ -161,12 +191,18 @@ export class TerminalService {
 			this.sessions.set(key, session);
 			this.openings.delete(key);
 			client.send({ channel: "terminal", terminalId, type: "ready" });
+			const needsStartup = command !== undefined || (record.kind === "ssh" && resolvedCwd !== undefined);
 			let startupSent = false;
-			let startupTimer: ReturnType<typeof setTimeout> | undefined;
+			let quietTimer: ReturnType<typeof setTimeout> | undefined;
+			let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+			const clearStartupTimers = () => {
+				if (quietTimer) clearTimeout(quietTimer);
+				if (fallbackTimer) clearTimeout(fallbackTimer);
+			};
 			const sendStartup = () => {
-				if (startupSent || !isCurrent()) return;
+				if (startupSent || this.sessions.get(key) !== session) return;
 				startupSent = true;
-				if (startupTimer) clearTimeout(startupTimer);
+				clearStartupTimers();
 				const parts: string[] = [];
 				if (record.kind === "ssh" && resolvedCwd) {
 					parts.push(`cd "${resolvedCwd.abs.replace(/(["\\$`])/g, "\\$1")}"`);
@@ -181,16 +217,17 @@ export class TerminalService {
 			live.onData((data) => {
 				if (this.sessions.get(key) !== session) return;
 				client.send({ channel: "terminal", terminalId, type: "data", data });
-				// Fire shortly after the first shell prompt output so rc files / SSH MOTD do not eat input.
-				if (!startupSent && !startupTimer && (cwd !== undefined || command)) {
-					startupTimer = setTimeout(sendStartup, 150);
+				// Write after shell output goes quiet (prompt rendered) so rc files / ConPTY init do not eat input.
+				if (!startupSent && needsStartup) {
+					if (quietTimer) clearTimeout(quietTimer);
+					quietTimer = setTimeout(sendStartup, 200);
 				}
 			});
-			if (cwd !== undefined || command) {
-				startupTimer = setTimeout(sendStartup, 900);
+			if (needsStartup) {
+				fallbackTimer = setTimeout(sendStartup, 2500);
 			}
 			live.onExit((exitCode) => {
-				if (startupTimer) clearTimeout(startupTimer);
+				clearStartupTimers();
 				if (this.sessions.get(key) !== session) return;
 				this.sessions.delete(key);
 				client.send({ channel: "terminal", terminalId, type: "exit", exitCode });
@@ -213,7 +250,7 @@ export class TerminalService {
 		const env: Record<string, string> = {};
 		for (const [k, v] of Object.entries(merged)) if (typeof v === "string") env[k] = v;
 		env.HOME = env.HOME || homedir();
-		const proc = pty.spawn(shell.file, shell.args, {
+		const proc = loadNodePty().spawn(shell.file, shell.args, {
 			name: "xterm-256color",
 			cols: clamp(cols, 20, 500),
 			rows: clamp(rows, 5, 200),

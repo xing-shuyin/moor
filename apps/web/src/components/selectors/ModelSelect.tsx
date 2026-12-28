@@ -107,7 +107,7 @@ export function ModelSelect({
 					{onThinkingChange && (
 						<>
 							<span className="selector-sep">·</span>
-							<span className="selector-thinking">{acpAgentId ? "ACP Agent" : `思考 ${thinkingLabel(thinking)}`}</span>
+							<span className="selector-thinking">{acpAgentId ? "ACP Agent" : thinkingLabel(thinking)}</span>
 						</>
 					)}
 				</span>

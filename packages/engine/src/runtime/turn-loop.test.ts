@@ -187,4 +187,36 @@ describe("runTurnLoop", () => {
 		expect(timing!.durationMs).toBeGreaterThanOrEqual(timing!.ttftMs + 8);
 		expect(JSON.stringify(t.messages)).toContain("\"timing\"");
 	});
+
+	it("stamps thinking durationMs on committed thinking blocks when thinking ends", async () => {
+		const t = makeOpts([]);
+		const transport: ModelTransport = {
+			...t.opts.transport,
+			async *stream() {
+				yield { type: "thinking_delta", delta: "let me think" };
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				yield { type: "text_delta", delta: "answer" };
+				yield {
+					type: "done",
+					message: {
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "let me think" },
+							{ type: "text", text: "answer" },
+						],
+						stopReason: "stop",
+						timestamp: 2,
+					},
+				};
+			},
+		};
+		const result = await runTurnLoop({ ...t.opts, transport });
+		const blocks = result.finalMessage?.content ?? [];
+		const thinking = blocks.find((b) => b.type === "thinking");
+		const text = blocks.find((b) => b.type === "text");
+		expect(thinking?.type === "thinking" ? thinking.durationMs : undefined).toBeGreaterThanOrEqual(10);
+		expect(text && "durationMs" in text).toBe(false);
+		const persisted = (t.messages[0] as { content: Array<{ type: string; durationMs?: number }> }).content;
+		expect(persisted[0]?.durationMs).toBe(thinking?.type === "thinking" ? thinking.durationMs : undefined);
+	});
 });

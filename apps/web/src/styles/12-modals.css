@@ -1,4 +1,5 @@
 /* ------------------------------ Modals ------------------------------ */
+:root { --modal-z: var(--z-modal); }
 .modal-backdrop {
 	position: fixed;
 	inset: 0;
@@ -6,7 +7,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	z-index: 200;
+	z-index: calc(var(--modal-z, var(--z-sheet)) + var(--modal-depth, 0) * 2);
 	padding: 16px;
 }
 .modal {
@@ -248,7 +249,7 @@
 	position: fixed;
 	right: 16px;
 	bottom: 34px;
-	z-index: 350;
+	z-index: var(--z-toast);
 	max-width: min(420px, calc(100vw - 32px));
 	padding: 9px 12px;
 	border-radius: 10px;

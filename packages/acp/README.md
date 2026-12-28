@@ -1,6 +1,6 @@
 # `@app/acp` — App 内置 ACP 多 Agent 组件
 
-独立 workspace 包：把 Claude Code、Codex、Antigravity（`agy acp`）等 ACP Agent 封装成 App 的内置工具能力。它**不是 MCP 服务器、不需要单独 daemon**；App 只在组合根创建 `AcpComponent`，并用 `createAcpToolsPlugin` 把 8 个 `acp_*` 工具注册进引擎 `ToolRegistry`。
+独立 workspace 包：把 Claude Code、Codex、Antigravity（`agy acp`）、Kimi Code CLI（`kimi acp`）等 ACP Agent 封装成 App 的内置工具能力。它**不是 MCP 服务器、不需要单独 daemon**；App 只在组合根创建 `AcpComponent`，并用 `createAcpToolsPlugin` 把 8 个 `acp_*` 工具注册进引擎 `ToolRegistry`。
 
 ```text
 App server (main.ts)
@@ -34,7 +34,7 @@ await acp.dispose(); // 取消运行中任务、清理 worker 进程树、关闭
 | `src/server.ts` | 私有 loopback HTTP：`/v1/tasks`、`/v1/approvals` 等，给 delegate-mcp.mjs 回调；主令牌 + 每任务 delegate token |
 | `src/delegate-mcp.mjs` | 零依赖 stdio MCP 桥（`list_agents`/`call_agent`/`task_status`/`task_wait`/`task_cancel`），注入给 ACP worker 实现互调 |
 | `src/dialects.ts` | `dialect: "antigravity"`：agy 大写工具字段归一化、`agy.security.warning` 权限警告提取 |
-| `src/presets.ts` | 本机探测器与 profile 生成：`claude`（claude-agent-acp）、`codex`（codex-acp）、`agy`（agy acp） |
+| `src/presets.ts` | 本机探测器与 profile 生成：`claude`（claude-agent-acp）、`codex`（codex-acp）、`agy`（agy acp）、`kimi`（kimi acp） |
 | `src/registry.ts` | 官方 ACP Registry 拉取/平台 target/profile 生成（npx/uvx/`--binary`） |
 | `src/config.ts` / `store.ts` / `types.ts` / `errors.ts` | `data/acp/config.json` 归一化、原子 JSON 写、类型 |
 
@@ -50,7 +50,7 @@ await acp.dispose(); // 取消运行中任务、清理 worker 进程树、关闭
 
 `AcpComponent({ dataDir })` 保存：
 
-- `config.json`：profiles、limits、token（组件主令牌，仅内部用）。首次加载且 profiles 为空时会自动探测并写入 `claude`、`codex`、`agy` 中本机可用的 profile（`seedDefaultPresets:false` 可关闭）。
+- `config.json`：profiles、limits、token（组件主令牌，仅内部用）。首次加载且 profiles 为空时会自动探测并写入 `claude`、`codex`、`agy`、`kimi`、`opencode` 中本机可用的 profile（已有 `config.json` 非空时也会在内存里自动并入本机检测到但未配置的 profile，不覆盖手动配置）（`seedDefaultPresets:false` 可关闭）。
 - `tasks.json`：任务账本快照（启动时 stale running → error）。
 - `approvals.json`：审批历史（启动时 stale pending → cancelled）。
 
@@ -67,6 +67,7 @@ App 中 dataDir 固定为 `resolve(config.dataDir, "acp")`，即 `D:\app\data\ac
 
 - **Claude Code / Codex**：可用 `magpie claude <model>` / `magpie codex <model>` 连接到 magpie 本地网关，组件无需额外 env 即自动继承；引擎无需重启即可跟随 magpie 切换模型。也可在 profile 中配置 `ANTHROPIC_API_KEY` 或 `CODEX_API_KEY`/`OPENAI_API_KEY`（后者自动/手动配 `authMethodId: "api-key"`）。
 - **Agy**：`agy login`（或 `--no-browser`），或在 profile env 配 `GEMINI_API_KEY` 并设 `authMethodId: "gemini-api-key"`，或使用 `agent-platform`。
+- **Kimi Code CLI**：在终端执行 `kimi login`（或 `kimi acp --login`）完成登录；profile 默认 `kimi acp`、无需也不要配置 `authMethodId`（Kimi 返回的 `login` 是 terminal 类型认证方式）。
 
 ## 测试
 

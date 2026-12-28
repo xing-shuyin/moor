@@ -10,7 +10,7 @@ describe("checkBashSelfKill", () => {
 		expect(checkBashSelfKill(cmd).blocked).toBe(true);
 	});
 
-	it("拦截 CIM 查找端口/Keel 进程并强杀，但不误伤普通指定 PID 或普通子进程", () => {
+	it("拦截 CIM 查找端口/Moor 进程并强杀，但不误伤普通指定 PID 或普通子进程", () => {
 		expect(
 			checkBashSelfKill("Stop-Process -Id (Get-NetTCPConnection -LocalPort 80).OwningProcess -Force").blocked,
 		).toBe(true);
@@ -25,7 +25,7 @@ describe("checkBashSelfKill", () => {
 			'powershell -Command "Stop-Process -Id 17432 -Force -ErrorAction SilentlyContinue; Stop-Process -Id 18956 -Force -ErrorAction SilentlyContinue" 2>&1',
 			"for i in $(seq 1 30); do",
 			'  code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1/api/plugins 2>/dev/null || true)',
-			'  if [ "$code" = "200" ]; then echo "Keel server back up after ${i}s"; break; fi',
+			'  if [ "$code" = "200" ]; then echo "Moor server back up after ${i}s"; break; fi',
 			"  sleep 1",
 			"done",
 		].join("\n");

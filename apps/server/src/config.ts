@@ -11,6 +11,7 @@ export interface AppConfig {
 	readonly port: number;
 	readonly host: string;
 	readonly dataDir: string;
+	readonly pluginsDir: string;
 	readonly webDist: string;
 	readonly defaultWorkspace: string;
 }
@@ -28,6 +29,7 @@ interface RawFlags {
 	port?: string;
 	host?: string;
 	dataDir?: string;
+	pluginsDir?: string;
 	workspace?: string;
 	webDist?: string;
 }
@@ -58,6 +60,7 @@ export function usageText(appName: string = DEFAULT_APP_NAME): string {
 		"  --port <n>         Listen port (env APP_PORT, default 8787)",
 		"  --host <addr>      Listen host (env APP_HOST, default 127.0.0.1)",
 		"  --data-dir <dir>   Data directory (env APP_DATA_DIR, default ./data)",
+		"  --plugins-dir <dir> Plugin directory (env APP_PLUGINS_DIR, default <data-dir>/plugins)",
 		"  --workspace <dir>  Default workspace directory (env APP_WORKSPACE)",
 		"  --web-dist <dir>   Built web assets directory (env APP_WEB_DIST)",
 		"  -h, --help         Show this help",
@@ -70,13 +73,16 @@ function buildConfig(env: NodeJS.ProcessEnv, flags: RawFlags, cwd: string): AppC
 	const defaultDataDir = resolve(repoRoot, "data");
 	const defaultWorkspace = repoRoot;
 	const rawDataDir = flags.dataDir ?? envValue(env, "DATA_DIR");
+	const dataDir = rawDataDir ? resolve(cwd, rawDataDir) : defaultDataDir;
+	const rawPluginsDir = flags.pluginsDir ?? envValue(env, "PLUGINS_DIR");
 	const rawWorkspace = flags.workspace ?? envValue(env, "WORKSPACE");
 	const rawWebDist = flags.webDist ?? envValue(env, "WEB_DIST");
 	return {
 		appName: normalizeAppName(envValue(env, "NAME")),
 		port: toPort(flags.port ?? envValue(env, "PORT"), 8787),
 		host: flags.host?.trim() || envValue(env, "HOST") || "127.0.0.1",
-		dataDir: rawDataDir ? resolve(cwd, rawDataDir) : defaultDataDir,
+		dataDir,
+		pluginsDir: rawPluginsDir ? resolve(cwd, rawPluginsDir) : resolve(dataDir, "plugins"),
 		webDist: rawWebDist ? resolve(cwd, rawWebDist) : resolve(here, "../../web/dist"),
 		defaultWorkspace: rawWorkspace ? resolve(cwd, rawWorkspace) : defaultWorkspace,
 	};
@@ -145,6 +151,9 @@ function parseCommand(argv: readonly string[]): {
 		} else if (name === "--data-dir") {
 			const value = nextValue();
 			if (value !== undefined) flags.dataDir = value;
+		} else if (name === "--plugins-dir") {
+			const value = nextValue();
+			if (value !== undefined) flags.pluginsDir = value;
 		} else if (name === "--workspace") {
 			const value = nextValue();
 			if (value !== undefined) flags.workspace = value;

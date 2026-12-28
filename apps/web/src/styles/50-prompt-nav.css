@@ -124,7 +124,7 @@
 	border-radius: 10px;
 	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
 	padding: 4px;
-	z-index: 80;
+	z-index: calc(var(--z-chrome) + 20);
 }
 .chat-prompt-menu-head {
 	display: flex;

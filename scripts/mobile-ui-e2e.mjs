@@ -62,7 +62,7 @@ async function main() {
 	const shotDir = join(repoRoot, ".tmp-mobile-shots");
 	await mkdir(shotDir, { recursive: true });
 	let serverProc = null;
-	const tempRoot = await mkdtemp(join(tmpdir(), "keel-mobile-e2e-"));
+	const tempRoot = await mkdtemp(join(tmpdir(), "moor-mobile-e2e-"));
 	let baseUrl = process.argv[2];
 	if (!baseUrl) {
 		const port = await freePort();

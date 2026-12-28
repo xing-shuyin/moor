@@ -173,7 +173,12 @@ export {
 	type FsToolsPluginOptions,
 } from "./plugins/fs-tools.js";
 export { createHostToolSource, type HostToolEntry, type HostToolSource } from "./plugins/host-tools.js";
-export { createShellToolPlugin } from "./plugins/shell-tool.js";
+export { createShellToolPlugin, summarizeTerminalOutput, looksLikeInteractivePrompt } from "./plugins/shell-tool.js";
+export { findEditMatch, type EditMatch, type EditMatchMode } from "./plugins/edit-matcher.js";
+export { createLspToolsPlugin, TsLspClient, type LspService } from "./plugins/lsp-tools.js";
+export { createPostEditHooksPlugin, type PostEditHooksOptions } from "./plugins/post-edit-hooks.js";
+export { createStopGatePlugin, type StopGateOptions } from "./plugins/stop-gate.js";
+export { createCheckpointPlugin, type CheckpointService, type CheckpointInfo } from "./plugins/checkpoint.js";
 export {
 	createPlanModeGate,
 	type PlanModeDenialInput,
@@ -287,6 +292,9 @@ import { createCompactorPlugin, type DefaultCompactorOptions } from "./runtime/c
 import { createLocalBackendPlugin } from "./backends/local.js";
 import { createFsToolsPlugin } from "./plugins/fs-tools.js";
 import { createShellToolPlugin } from "./plugins/shell-tool.js";
+import { createCheckpointPlugin } from "./plugins/checkpoint.js";
+import { createLspToolsPlugin } from "./plugins/lsp-tools.js";
+import { createPostEditHooksPlugin } from "./plugins/post-edit-hooks.js";
 
 export interface DefaultAppProfileOptions {
 	readonly cwd: string;
@@ -313,5 +321,8 @@ export function createDefaultAppPlugins(options: DefaultAppProfileOptions): read
 		}),
 		createFsToolsPlugin(),
 		createShellToolPlugin(),
+		createCheckpointPlugin(),
+		createLspToolsPlugin(),
+		createPostEditHooksPlugin(),
 	];
 }

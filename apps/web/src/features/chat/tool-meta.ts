@@ -34,6 +34,10 @@ export const TOOL_LABELS: Record<string, string> = {
 	tool_search: "工具搜索",
 	compact_context: "压缩上下文",
 	codemode: "代码模式",
+	go_to_definition: "跳转定义",
+	find_references: "查找引用",
+	get_diagnostics: "代码诊断",
+	checkpoint: "快照回滚",
 };
 
 export function toolDisplayName(name: string): string {
@@ -58,6 +62,10 @@ export const TOOL_VISUALS: Record<string, ToolVisual> = {
 	patch: { icon: "edit", tone: "edit" },
 	apply_patch: { icon: "edit", tone: "edit" },
 	codemode: { icon: "code", tone: "code" },
+	go_to_definition: { icon: "search", tone: "read" },
+	find_references: { icon: "search", tone: "search" },
+	get_diagnostics: { icon: "code", tone: "code" },
+	checkpoint: { icon: "layers", tone: "edit" },
 	eval: { icon: "code", tone: "code" },
 	subagent: { icon: "layers", tone: "agent" },
 	delegate_task: { icon: "layers", tone: "agent" },

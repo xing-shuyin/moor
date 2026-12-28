@@ -202,6 +202,16 @@ button.proj-name {
 	min-height: 28px;
 	gap: 8px;
 }
+/* Long-press opens context menu: disable selection & iOS callout, except inline rename input. */
+.conv-row, .subagent-node, .project-head {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+.conv-row .conv-edit-input, .subagent-node .conv-edit-input {
+	-webkit-user-select: text;
+	user-select: text;
+}
 .conv-row .conv-ico { flex: none; display: block; color: var(--icon); }
 .conv-row.active .conv-ico { color: var(--accent); }
 .conv-row .conv-title { flex: 1; min-width: 0; font-size: 12.5px; text-align: left; }

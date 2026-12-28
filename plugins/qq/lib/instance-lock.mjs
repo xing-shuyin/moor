@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { hostname } from "node:os";
 
 /**
- * 跨进程单实例锁：同一 dataDir 下只允许一个 Keel 实例连接同一个 QQ appId，
+ * 跨进程单实例锁：同一 dataDir 下只允许一个 Moor 实例连接同一个 QQ appId，
  * 避免多开导致重复回复与网关会话互踢。
  */
 export async function acquireInstanceLock(lockDir, appId, { now = Date.now, staleMs = 45_000 } = {}) {

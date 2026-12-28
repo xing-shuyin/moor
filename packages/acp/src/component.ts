@@ -1,8 +1,8 @@
 import type http from "node:http";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ChatManager, type CreateChatInput, type RespondChatApprovalInput } from "./chat-manager.js";
-import { loadConfig, saveConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 import { GatewayError, errorMessage } from "./errors.js";
 import { GatewayManager, type SanitizedProfile } from "./manager.js";
 import { resolvePresetProfile } from "./presets.js";
@@ -32,7 +32,7 @@ export interface AcpComponentOptions {
 	callbackHost?: string;
 }
 
-const DEFAULT_PRESETS = ["claude", "codex", "agy"] as const;
+const DEFAULT_PRESETS = ["claude", "codex", "agy", "kimi", "opencode"] as const;
 
 /** Default data directory: `data/acp` under the App repository root. */
 export function defaultAcpDataDir(): string {
@@ -92,19 +92,19 @@ export class AcpComponent {
 
 	private async loadConfig(): Promise<GatewayConfig> {
 		const config = this.options.config ?? (await loadConfig(this.dataDir));
-		if (config.profiles.length > 0 || this.options.seedDefaultPresets === false) return config;
-		let changed = false;
+		if (this.options.seedDefaultPresets === false) return config;
+		// Auto-detect installed ACP agents on every startup so newly installed CLIs appear in
+		// profile lists (dropdown + acp_list_agents) without hand-editing command paths.
+		// Explicit profiles in config.json always win; auto-detected additions stay in memory only.
 		for (const preset of DEFAULT_PRESETS) {
 			try {
 				const resolved = resolvePresetProfile(preset, { policy: "ask" });
 				if (config.profiles.some((profile) => profile.id === resolved.profile.id)) continue;
 				config.profiles.push(resolved.profile);
-				changed = true;
 			} catch {
-				// Adapter not installed locally; skip quietly. Other profiles can still be configured manually.
+				// Agent CLI not installed locally; skip quietly. Other profiles can still be configured manually.
 			}
 		}
-		if (changed) await saveConfig(config, this.dataDir);
 		return config;
 	}
 
@@ -308,6 +308,14 @@ export class AcpComponent {
 	async createChat(input: CreateChatInput): Promise<AcpChatRecord> {
 		const chats = await this.readyChatManager();
 		return chats.createChat(input);
+	}
+
+	/** Start the chat's worker/session without sending a prompt so configOptions are reported immediately. */
+	async prepareChat(chatId: string): Promise<AcpChatRecord> {
+		const chats = await this.readyChatManager();
+		const chat = chats.getChat(chatId);
+		if (!chat) throw new GatewayError(404, `chat ${chatId} not found`);
+		return chats.prepareChat(chat);
 	}
 
 	/** Send a follow-up message to the same persistent ACP session (one turn at a time). */

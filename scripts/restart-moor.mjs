@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Standalone restart helper for the global Keel service.
+ * Standalone restart helper for the global Moor service.
  *
  * Spawned detached by the running server AFTER compilation succeeds. Runs outside the
  * server's process tree so ending the scheduled task does not kill this script mid-restart.
@@ -22,7 +22,7 @@ const argValue = (name, fallback) => {
 	const idx = args.indexOf(name);
 	return idx >= 0 && args[idx + 1] ? args[idx + 1] : fallback;
 };
-const taskName = argValue("--task", "KeelServer");
+const taskName = argValue("--task", "MoorServer");
 const port = Number(argValue("--port", process.env.PORT || "80"));
 const host = process.env.HOST || "127.0.0.1";
 const delayMs = Number(argValue("--delay", "1500"));
@@ -57,12 +57,12 @@ function psJson(script) {
 	return run("powershell.exe", ["-NoProfile", "-Command", script], { windowsHide: true, timeout: 15000 });
 }
 
-async function findKeelPids() {
+async function findMoorPids() {
 	const script = [
 		`Get-CimInstance Win32_Process -Filter "Name='node.exe'"`,
-		`| Where-Object { $_.CommandLine -and ($_.CommandLine -like '*keel-service.mjs*' -or $_.CommandLine -like '*apps/server/src/main.ts*') -and $_.ProcessId -ne ${process.pid} }`,
+		`| Where-Object { $_.CommandLine -and ($_.CommandLine -like '*moor-service.mjs*' -or $_.CommandLine -like '*apps/server/src/main.ts*') -and $_.ProcessId -ne ${process.pid} }`,
 		// Kill the supervisor before its descendants so it cannot respawn the server.
-		`| Sort-Object @{ Expression = { if ($_.CommandLine -like '*keel-service.mjs*') { 0 } else { 1 } } }`,
+		`| Sort-Object @{ Expression = { if ($_.CommandLine -like '*moor-service.mjs*') { 0 } else { 1 } } }`,
 		`| Select-Object -ExpandProperty ProcessId | ConvertTo-Json -Compress`,
 	].join(" ");
 	try {
@@ -100,11 +100,11 @@ async function main() {
 
 	if (process.platform === "win32") {
 		// Stop the current service processes one PID at a time (see killPid comment).
-		for (const pid of await findKeelPids()) {
+		for (const pid of await findMoorPids()) {
 			await killPid(pid);
 		}
 		await sleep(1000);
-		for (const pid of await findKeelPids()) {
+		for (const pid of await findMoorPids()) {
 			await killPid(pid);
 		}
 		await sleep(500);
@@ -117,7 +117,7 @@ async function main() {
 			log(`schtasks /End warning: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	} else {
-		for (const pid of await findKeelPids()) await killPid(pid);
+		for (const pid of await findMoorPids()) await killPid(pid);
 	}
 
 	// Wait until a DIFFERENT pid answers /api/health (up to 60s).

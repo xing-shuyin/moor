@@ -993,7 +993,7 @@
 	width: min(440px, calc(100vw - 48px));
 	max-height: min(460px, calc(100vh - 170px));
 	overflow-y: auto;
-	z-index: 60;
+	z-index: var(--z-chrome);
 	padding: 5px;
 	border: 1px solid var(--border);
 	border-radius: 11px;

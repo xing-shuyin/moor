@@ -766,12 +766,22 @@ function CapsulePill({
 }
 
 /** Thinking capsule: purple cpu icon + “思考” + check (or spinner while the model is still thinking). */
-function ThinkingPill({ length, expanded, onToggle }: { length: number; expanded: boolean; onToggle: () => void }) {
+function ThinkingPill({
+	length,
+	durationMs,
+	expanded,
+	onToggle,
+}: {
+	length: number;
+	durationMs?: number;
+	expanded: boolean;
+	onToggle: () => void;
+}) {
 	return (
 		<button
 			type="button"
 			className={`capsule thinking ok${expanded ? " open" : ""}`}
-			title={`思考过程（${length} 字）· 已完成 · 点击${expanded ? "收起" : "展开"}`}
+			title={`思考过程（${length} 字）· 已完成${durationMs !== undefined ? ` · 耗时 ${formatDuration(durationMs)}` : ""} · 点击${expanded ? "收起" : "展开"}`}
 			aria-expanded={expanded}
 			onClick={onToggle}
 		>
@@ -779,6 +789,7 @@ function ThinkingPill({ length, expanded, onToggle }: { length: number; expanded
 				<Icon name="cpu" size={12} />
 			</span>
 			<span className="capsule-name">思考</span>
+			{durationMs !== undefined && <span className="capsule-duration">{formatDuration(durationMs)}</span>}
 			<span className="capsule-status" aria-label="已完成">
 				<Icon name="check" size={10} />
 			</span>
@@ -890,7 +901,7 @@ export function CapsuleFlow({
 				const open = expanded.has(key);
 				items.push(
 					<Fragment key={key}>
-						<ThinkingPill length={text.length} expanded={open} onToggle={() => toggle(key)} />
+						<ThinkingPill length={text.length} durationMs={block.durationMs} expanded={open} onToggle={() => toggle(key)} />
 						{open && (
 							<div className="capsule-body thinking-card block-card open">
 								<button
@@ -905,11 +916,16 @@ export function CapsuleFlow({
 									<span className="block-meta">
 										{text.length} 字 · {text.split(/\r?\n/).length} 行
 									</span>
+									{block.durationMs !== undefined && (
+										<span className="tool-duration" data-tip="思考耗时">
+											<Icon name="clock" size={11} /> {formatDuration(block.durationMs)}
+										</span>
+									)}
 									<span className="spacer" />
 									<Icon name="chevron-down" size={12} className="block-chevron open" />
 								</button>
 								<div className="block-body detail-body">
-									<ThinkingDetail text={text} />
+									<ThinkingDetail text={text} durationMs={block.durationMs} />
 								</div>
 							</div>
 						)}
@@ -1301,6 +1317,9 @@ function AssistantView({
 	const tools = message.content.filter((b): b is Extract<ContentBlock, { type: "tool_call" }> => b.type === "tool_call");
 	const texts = message.content.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text");
 	const thinkingText = thinking.map((b) => b.thinking).join("\n\n");
+	const thinkingDurationMs = thinking.some((b) => b.durationMs !== undefined)
+		? thinking.reduce((sum, b) => sum + (b.durationMs ?? 0), 0)
+		: undefined;
 
 	const errorBlock = message.errorMessage ? (
 		<div className="msg-error">
@@ -1317,12 +1336,19 @@ function AssistantView({
 						icon="feather"
 						label="思考过程"
 						meta={`${thinkingText.length} 字 · ${thinkingText.split(/\r?\n/).length} 行`}
+						extra={
+							thinkingDurationMs !== undefined ? (
+								<span className="tool-duration" data-tip="思考耗时">
+									<Icon name="clock" size={11} /> {formatDuration(thinkingDurationMs)}
+								</span>
+							) : undefined
+						}
 						tone="thinking"
 						bodyClassName="detail-body"
 						defaultOpen={false}
 						title="思考过程"
 					>
-						<ThinkingDetail text={thinkingText} />
+						<ThinkingDetail text={thinkingText} durationMs={thinkingDurationMs} />
 					</BlockCard>
 				)}
 				{texts.map((b, i) => (
@@ -1728,15 +1754,16 @@ export function LiveToolCapsule({
 /** Live thinking capsule (capsule mode): purple/accent cpu icon pulsing + spinner + elapsed time. */
 export function LiveThinkingCapsule({ startedAt, durationMs }: { startedAt?: number; durationMs?: number }) {
 	const ms = useElapsedMs(startedAt, durationMs);
+	const done = durationMs !== undefined;
 	return (
-		<span className="capsule thinking run" style={{ cursor: "default" }}>
+		<span className={`capsule thinking ${done ? "ok" : "run"}`} style={{ cursor: "default" }}>
 			<span className="capsule-icon">
 				<Icon name="cpu" size={12} />
 			</span>
 			<span className="capsule-name">思考</span>
 			{ms !== undefined && <span className="capsule-duration">{formatDuration(ms)}</span>}
 			<span className="capsule-status">
-				<Icon name="spinner" size={10} className="spin" />
+				<Icon name={done ? "check" : "spinner"} size={10} className={done ? undefined : "spin"} />
 			</span>
 		</span>
 	);

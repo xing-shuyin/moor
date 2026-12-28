@@ -44,8 +44,8 @@ export interface AcpChatViewProps {
 	newAgent?: string;
 	/** Working directory used when the new chat is created (normally the active workspace path). */
 	defaultCwd?: string;
-	/** Called after the first message creates a chat (switches the main column to that chat). */
-	onOpenChat: (chatId: string) => void;
+	/** Called when the pre-created chat session is ready (switches the main column to that chat). */
+	onOpenChat: (chatId: string, replace?: boolean) => void;
 	onBack: () => void;
 }
 
@@ -58,8 +58,11 @@ export function AcpChatView({ chatId, newAgent, defaultCwd, onOpenChat, onBack }
 	if (chatId === null) {
 		return <AcpNewChat key={`new:${newAgent ?? ""}`} agentId={newAgent ?? ""} defaultCwd={defaultCwd} onCreated={onOpenChat} onBack={onBack} />;
 	}
-	return <AcpChatSession key={chatId} chatId={chatId} onBack={onBack} />;
+	return <AcpChatSession key={chatId} chatId={chatId} initialDraft={initialChatDrafts.get(chatId)} onBack={onBack} />;
 }
+
+/** Drafts typed before pre-created session handoff completed, keyed by new chat id. */
+const initialChatDrafts = new Map<string, string>();
 
 // ---------------------------------------------------------------------------
 // Shared main-column top bar
@@ -251,7 +254,7 @@ function AcpNewChat({
 }: {
 	agentId: string;
 	defaultCwd?: string;
-	onCreated: (chatId: string) => void;
+	onCreated: (chatId: string, replace?: boolean) => void;
 	onBack: () => void;
 }) {
 	const [agents, setAgents] = useState<AcpAgentOption[] | null>(null);
@@ -260,7 +263,8 @@ function AcpNewChat({
 	const [prompt, setPrompt] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
-
+	const promptRef = useRef(prompt);
+	promptRef.current = prompt;
 	useEffect(() => {
 		let cancelled = false;
 		const controller = new AbortController();
@@ -280,33 +284,46 @@ function AcpNewChat({
 		};
 	}, [retryTick]);
 
-	const selected = agents?.find((agent) => agent.id === agentId) ?? null;
+	const selected = useMemo(() => agents?.find((agent) => agent.id === agentId) ?? null, [agents, agentId]);
+	const prewarmRequestedRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!selected || error || prewarmRequestedRef.current === selected.id) return;
+		prewarmRequestedRef.current = selected.id;
+		let active = true;
+		setSubmitting(true);
+		setSubmitError(null);
+		(async () => {
+			try {
+				const created = await postAcpJson<AcpChatDetailResponse>("/api/acp/chats", {
+					agent: selected.id,
+					...(defaultCwd?.trim() ? { cwd: defaultCwd.trim() } : {}),
+				});
+				const ready = await postAcpJson<AcpChatDetailResponse>(
+					`/api/acp/chats/${encodeURIComponent(created.chat.id)}/prepare`,
+				);
+				if (!active) return;
+				if (promptRef.current.trim()) initialChatDrafts.set(ready.chat.id, promptRef.current);
+				notifyAcpChanged();
+				onCreated(ready.chat.id, true);
+			} catch (err) {
+				if (!active) return;
+				setSubmitError(acpErrorText(err));
+				setSubmitting(false);
+				prewarmRequestedRef.current = null;
+			}
+		})();
+		return () => {
+			active = false;
+		};
+	}, [selected, error, defaultCwd, onCreated]);
+
 	const policy = policyLabel(selected?.permissionPolicy);
 	const loading = agents === null && !error;
 	const missing = agents !== null && !selected;
 
-	const submit = useCallback(async () => {
-		if (submitting || !selected || !prompt.trim()) return;
-		setSubmitting(true);
-		setSubmitError(null);
-		try {
-			const data = await postAcpJson<AcpChatDetailResponse>("/api/acp/chats", {
-				agent: selected.id,
-				prompt,
-				...(defaultCwd?.trim() ? { cwd: defaultCwd.trim() } : {}),
-			});
-			notifyAcpChanged();
-			onCreated(data.chat.id);
-		} catch (err) {
-			setSubmitError(acpErrorText(err));
-			setSubmitting(false);
-		}
-	}, [submitting, selected, prompt, defaultCwd, onCreated]);
-
 	const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
 		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
 		event.preventDefault();
-		void submit();
 	};
 
 	const agentName = selected?.name || selected?.id || agentId;
@@ -386,10 +403,10 @@ function AcpNewChat({
 					value={prompt}
 					onChange={setPrompt}
 					onKeyDown={onKeyDown}
-					placeholder={selected ? `给 ${agentName} 发消息，Enter 发送，Shift+Enter 换行` : "选择 ACP 引擎后开始对话"}
-					disabled={!selected || Boolean(error) || !agents}
+					placeholder={selected ? `正在准备 ${agentName} 的模型配置…` : "选择 ACP 引擎后开始对话"}
+					disabled={true}
 					sending={submitting}
-					onSend={() => void submit()}
+					onSend={() => undefined}
 					left={
 						<>
 							{agentId && <AgentBadge agent={agentId} />}
@@ -405,13 +422,17 @@ function AcpNewChat({
 // ---------------------------------------------------------------------------
 // Existing chat session
 
-function AcpChatSession({ chatId, onBack }: { chatId: string; onBack: () => void }) {
+function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; initialDraft?: string; onBack: () => void }) {
 	const [chat, setChat] = useState<AcpChatRecord | null>(null);
 	const [loaded, setLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [refreshTick, setRefreshTick] = useState(0);
 	const [refreshing, setRefreshing] = useState(false);
-	const [draft, setDraft] = useState("");
+	const [draft, setDraft] = useState(initialDraft ?? "");
+
+	useEffect(() => {
+		initialChatDrafts.delete(chatId);
+	}, [chatId]);
 	const [sending, setSending] = useState(false);
 	const [cancelling, setCancelling] = useState(false);
 	const [respondingApprovalId, setRespondingApprovalId] = useState<string | null>(null);

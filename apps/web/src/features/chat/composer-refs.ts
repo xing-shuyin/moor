@@ -247,7 +247,27 @@ export function insertRefToken(root: HTMLElement, ref: ComposerRef): boolean {
 	caret.collapse(true);
 	placeCaret(caret);
 	rememberEditorCaret(root);
+	scrollCaretIntoView(root);
 	return true;
+}
+
+function scrollCaretIntoView(root: HTMLElement): void {
+	const sel = window.getSelection();
+	if (!sel || sel.rangeCount === 0) return;
+	const range = sel.getRangeAt(0);
+	if (!root.contains(range.startContainer)) return;
+	const rect = range.getBoundingClientRect();
+	const caretRect = rect.height > 0 || rect.width > 0
+		? rect
+		: ((range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.getBoundingClientRect() ?? null);
+	if (!caretRect) return;
+	const rootRect = root.getBoundingClientRect();
+	const padding = 8;
+	if (caretRect.bottom > rootRect.bottom - padding) {
+		root.scrollTop += caretRect.bottom - (rootRect.bottom - padding);
+	} else if (caretRect.top < rootRect.top + padding) {
+		root.scrollTop -= (rootRect.top + padding) - caretRect.top;
+	}
 }
 
 /** Insert plain text (e.g. Shift+Enter newline or pasted text) at the caret. */
@@ -262,6 +282,7 @@ export function insertTextAtCaret(root: HTMLElement, text: string): void {
 	caret.collapse(true);
 	placeCaret(caret);
 	rememberEditorCaret(root);
+	scrollCaretIntoView(root);
 }
 
 /** Remove a reference token (with one adjacent space) from the editor DOM. Returns true if found. */
@@ -462,6 +483,7 @@ export function replaceEditorRange(
 	caret.collapse(true);
 	placeCaret(caret);
 	rememberEditorCaret(root);
+	scrollCaretIntoView(root);
 	return true;
 }
 

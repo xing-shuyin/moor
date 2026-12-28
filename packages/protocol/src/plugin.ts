@@ -31,7 +31,7 @@ export const PluginManifestSchema = z.object({
 	name: z.string().min(1).max(80),
 	version: z.string().regex(PLUGIN_VERSION_PATTERN),
 	description: z.string().max(500).optional(),
-	engines: z.object({ keel: z.string().min(1).optional() }).optional(),
+	engines: z.object({ moor: z.string().min(1).optional() }).optional(),
 	permissions: z.array(z.enum(PLUGIN_PERMISSIONS)),
 	contributes: z
 		.object({

@@ -359,7 +359,7 @@ export class QqGateway {
 						token: gatewayToken,
 						intents: this.getConfig().intents || DEFAULT_QQ_INTENTS,
 						shard: [0, 1],
-						properties: { $os: process.platform, $browser: "keel-qq", $device: "keel-qq" },
+						properties: { $os: process.platform, $browser: "moor-qq", $device: "moor-qq" },
 					});
 				}
 				return;

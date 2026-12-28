@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
@@ -22,7 +22,11 @@ export interface ModalProps {
 	hidden?: boolean;
 }
 
+let nextModalDepth = 0;
+
 export function Modal({ title, meta, onClose, children, footer, narrow, size, flushBody, headExtra, className, hidden }: ModalProps) {
+	// Track mount order so a modal opened from another modal stacks above it (--modal-depth).
+	const [depth] = useState(() => nextModalDepth++);
 	useEffect(() => {
 		if (hidden) return;
 		const onKey = (event: KeyboardEvent) => {
@@ -37,7 +41,7 @@ export function Modal({ title, meta, onClose, children, footer, narrow, size, fl
 	return createPortal(
 		<div
 			className="modal-backdrop"
-			style={hidden ? { display: "none" } : undefined}
+			style={{ ...(hidden ? { display: "none" } : {}), "--modal-depth": depth } as CSSProperties}
 			aria-hidden={hidden || undefined}
 			onMouseDown={(e) => e.target === e.currentTarget && onClose()}
 		>

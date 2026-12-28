@@ -2,7 +2,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [common-components.md](./common-components.md) | **通用组件与公共工具清单**：已有可复用组件/工具函数、参数说明与使用规则（新增 UI 前先查这里，避免重复造轮子） |
+| [common-components.md](./common-components.md) | **通用组件与公共工具清单**：已有可复用组件/工具函数、参数说明与使用规则（新增 UI 前先查这里，避免重复造轮子）；含样式约定与弹层 `z-index` / Portal 层级规范（§6.1） |
 | [design-philosophy.md](./design-philosophy.md) | **项目设计思路**：引擎/服务端/前端的分层与不变量、数据与持久化约定、新增功能检查清单（防止偏离初始设计） |
 | [project-outline.md](./project-outline.md) | **项目大纲**：按功能快速定位代码位置（引擎、协议、服务端模块、Web 组件、数据文件、文档） |
 | [dev-conventions.md](./dev-conventions.md) | **开发公约（临时产物卫生）**：临时测试数据、一次性脚本、隔离验证数据目录与截图该放哪（系统临时目录或 `.tmp/`）、怎么清理、哪些地方不能放 |

@@ -496,13 +496,13 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	// Support Android/browser back gesture: go from detail back to the settings index before closing.
 	useEffect(() => {
 		if (!isMobile || mobilePage !== "detail") return;
-		const state = { keelSettingsDetail: true };
+		const state = { moorSettingsDetail: true };
 		window.history.pushState(state, "");
 		const onPop = () => closeMobileDetail();
 		window.addEventListener("popstate", onPop);
 		return () => {
 			window.removeEventListener("popstate", onPop);
-			if (window.history.state?.keelSettingsDetail) window.history.back();
+			if (window.history.state?.moorSettingsDetail) window.history.back();
 		};
 	}, [isMobile, mobilePage, closeMobileDetail]);
 
@@ -747,7 +747,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		}
 	};
 	const goBackMobile = () => {
-		if (window.history.state?.keelSettingsDetail) {
+		if (window.history.state?.moorSettingsDetail) {
 			window.history.back();
 		} else {
 			closeMobileDetail();

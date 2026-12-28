@@ -24,8 +24,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		void checkStatus();
 		const onUnauthorized = () => setStatus("locked");
-		window.addEventListener("keel:unauthorized", onUnauthorized);
-		return () => window.removeEventListener("keel:unauthorized", onUnauthorized);
+		window.addEventListener("moor:unauthorized", onUnauthorized);
+		return () => window.removeEventListener("moor:unauthorized", onUnauthorized);
 	}, [checkStatus]);
 
 	if (status === "ok") return <>{children}</>;

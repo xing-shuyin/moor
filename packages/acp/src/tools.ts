@@ -46,7 +46,7 @@ export const ACP_TOOL_DEFINITIONS: readonly AcpToolDefinition[] = [
 		"Start a new ACP agent task asynchronously. Returns a task id immediately; use acp_wait or acp_status to collect progress/result. When cwd is omitted the current workspace is used. ACP agents run headless in their own worker process and can call other ACP agents through the delegate tools.",
 		false,
 		{
-			agent: { type: "string", description: "ACP agent profile id from acp_list_agents (e.g. claude, codex, agy)." },
+			agent: { type: "string", description: "ACP agent profile id from acp_list_agents (e.g. claude, codex, agy, kimi)." },
 			prompt: { type: "string", description: "Task prompt sent to the ACP agent." },
 			cwd: { type: "string", description: "Optional working directory (absolute, or relative to the current workspace). Defaults to the current workspace." },
 		},

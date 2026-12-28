@@ -4,7 +4,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentDialect, PermissionPolicy, ProfileConfig } from "./types.js";
 
-export type PresetId = "claude" | "codex" | "agy";
+export type PresetId = "claude" | "codex" | "agy" | "kimi" | "opencode";
 
 export interface PresetDefinition {
 	id: PresetId;
@@ -98,6 +98,43 @@ export const PRESET_DEFINITIONS: Record<PresetId, PresetDefinition> = {
 			"Run `agy login` (or `agy login --no-browser` on headless/SSH; check with `agy login --status`) for Google sign-in, or put GEMINI_API_KEY in the profile env (authMethodId=gemini-api-key is inferred), or use --auth-method agent-platform.",
 		installHint: "Install the Antigravity CLI so `agy` is on PATH or at %LOCALAPPDATA%\\agy\\bin\\agy.exe.",
 	},
+	kimi: {
+		id: "kimi",
+		title: "Kimi Code CLI",
+		description: "Moonshot Kimi Code CLI over its native `kimi acp` stdio server",
+		env: {},
+		wrapperNames: ["kimi"],
+		authNote:
+			"Kimi Code CLI handles its own login (do not set authMethodId for terminal login). Run `kimi login` (or `kimi acp --login`) in a terminal to sign in before starting tasks.",
+		installHint: "Install Kimi Code CLI so `kimi` is on PATH or at %USERPROFILE%\\.kimi-code\\bin\\kimi.exe.",
+	},
+	opencode: {
+		id: "opencode",
+		title: "OpenCode",
+		description: "OpenCode over its native `opencode acp` stdio server",
+		env: {
+			// Isolated data dir avoids clashing with OpenCode desktop's custom SQLite schema.
+			XDG_DATA_HOME: join(PACKAGE_ROOT, "..", "..", "data", "opencode-cli"),
+			// Provide a Magpie-backed default model without requiring OpenCode account login.
+			OPENCODE_CONFIG_CONTENT: JSON.stringify({
+				// Without an explicit default, OpenCode picks its free model which fails once free quota is exhausted.
+				model: "magpie/kimi-k3.2-flash",
+				provider: {
+					magpie: {
+						name: "Magpie",
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: process.env.MOOR_MAGPIE_BASE_URL || "http://127.0.0.1:3425/v1", apiKey: "magpie-app" },
+						models: {
+							"kimi-k3.2-flash": { name: "Kimi K3.2 Flash", limit: { context: 200000, output: 8192 } },
+						},
+					},
+				},
+			}),
+		},
+		wrapperNames: ["opencode"],
+		authNote: "Auto-configured with Magpie provider (no OpenCode login needed). Select model `magpie/kimi-k3.2-flash` or change it via Magpie.",
+		installHint: "Install the OpenCode CLI via `npm install -g opencode-ai` (not only the desktop app).",
+	},
 };
 
 export function normalizePresetId(input: string): PresetId | null {
@@ -105,6 +142,8 @@ export function normalizePresetId(input: string): PresetId | null {
 	if (value === "claude" || value === "claude-code" || value === "claude-agent-acp") return "claude";
 	if (value === "codex" || value === "codex-acp") return "codex";
 	if (value === "agy" || value === "antigravity" || value === "antigravity-acp" || value === "agy-acp") return "agy";
+	if (value === "kimi" || value === "kimi-code" || value === "kimi-acp" || value === "kimi-code-cli") return "kimi";
+	if (value === "opencode" || value === "opencode-acp") return "opencode";
 	return null;
 }
 
@@ -239,6 +278,38 @@ function knownAgyPaths(): string[] {
 	return paths;
 }
 
+function knownKimiPaths(): string[] {
+	const home = homedir();
+	const paths: string[] = [];
+	if (process.platform === "win32") {
+		paths.push(join(home, ".kimi-code", "bin", "kimi.exe"));
+		if (process.env.LOCALAPPDATA) paths.push(join(process.env.LOCALAPPDATA, "Programs", "kimi-code", "kimi.exe"));
+		paths.push(join(home, ".local", "bin", "kimi.exe"));
+	} else {
+		paths.push(join(home, ".kimi-code", "bin", "kimi"), join(home, ".local", "bin", "kimi"), "/usr/local/bin/kimi");
+	}
+	return paths;
+}
+
+function nativeAcpPreset(id: PresetId): boolean {
+	return id === "agy" || id === "kimi" || id === "opencode";
+}
+
+function defaultArgs(id: PresetId): string[] {
+	return id === "opencode" ? ["acp", "--pure"] : nativeAcpPreset(id) ? ["acp"] : [];
+}
+
+function detectOpenCodeBinary(): PresetLaunch | null {
+	for (const root of candidateModuleRoots()) {
+		const binDir = join(root, "opencode-ai", "bin");
+		const exe = join(binDir, process.platform === "win32" ? "opencode.exe" : "opencode");
+		if (isFile(exe)) {
+			return { command: exe, args: ["acp", "--pure"], source: "local-package", path: binDir };
+		}
+	}
+	return null;
+}
+
 /** Finds a locally installed adapter for a built-in preset. */
 export function detectPreset(id: PresetId): PresetLaunch | null {
 	const def = PRESET_DEFINITIONS[id];
@@ -246,16 +317,19 @@ export function detectPreset(id: PresetId): PresetLaunch | null {
 		const detected = detectModulePackage(def.modulePackage, def.moduleEntry);
 		if (detected) return detected;
 	}
-	if (id === "agy") {
-		for (const path of knownAgyPaths()) {
-			if (isFile(path)) {
-				return { command: path, args: ["acp"], source: "known-path", path };
-			}
+	if (id === "opencode") {
+		const bin = detectOpenCodeBinary();
+		if (bin) return bin;
+	}
+	const knownPaths = id === "agy" ? knownAgyPaths() : id === "kimi" ? knownKimiPaths() : [];
+	for (const path of knownPaths) {
+		if (isFile(path)) {
+			return { command: path, args: defaultArgs(id), source: "known-path", path };
 		}
 	}
 	const wrapper = findExecutableOnPath(def.wrapperNames);
 	if (wrapper) {
-		return { command: wrapper, args: id === "agy" ? ["acp"] : [], source: "path", path: wrapper };
+		return { command: wrapper, args: defaultArgs(id), source: "path", path: wrapper };
 	}
 	return null;
 }
@@ -286,7 +360,7 @@ export function buildPresetProfile(id: PresetId, launch: PresetLaunch | null, op
 
 	if (options.command?.trim()) {
 		command = options.command.trim();
-		args = options.args ?? (id === "agy" ? ["acp"] : []);
+		args = options.args ?? defaultArgs(id);
 		source = "custom";
 	} else if (launch) {
 		command = launch.command;
@@ -321,7 +395,7 @@ export function buildPresetProfile(id: PresetId, launch: PresetLaunch | null, op
 
 export function resolvePresetProfile(input: string, options: PresetProfileOptions = {}): PresetResolution {
 	const id = normalizePresetId(input);
-	if (!id) throw new Error(`unknown preset "${input}" (available: claude, codex, agy)`);
+	if (!id) throw new Error(`unknown preset "${input}" (available: claude, codex, agy, kimi, opencode)`);
 	const launch = detectPreset(id);
 	return buildPresetProfile(id, launch, options);
 }

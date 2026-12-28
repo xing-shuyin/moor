@@ -252,7 +252,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 
 					{!hasAnyChoice && (
 						<div className="acpv-model-note">
-							{magpie?.supported ? "当前会话尚未上报模型选项：发送一条消息完成初始化后即可切换。" : "当前 Agent 未提供可切换的模型选项。"}
+							{magpie?.supported ? "正在获取模型列表…" : "当前 Agent 未提供可切换的模型选项。"}
 						</div>
 					)}
 				</div>

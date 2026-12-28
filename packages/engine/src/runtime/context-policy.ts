@@ -1,7 +1,10 @@
 import type { PluginDef } from "../kernel/types.js";
 import type { CoreContentBlock, CoreMessage, CoreToolResultMessage } from "../transport/types.js";
+import { getCheckpointRefForSession } from "../plugins/checkpoint.js";
 
 export interface ContextPolicyOptions {
+	/** Session id used to look up per-session checkpoint refs for compacted file tool results. */
+	readonly sessionId?: string;
 	/** Replace old (non-error) tool results with a placeholder in model requests. */
 	readonly microcompact?: boolean;
 	/** Number of most recent tool results kept verbatim when microcompact is on. */
@@ -30,6 +33,18 @@ function truncateToolText(text: string, maxChars: number): string {
 export function applyContextPolicy(messages: readonly CoreMessage[], options: ContextPolicyOptions): readonly CoreMessage[] {
 	const next: CoreMessage[] = [...messages];
 	if (options.microcompact) {
+		// Map callId -> file path (from the originating tool_call args) so cleared edit/read results
+		// carry evidence of which file and checkpoint they belonged to (prevents hallucinated line numbers).
+		const pathByCallId = new Map<string, string>();
+		for (const m of messages) {
+			if (m.role !== "assistant") continue;
+			for (const block of m.content) {
+				if (block.type === "tool_call" && typeof block.args.path === "string") {
+					pathByCallId.set(block.callId, block.args.path.replace(/\\/g, "/"));
+				}
+			}
+		}
+
 		const keep = Math.max(0, Math.round(options.keepRecentToolResults ?? 6));
 		const toolIndexes: number[] = [];
 		for (let i = 0; i < next.length; i++) {
@@ -41,9 +56,16 @@ export function applyContextPolicy(messages: readonly CoreMessage[], options: Co
 			const message = next[index] as CoreToolResultMessage;
 			// Keep failed tool outputs: they are usually short and often needed for debugging.
 			if (message.isError) continue;
+			const filePath = pathByCallId.get(message.callId);
+			const normPath = filePath?.replace(/^\.\//, "");
+			const cp = normPath ? getCheckpointRefForSession(options.sessionId, normPath) : undefined;
+			const checkpointTag = cp ? ` [Checkpoint #${cp.id} | ${normPath} | hash: ${cp.hash}]` : filePath ? ` [File: ${filePath}]` : "";
+			const note = filePath
+				? `[Old ${message.toolName} result for ${filePath} cleared to save context.]${checkpointTag}\nDo NOT rely on memorized line numbers from this cleared result; re-run read or go_to_definition before editing, or roll back via checkpoint tool if needed.`
+				: CLEARED_TOOL_RESULT_TEXT;
 			next[index] = {
 				...message,
-				content: [{ type: "text", text: CLEARED_TOOL_RESULT_TEXT }],
+				content: [{ type: "text", text: note }],
 			};
 		}
 	}
@@ -75,7 +97,7 @@ export function createContextPolicyPlugin(options: ContextPolicyOptions): Plugin
 			ctx.effect(
 				ctx.onWaterfall("context:messages", (value) => ({
 					sessionId: value.sessionId,
-					messages: applyContextPolicy(value.messages, options),
+					messages: applyContextPolicy(value.messages, { ...options, sessionId: value.sessionId }),
 				})),
 			);
 		},

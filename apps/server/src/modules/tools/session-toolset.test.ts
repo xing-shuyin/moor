@@ -124,7 +124,19 @@ describe("resolveDeferredPolicy", () => {
 describe("buildSessionToolset", () => {
 	it("registers platform tools plus only the host tool groups that are supplied", async () => {
 		const minimal = await toolNames(baseOptions());
-		expect(minimal.sort()).toEqual(["bash", "edit", "find", "grep", "ls", "read", "write"]);
+		expect(minimal.sort()).toEqual([
+			"bash",
+			"checkpoint",
+			"edit",
+			"find",
+			"find_references",
+			"get_diagnostics",
+			"go_to_definition",
+			"grep",
+			"ls",
+			"read",
+			"write",
+		]);
 
 		const full = await toolNames(
 			baseOptions({

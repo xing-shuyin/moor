@@ -10,7 +10,7 @@ import { detectProjectCommands, expandCommandTemplate, mergeCommands, resolveCom
 const tmpDirs: string[] = [];
 
 async function makeWorkspace(files: Record<string, string>): Promise<{ ws: WorkspaceRecord; fs: ProjectFs }> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "keel-term-cmd-"));
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "moor-term-cmd-"));
 	tmpDirs.push(dir);
 	for (const [rel, content] of Object.entries(files)) {
 		const full = path.join(dir, rel);

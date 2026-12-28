@@ -4,47 +4,17 @@ import { BUILTIN_TOOL_DESCRIPTIONS } from "../contracts/tool-descriptions.js";
 import type { DirEntry, ExecutionBackend } from "../backends/types.js";
 import type { PluginDef } from "../kernel/types.js";
 import { textResult } from "../runtime/tool-registry.js";
+import { findEditMatch } from "./edit-matcher.js";
+import { suggestSimilarLines, suggestSimilarPaths } from "./actionable-error.js";
+
+function relToWorkspace(cwd: string, absPath: string): string {
+	const rel = absPath.startsWith(cwd) ? absPath.slice(cwd.length).replace(/^[/\\]+/, "") : absPath;
+	return rel.replace(/\\/g, "/");
+}
 
 function formatDirEntries(entries: readonly DirEntry[]): string {
 	if (entries.length === 0) return "(empty directory)";
 	return entries.map((e) => `${e.name}${e.kind === "dir" ? "/" : ""}`).join("\n");
-}
-
-function toLf(text: string): string {
-	return text.replace(/\r\n?/g, "\n");
-}
-
-interface NormalizedMatch {
-	readonly index: number;
-	/** 原文中被匹配片段的长度（含原始 `\r\n`），替换时不破坏周围换行。 */
-	readonly length: number;
-}
-
-/**
- * 在原文中查找 target：先精确匹配；失败则忽略换行符差异（`\n` 与 `\r\n`）再匹配一次。
- * 返回原文坐标，保证替换后未命中的部分（包括其 CRLF）原样保留。
- */
-function findEolAgnostic(raw: string, target: string): NormalizedMatch | null {
-	const exact = raw.indexOf(target);
-	if (exact !== -1) return { index: exact, length: target.length };
-
-	// 跳过 `\r\n` 中的 `\r`，记录规范化下标到原文下标的映射。
-	const normChars: string[] = [];
-	const normToRaw: number[] = [];
-	for (let i = 0; i < raw.length; i++) {
-		if (raw[i] === "\r" && raw[i + 1] === "\n") continue;
-		normChars.push(raw[i]!);
-		normToRaw.push(i);
-	}
-	normToRaw.push(raw.length);
-	const normTarget = toLf(target);
-	const normIdx = normChars.join("").indexOf(normTarget);
-	if (normIdx === -1) return null;
-	const rawStart = normToRaw[normIdx]!;
-	let rawEnd = normToRaw[normIdx + normTarget.length]!;
-	// 目标不以换行结尾时，末尾 `\n` 前的 `\r` 属于原文行尾，不应被吞进匹配区间。
-	if (!normTarget.endsWith("\n") && rawEnd > rawStart && raw[rawEnd - 1] === "\r") rawEnd -= 1;
-	return { index: rawStart, length: rawEnd - rawStart };
 }
 
 const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", ".turbo", "coverage"]);
@@ -229,7 +199,8 @@ export function createFsToolsPlugin(options: FsToolsPluginOptions = {}): PluginD
 								const entries = await backend.listDir(absPath);
 								return textResult(formatDirEntries(entries));
 							} catch {
-								return textResult(`Cannot read "${path}": ${errMessage(readErr)}`, true);
+								const hint = await suggestSimilarPaths(backend, relToWorkspace(backend.cwd, absPath));
+								return textResult(`Cannot read "${path}": ${errMessage(readErr)}${hint ? `\n${hint}` : ""}`, true);
 							}
 						}
 						if (mtimeOf) rememberMtime(execCtx.sessionId, absPath, await mtimeOf(mtimePath));
@@ -317,21 +288,32 @@ export function createFsToolsPlugin(options: FsToolsPluginOptions = {}): PluginD
 							return textResult(STALE_READ_MESSAGE, true);
 						}
 						const raw = await backend.readFile(absPath);
-						const match = findEolAgnostic(raw, oldText);
-						if (!match) {
-							return textResult(`oldText not found in ${path}`, true);
+						let match: ReturnType<typeof findEditMatch>;
+						try {
+							match = findEditMatch(raw, oldText, newText);
+						} catch (err) {
+							return textResult(errMessage(err), true);
 						}
-						// 走 CRLF 兜底时，把 newText 的换行对齐被替换片段，避免混用换行。
-						const matchedRaw = raw.slice(match.index, match.index + match.length);
-						const effectiveNew =
-							oldText.includes("\n") && matchedRaw.includes("\r\n")
-								? newText.replace(/\r?\n/g, "\r\n")
-								: newText;
+						if (!match) {
+							const similar = suggestSimilarLines(raw, oldText);
+							return textResult(
+								`oldText not found in ${path}.${similar ? `\n${similar}` : "\nRe-read the file with `read` to verify exact text and indentation."}`,
+								true,
+							);
+						}
 						const updated =
-							raw.slice(0, match.index) + effectiveNew + raw.slice(match.index + match.length);
+							raw.slice(0, match.index) + match.replacement + raw.slice(match.index + match.length);
 						await backend.writeFile(absPath, updated);
 						if (mtimeOf) rememberMtime(execCtx.sessionId, absPath, await mtimeOf(absPathForStat(absPath)));
-						return textResult(`Updated ${path}`);
+						const suffix =
+							match.mode === "indent"
+								? " (matched by indentation offset; newText aligned to file indent)"
+								: match.mode === "trailing-whitespace"
+									? " (matched ignoring trailing whitespace)"
+									: match.mode === "eol"
+										? " (matched by line-ending normalization)"
+										: "";
+						return textResult(`Updated ${path}${suffix}`);
 					},
 				}),
 			);

@@ -12,13 +12,13 @@ function normalizeDownloadUrl(url) {
 }
 
 /**
- * 将 QQ 入站事件投递到本机 Keel 会话，并订阅 Keel /ws 获取回合完成事件后回传回复。
- * 严格对齐 Keel 协议：
+ * 将 QQ 入站事件投递到本机 Moor 会话，并订阅 Moor /ws 获取回合完成事件后回传回复。
+ * 严格对齐 Moor 协议：
  * - POST /api/conversations（必须带 workspaceId）
  * - POST /api/conversations/:id/turns  body: { text }
  * - WS /ws 订阅 { type: "subscribe", conversationId }；事件帧为 { channel: "chat", conversationId, type, ... }
  */
-export class KeelBridge {
+export class MoorBridge {
 	constructor({ getConfig, storage, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, log = () => {} }) {
 		this.getConfig = getConfig;
 		this.storage = storage;
@@ -95,7 +95,7 @@ export class KeelBridge {
 		ws.onmessage = (ev) => {
 			let frame = null;
 			try { frame = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString("utf8")); } catch { return; }
-			this.handleKeelWsFrame(frame);
+			this.handleMoorWsFrame(frame);
 		};
 		ws.onclose = () => {
 			if (this.ws === ws) this.ws = null;
@@ -124,7 +124,7 @@ export class KeelBridge {
 		return msg.content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join(String.fromCharCode(10)).trim();
 	}
 
-	handleKeelWsFrame(frame) {
+	handleMoorWsFrame(frame) {
 		if (frame?.channel !== "chat" || typeof frame.conversationId !== "string") return;
 		const conversationId = frame.conversationId;
 		if (frame.type === "assistant_message") {
@@ -150,7 +150,7 @@ export class KeelBridge {
 		let finalText = "";
 		for (let attempt = 0; attempt < 3; attempt++) {
 			try {
-				const page = await this.keelFetch("GET", `/api/conversations/${encodeURIComponent(p.conversationId)}?includeEntries=1&limit=50`);
+				const page = await this.moorFetch("GET", `/api/conversations/${encodeURIComponent(p.conversationId)}?includeEntries=1&limit=50`);
 				const entries = Array.isArray(page?.entries) ? page.entries : [];
 				let baseIdx = -1;
 				for (let i = 0; i < entries.length; i++) {
@@ -181,7 +181,7 @@ export class KeelBridge {
 		p.resolve(result);
 	}
 
-	async keelFetch(method, path, body, timeoutMs = 30_000) {
+	async moorFetch(method, path, body, timeoutMs = 30_000) {
 		const base = this.getConfig().httpBaseUrl.replace(/\/+$/, "");
 		const res = await this.fetchImpl(`${base}${path}`, {
 			method,
@@ -195,7 +195,7 @@ export class KeelBridge {
 		if (!res.ok) {
 			const errObj = data?.error;
 			const msg = data?.message || (typeof errObj === "string" ? errObj : errObj?.message) || text || `HTTP ${res.status}`;
-			const err = new Error(`Keel API ${method} ${path} 失败：${msg}`);
+			const err = new Error(`Moor API ${method} ${path} 失败：${msg}`);
 			err.status = res.status;
 			throw err;
 		}
@@ -212,16 +212,16 @@ export class KeelBridge {
 
 	async resolveWorkspaceId() {
 		const cfg = this.getConfig();
-		const list = await this.keelFetch("GET", "/api/workspaces");
+		const list = await this.moorFetch("GET", "/api/workspaces");
 		const items = Array.isArray(list) ? list : [];
-		if (!items.length) throw new Error("Keel 中没有可用工作区，请先打开一个工作区");
+		if (!items.length) throw new Error("Moor 中没有可用工作区，请先打开一个工作区");
 		if (!cfg.workspacePath) {
 			return items.find((w) => w.isDefault || w.default)?.id || items[0].id;
 		}
 		const targetPath = resolve(cfg.workspacePath);
 		const found = items.find((w) => w.path && resolve(String(w.path)) === targetPath);
 		if (found) return found.id;
-		const ws = await this.keelFetch("POST", "/api/workspaces", { kind: "local", path: targetPath });
+		const ws = await this.moorFetch("POST", "/api/workspaces", { kind: "local", path: targetPath });
 		if (!ws?.id) throw new Error(`创建/打开工作区失败：${cfg.workspacePath}`);
 		return ws.id;
 	}
@@ -234,12 +234,12 @@ export class KeelBridge {
 		}
 		const workspaceId = await this.resolveWorkspaceId();
 		const label = scopeKey.length > 40 ? `${scopeKey.slice(0, 37)}…` : scopeKey;
-		const conv = await this.keelFetch("POST", "/api/conversations", {
+		const conv = await this.moorFetch("POST", "/api/conversations", {
 			workspaceId,
 			title: `QQ ${label}`,
 			...(originContext ? { extraSystemPrompt: originContext } : {}),
 		});
-		if (!conv?.id) throw new Error("创建 Keel 会话失败：未返回 id");
+		if (!conv?.id) throw new Error("创建 Moor 会话失败：未返回 id");
 		this.conversations.set(scopeKey, conv.id);
 		await this.saveMap();
 		this.subscribeConversation(conv.id);
@@ -250,9 +250,9 @@ export class KeelBridge {
 		this.originContexts = this.originContexts || new Map();
 		if (this.originContexts.get(conversationId) === originContext) return;
 		try {
-			const detail = await this.keelFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}`);
+			const detail = await this.moorFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}`);
 			if (detail?.extraSystemPrompt !== originContext) {
-				await this.keelFetch("PATCH", `/api/conversations/${encodeURIComponent(conversationId)}`, { extraSystemPrompt: originContext });
+				await this.moorFetch("PATCH", `/api/conversations/${encodeURIComponent(conversationId)}`, { extraSystemPrompt: originContext });
 			}
 			this.originContexts.set(conversationId, originContext);
 		} catch { /* 系统提示词同步失败时不阻塞消息投递 */ }
@@ -261,20 +261,20 @@ export class KeelBridge {
 	async waitUntilIdle(conversationId, timeoutMs = 60_000) {
 		const start = Date.now();
 		while (Date.now() - start < timeoutMs) {
-			const list = await this.keelFetch("GET", `/api/conversations?workspaceId=&limit=200`);
+			const list = await this.moorFetch("GET", `/api/conversations?workspaceId=&limit=200`);
 			const items = Array.isArray(list) ? list : [];
 			const row = items.find((c) => c?.id === conversationId);
 			if (!row || row.running !== true) return;
 			await new Promise((r) => setTimeout(r, 1000));
 		}
-		throw new Error("Keel 会话正忙，请稍后再试");
+		throw new Error("Moor 会话正忙，请稍后再试");
 	}
 
 	/** 下载入站附件到本地临时目录，将路径写入提示词供 Agent 读取。 */
 	async downloadAttachments(event, cfg) {
 		const notes = [];
 		if (!cfg.inboundMedia || !event.attachments.length) return notes;
-		const baseDir = join(tmpdir(), "keel-qq-inbound");
+		const baseDir = join(tmpdir(), "moor-qq-inbound");
 		await mkdir(baseDir, { recursive: true });
 		for (const att of event.attachments.slice(0, 4)) {
 			const url = normalizeDownloadUrl(att?.url || "");
@@ -329,7 +329,7 @@ export class KeelBridge {
 		// 取当前最后一条 assistant 条目 id 作为基线，确保只回传本次新产生的回复
 		let baselineAssistantId = null;
 		try {
-			const before = await this.keelFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}?includeEntries=1&limit=10`);
+			const before = await this.moorFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}?includeEntries=1&limit=10`);
 			const entries = Array.isArray(before?.entries) ? before.entries : [];
 			for (const item of entries) {
 				const e = item?.entry ?? item;
@@ -342,7 +342,7 @@ export class KeelBridge {
 			const key = `${conversationId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
 			pendingKey = key;
 			const timer = setTimeout(() => {
-				this.finishPending(key, this.pending.get(key), { finalText: "", error: "等待 Keel 回复超时（5 分钟）" });
+				this.finishPending(key, this.pending.get(key), { finalText: "", error: "等待 Moor 回复超时（5 分钟）" });
 			}, 5 * 60_000);
 			timer.unref?.();
 			this.pending.set(key, {
@@ -355,12 +355,12 @@ export class KeelBridge {
 			});
 		});
 
-		const startResult = await this.keelFetch("POST", `/api/conversations/${encodeURIComponent(conversationId)}/turns`, {
+		const startResult = await this.moorFetch("POST", `/api/conversations/${encodeURIComponent(conversationId)}/turns`, {
 			text: fullPrompt,
 		}, 30_000);
 		if (startResult?.ok === false) {
 			const entry = this.pending.get(pendingKey);
-			if (entry) this.finishPending(pendingKey, entry, { finalText: "", error: "Keel 拒绝启动回合" });
+			if (entry) this.finishPending(pendingKey, entry, { finalText: "", error: "Moor 拒绝启动回合" });
 		}
 
 		// HTTP 轮询兜底：若 WebSocket 未连接或漏收事件，检测到新 assistant 文本且会话空闲时完成。
@@ -368,7 +368,7 @@ export class KeelBridge {
 			const entry = this.pending.get(pendingKey);
 			if (!entry) { clearInterval(pollTimer); return; }
 			try {
-				const page = await this.keelFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}?includeEntries=1&limit=30`);
+				const page = await this.moorFetch("GET", `/api/conversations/${encodeURIComponent(conversationId)}?includeEntries=1&limit=30`);
 				if (!page || page.running !== false) return;
 				const entries = Array.isArray(page.entries) ? page.entries : [];
 				let baseIdx = -1;

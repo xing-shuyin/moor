@@ -5,7 +5,7 @@ import { badRequest, notFound } from "../../infra/errors.js";
 import { handle, param } from "../../http/handle.js";
 import type { SettingsService } from "../settings/index.js";
 import type { WorkspaceService } from "../workspaces/service.js";
-import { detectProjectCommands, mergeCommands } from "./commands.js";
+import { detectProjectCommands, listAgentClis, mergeCommands, saveAgentCliArgs } from "./commands.js";
 import type { ServiceRestartManager } from "./restart.js";
 
 const RunCommandQuery = z.object({
@@ -14,7 +14,7 @@ const RunCommandQuery = z.object({
 
 export function registerTerminalRoutes(
 	app: Express,
-	deps: { settings: SettingsService; workspaces: WorkspaceService; restart?: ServiceRestartManager },
+	deps: { settings: SettingsService; workspaces: WorkspaceService; restart?: ServiceRestartManager; dataDir: string },
 ): void {
 	const { settings, workspaces, restart } = deps;
 
@@ -31,6 +31,20 @@ export function registerTerminalRoutes(
 			custom: merged.custom,
 			detected: merged.detected,
 		};
+	}));
+
+	app.get("/api/terminal/agent-clis", handle(async () => {
+		return { agents: listAgentClis(deps.dataDir) };
+	}));
+
+	app.put("/api/terminal/agent-clis/args", handle(async (req) => {
+		const body = (req.body ?? {}) as { bin?: unknown; args?: unknown };
+		if (typeof body.bin !== "string" || typeof body.args !== "string") throw badRequest("bin 和 args 无效");
+		try {
+			return { agents: saveAgentCliArgs(deps.dataDir, body.bin, body.args) };
+		} catch (err) {
+			throw badRequest(err instanceof Error ? err.message : String(err));
+		}
 	}));
 
 	app.get("/api/system/restart-status", handle(async () => {
@@ -55,7 +69,7 @@ export function registerTerminalRoutes(
 		if (current.some((c) => c.name === input.name)) {
 			throw badRequest(`命令名称「${input.name}」已存在`);
 		}
-		const next = await await settings.update({ terminalCommands: [...current, input] });
+		const next = await settings.update({ terminalCommands: [...current, input] });
 		return { custom: next.terminalCommands };
 	}));
 

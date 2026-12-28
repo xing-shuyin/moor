@@ -1,4 +1,11 @@
 import type { PluginContext } from "../kernel/types.js";
+
+declare module "../kernel/types.js" {
+	interface ServiceMap {
+		/** Returns non-null feedback (errors to fix) to block stopping the turn; null allows stop. */
+		stopGate?: () => Promise<string | null>;
+	}
+}
 import type {
 	CoreAssistantMessage,
 	CoreMessage,
@@ -116,6 +123,7 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 	let finalMessage: CoreAssistantMessage | undefined;
 	let steps = 0;
 	let overflow = false;
+	let stopGateAttempts = 0;
 	let maxStepsReached = false;
 
 	while (steps < maxSteps) {
@@ -146,6 +154,13 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 			let streamed = false;
 			const startedAt = Date.now();
 			let firstTokenAt: number | undefined;
+			let thinkingStartedAt: number | undefined;
+			let thinkingMs: number | undefined;
+			const finishThinking = (at: number) => {
+				if (thinkingStartedAt !== undefined && thinkingMs === undefined) {
+					thinkingMs = Math.max(0, at - thinkingStartedAt);
+				}
+			};
 			const stream = opts.transport.stream({
 				model,
 				systemPrompt,
@@ -161,16 +176,20 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 					// 空增量不算「已吐给宿主」：provider / faux 在报错前也会先发一个空的 text_delta。
 					if (chunk.delta) {
 						streamed = true;
+						finishThinking(Date.now());
 						firstTokenAt ??= Date.now();
 					}
 					opts.onEvent({ type: "text_delta", sessionId: opts.sessionId, delta: chunk.delta });
 				} else if (chunk.type === "thinking_delta") {
 					if (chunk.delta) {
 						streamed = true;
-						firstTokenAt ??= Date.now();
+						const now = Date.now();
+						firstTokenAt ??= now;
+						thinkingStartedAt ??= now;
 					}
 					opts.onEvent({ type: "thinking_delta", sessionId: opts.sessionId, delta: chunk.delta });
 				} else if (chunk.type === "tool_call_delta") {
+					finishThinking(Date.now());
 					if (chunk.delta) firstTokenAt ??= Date.now();
 					opts.onEvent({
 						type: "tool_call_delta",
@@ -194,9 +213,17 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 					timestamp: finishedAt,
 				};
 			}
+			finishThinking(finishedAt);
 			return {
 				message: {
 					...message,
+					...(thinkingMs !== undefined
+						? {
+								content: message.content.map((b) =>
+									b.type === "thinking" ? { ...b, durationMs: thinkingMs } : b,
+								),
+							}
+						: {}),
 					timing: {
 						ttftMs: Math.max(0, (firstTokenAt ?? finishedAt) - startedAt),
 						durationMs: Math.max(0, finishedAt - startedAt),
@@ -272,6 +299,21 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 			}
 			// 只为“新到的插话”再跑一步；没有新插话、已中止或到步数上限就照常收尾。
 			if (trailing.length > 0 && !opts.signal.aborted) continue;
+			// Stop hook: run lightweight verification before allowing the turn to end (bounded retries).
+			if (!opts.signal.aborted && opts.ctx && stopGateAttempts < 3 && steps < maxSteps) {
+				const gate = opts.ctx.tryGet("stopGate");
+				if (gate) {
+					const feedback = await gate();
+					if (feedback) {
+						stopGateAttempts += 1;
+						const msg: CoreMessage = { role: "user", content: feedback, timestamp: Date.now() };
+						opts.messages.push(msg);
+						added.push(msg);
+						await opts.onMessageCommitted?.(msg);
+						continue;
+					}
+				}
+			}
 			break;
 		}
 

@@ -8,7 +8,7 @@ import { missedTriggerDue, SchedulesService, type ScheduleServiceDeps } from "./
 
 const cleanups: Array<() => void | Promise<void>> = [];
 function tempDir(): string {
-	return mkdtempSync(join(tmpdir(), "keel-sched-test-"));
+	return mkdtempSync(join(tmpdir(), "moor-sched-test-"));
 }
 
 const closers: Array<() => void | Promise<void>> = [];

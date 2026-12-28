@@ -19,7 +19,7 @@
 	white-space: nowrap;
 	overflow: hidden;
 	position: relative;
-	z-index: 55;
+	z-index: var(--z-chrome);
 }
 .statusbar .group {
 	display: flex;

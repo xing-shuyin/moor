@@ -3,7 +3,7 @@ import { TranscriptRepository } from "../../infra/db/transcript-repository.js";
 import type { AppDatabase } from "../../infra/db/index.js";
 
 const INTERRUPTED_TOOL_TEXT =
-	"工具执行被 Keel 服务重启中断，未产生结果。服务已恢复，如需继续执行该操作请重新发起（注意不要强杀当前 Keel 服务自身进程）。";
+	"工具执行被 Moor 服务重启中断，未产生结果。服务已恢复，如需继续执行该操作请重新发起（注意不要强杀当前 Moor 服务自身进程）。";
 
 /**
  * 进程重启（如自杀式重启）会把正在执行的回合打断，留下未闭合的 tool_call。

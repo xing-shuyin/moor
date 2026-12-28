@@ -35,7 +35,7 @@ export function chunkMarkdownText(text, options = {}) {
 	if (rest) {
 		const prefix = chunks.pop() ?? "";
 		const combined = `${prefix}\n\n${rest}`.trim();
-		chunks.push(`${combined.slice(0, safeSliceIndex(combined, Math.max(50, maxChars - 20))).trimEnd()}…（后续内容已省略，请在 Keel 中查看完整回复）`);
+		chunks.push(`${combined.slice(0, safeSliceIndex(combined, Math.max(50, maxChars - 20))).trimEnd()}…（后续内容已省略，请在 Moor 中查看完整回复）`);
 	}
 	return chunks.filter(Boolean);
 }

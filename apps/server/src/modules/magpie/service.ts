@@ -152,7 +152,7 @@ export class MagpieService {
 
 	/** Whether magpie manages this agent id (used by ACP chat model replacement). */
 	supportsAgent(agent: string): boolean {
-		return agent === "claude" || agent === "codex" || agent === "agy";
+		return agent === "claude" || agent === "codex" || agent === "agy" || agent === "kimi";
 	}
 
 	/** Current model magpie configured for an agent, parsed from `magpie <agent> model`. */

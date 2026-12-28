@@ -2,8 +2,8 @@
 	"id": "qq",
 	"name": "QQ 机器人",
 	"version": "1.0.0",
-	"description": "连接 QQ 官方机器人（WebSocket 网关 + OpenAPI 被动回复）到 Keel 会话，支持群聊/C2C 单聊、访问策略、媒体上传、状态面板与 Agent 发送工具。",
-	"engines": { "keel": ">=0.1.0" },
+	"description": "连接 QQ 官方机器人（WebSocket 网关 + OpenAPI 被动回复）到 Moor 会话，支持群聊/C2C 单聊、访问策略、媒体上传、状态面板与 Agent 发送工具。",
+	"engines": { "moor": ">=0.1.0" },
 	"permissions": ["http", "storage", "tools", "events", "ui:slots", "ui:notify", "ui:commands"],
 	"contributes": {
 		"tools": [

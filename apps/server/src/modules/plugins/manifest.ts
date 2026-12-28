@@ -17,8 +17,9 @@ export function validateManifest(manifest: unknown, dirName: string): PluginMani
 	if (parsed.data.id !== dirName) {
 		throw new Error(`Plugin directory name "${dirName}" does not match manifest.id "${parsed.data.id}"`);
 	}
-	if (parsed.data.engines?.keel) {
-		const range = parsed.data.engines.keel.trim();
+	const engineRange = parsed.data.engines?.moor;
+	if (engineRange) {
+		const range = engineRange.trim();
 		if (!satisfiesAppVersion(APP_VERSION, range)) {
 			throw new Error(`Plugin requires app version "${range}", current is ${APP_VERSION}`);
 		}

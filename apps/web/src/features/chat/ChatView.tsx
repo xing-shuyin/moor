@@ -2022,7 +2022,7 @@ export function ChatView({
 
 	return (
 		<div className="chat">
-			{!isMobile && conversationId && (
+			{conversationId && (
 				<UserPromptNav
 					entries={entries}
 					scrollRef={scrollRef}

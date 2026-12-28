@@ -122,11 +122,11 @@ export class ServiceRestartManager {
 			}
 
 			this.status.phase = "restarting";
-			this.status.step = "重启全局服务 (KeelServer)";
+			this.status.step = "重启全局服务 (MoorServer)";
 			this.log("\n=== build succeeded; spawning restart helper ===\n");
 			this.closeLog();
 
-			const helperPath = path.join(this.opts.rootDir, "scripts", "restart-keel.mjs");
+			const helperPath = path.join(this.opts.rootDir, "scripts", "restart-moor.mjs");
 			const logOut = fs.openSync(path.join(this.opts.dataDir, "logs", "restart-helper.out.log"), "a");
 			const child = spawn(
 				process.execPath,

@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function setup(code: string, opts: { activateTimeoutMs?: number } = {}) {
-	const root = await mkdtemp(join(tmpdir(), "keel-plugin-life-"));
+	const root = await mkdtemp(join(tmpdir(), "moor-plugin-life-"));
 	roots.push(root);
 	const dataDir = join(root, "data");
 	const dir = join(dataDir, "plugins", "life");

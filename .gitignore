@@ -11,3 +11,5 @@ data/
 .keel/
 .app/
 *.tsbuildinfo
+dist-sea/
+/.tmp-*

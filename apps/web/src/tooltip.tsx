@@ -35,7 +35,16 @@ export function TooltipLayer() {
 			if (!(target instanceof Element)) return null;
 			return target.closest("[data-tip]") as HTMLElement | null;
 		};
+		// Timestamps guard against synthetic hover/focus emitted right after touch or click.
+		let suppressUntil = 0;
+		let lastPointerType = "mouse";
+		const suppressBriefly = (ms = 350) => {
+			suppressUntil = performance.now() + ms;
+		};
+		const isSuppressed = () => lastPointerType !== "mouse" || performance.now() < suppressUntil;
+
 		const onOver = (event: MouseEvent) => {
+			if (isSuppressed()) return;
 			const el = findTip(event.target);
 			if (!el) {
 				if (activeRef.current) hide();
@@ -53,30 +62,40 @@ export function TooltipLayer() {
 			hide();
 		};
 		const onFocusIn = (event: FocusEvent) => {
-			const el = findTip(event.target);
-			if (el) show(el);
+			const el = event.target instanceof HTMLElement ? event.target : null;
+			// Only keyboard focus shows tooltips; tapping/clicking a button also focuses it.
+			if (!el || isSuppressed() || !el.matches(":focus-visible")) return;
+			const tipEl = findTip(el);
+			if (tipEl) show(tipEl);
 		};
 		const onFocusOut = () => hide();
-		const onDown = () => hide();
-		const onScroll = () => hide();
+		const onPointerDown = (event: PointerEvent) => {
+			lastPointerType = event.pointerType || "mouse";
+			suppressBriefly();
+			hide();
+		};
+		const onScroll = () => {
+			suppressBriefly(500);
+			hide();
+		};
 		const onResize = () => hide();
 		document.addEventListener("mouseover", onOver, true);
 		document.addEventListener("mouseout", onOut, true);
 		document.addEventListener("focusin", onFocusIn, true);
 		document.addEventListener("focusout", onFocusOut, true);
-		document.addEventListener("mousedown", onDown, true);
+		document.addEventListener("pointerdown", onPointerDown, true);
 		window.addEventListener("scroll", onScroll, true);
 		window.addEventListener("resize", onResize);
-		window.addEventListener("blur", onDown);
+		window.addEventListener("blur", onFocusOut);
 		return () => {
 			document.removeEventListener("mouseover", onOver, true);
 			document.removeEventListener("mouseout", onOut, true);
 			document.removeEventListener("focusin", onFocusIn, true);
 			document.removeEventListener("focusout", onFocusOut, true);
-			document.removeEventListener("mousedown", onDown, true);
+			document.removeEventListener("pointerdown", onPointerDown, true);
 			window.removeEventListener("scroll", onScroll, true);
 			window.removeEventListener("resize", onResize);
-			window.removeEventListener("blur", onDown);
+			window.removeEventListener("blur", onFocusOut);
 		};
 	}, []);
 

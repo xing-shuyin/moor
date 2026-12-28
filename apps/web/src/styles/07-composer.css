@@ -59,6 +59,8 @@
 	caret-color: var(--accent);
 	min-height: 44px;
 	max-height: 200px;
+	overflow-y: auto;
+	overflow-x: hidden;
 	padding: 4px 2px;
 }
 .composer-input::placeholder {
@@ -228,7 +230,7 @@
 	box-shadow:
 		0 16px 40px color-mix(in srgb, var(--shadow-color) 65%, transparent),
 		inset 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent);
-	z-index: 90;
+	z-index: var(--z-menu);
 }
 .dropdown-menu.right {
 	left: auto;
@@ -243,7 +245,7 @@
    while escaping modal/list scroll containers that would otherwise clip the menu. */
 .dropdown-portal {
 	position: fixed;
-	z-index: 320;
+	z-index: var(--z-menu);
 	display: block;
 }
 .dropdown-portal > .dropdown-menu {

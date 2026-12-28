@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import type { TerminalCommandDef } from "@app/protocol";
 import type { ProjectFs, WorkspaceRecord } from "../workspaces/types.js";
 import { resolveRemoteInside } from "../workspaces/paths.js";
@@ -231,4 +234,98 @@ export function mergeCommands(
 /** Expand command template placeholders. Supported: ${pwd} (absolute working directory). */
 export function expandCommandTemplate(template: string, cwdAbs: string): string {
 	return template.replace(/\$\{pwd\}/g, cwdAbs);
+}
+
+export interface AgentCliItem {
+	id: string;
+	name: string;
+	/** Full command line inserted into the terminal (bin + args). */
+	command: string;
+	bin: string;
+	args: string;
+	defaultArgs: string;
+	resolvedPath: string;
+}
+
+interface AgentCliDef {
+	bin: string;
+	name: string;
+	defaultArgs?: string;
+	aliases?: string[];
+}
+
+const AGENT_CLI_CATALOG: AgentCliDef[] = [
+	{ bin: "claude", name: "Claude Code" },
+	{ bin: "codex", name: "Codex CLI" },
+	{ bin: "gemini", name: "Gemini CLI" },
+	{ bin: "opencode", name: "OpenCode" },
+	{ bin: "kimi", name: "Kimi CLI" },
+	{ bin: "qwen", name: "Qwen Code" },
+	{ bin: "crush", name: "Crush" },
+	{ bin: "cursor-agent", name: "Cursor Agent", aliases: ["agent"] },
+	{ bin: "copilot", name: "GitHub Copilot CLI" },
+	{ bin: "goose", name: "Goose" },
+	{ bin: "aider", name: "Aider" },
+	{ bin: "amp", name: "Amp" },
+	{ bin: "agy", name: "Antigravity CLI" },
+	{ bin: "droid", name: "Droid" },
+	{ bin: "pi", name: "Pi" },
+];
+
+const agentArgsFile = (dataDir: string): string => path.join(dataDir, "terminal-agent-cli-args.json");
+
+function loadAgentArgsOverrides(dataDir: string): Record<string, string> {
+	try {
+		const raw = JSON.parse(fs.readFileSync(agentArgsFile(dataDir), "utf8")) as Record<string, unknown>;
+		const out: Record<string, string> = {};
+		for (const [k, v] of Object.entries(raw)) if (typeof v === "string") out[k] = v;
+		return out;
+	} catch {
+		return {};
+	}
+}
+
+function resolveOnPath(names: string[]): string | null {
+	const finder = process.platform === "win32" ? "where.exe" : "which";
+	for (const name of names) {
+		try {
+			const out = execFileSync(finder, [name], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] });
+			const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+			if (first) return first;
+		} catch {
+			// try next alias
+		}
+	}
+	return null;
+}
+
+export function listAgentClis(dataDir: string): AgentCliItem[] {
+	const overrides = loadAgentArgsOverrides(dataDir);
+	const items: AgentCliItem[] = [];
+	for (const def of AGENT_CLI_CATALOG) {
+		const resolvedPath = resolveOnPath([def.bin, ...(def.aliases ?? [])]);
+		if (!resolvedPath) continue;
+		const defaultArgs = def.defaultArgs ?? "";
+		const args = overrides[def.bin] ?? defaultArgs;
+		items.push({
+			id: `agent-cli:${def.bin}`,
+			name: def.name,
+			command: [def.bin, args].filter(Boolean).join(" "),
+			bin: def.bin,
+			args,
+			defaultArgs,
+			resolvedPath,
+		});
+	}
+	return items;
+}
+
+export function saveAgentCliArgs(dataDir: string, bin: string, args: string): AgentCliItem[] {
+	if (!AGENT_CLI_CATALOG.some((d) => d.bin === bin)) throw new Error(`未知的 Agent CLI：${bin}`);
+	if (/[\r\n]/.test(args)) throw new Error("参数不能包含换行符");
+	const overrides = loadAgentArgsOverrides(dataDir);
+	overrides[bin] = args.trim();
+	fs.mkdirSync(dataDir, { recursive: true });
+	fs.writeFileSync(agentArgsFile(dataDir), JSON.stringify(overrides, null, 2), "utf8");
+	return listAgentClis(dataDir);
 }

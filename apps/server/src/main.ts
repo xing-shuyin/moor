@@ -7,10 +7,21 @@ import { InstanceLockError, inspectInstance } from "./infra/lock.js";
 import { startApp } from "./start-app.js";
 import type { AppConfig } from "./config.js";
 import { applyGlobalExecEnv } from "./infra/exec-env.js";
+import { getSeaApi, prepareSeaAssets } from "./runtime-sea.js";
 
 async function main(): Promise<void> {
 	applyGlobalExecEnv();
+	const sea = getSeaApi();
+	if (sea) {
+		// Extract embedded frontend/delegate assets before loadConfig resolves paths.
+		const preDataDir = process.env.APP_DATA_DIR?.trim() || join(process.cwd(), "data");
+		prepareSeaAssets(sea, preDataDir);
+	}
 	const cli = parseCli();
+	if (sea) {
+		prepareSeaAssets(sea, cli.config.dataDir);
+	}
+	process.env.APP_PLUGINS_DIR = cli.config.pluginsDir;
 	configureAppName(cli.config.appName);
 	if (cli.help) {
 		console.log(usageText(cli.config.appName));

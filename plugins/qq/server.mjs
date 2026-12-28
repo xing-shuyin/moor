@@ -12,7 +12,7 @@ export default {
     const { normalizeConfig, publicConfig, isGroupAllowed, isDmAllowed, DEFAULT_QQ_INTENTS } = await import(pathToFileURL(resolve(libDir, "config.mjs")).href + tag);
     const { createQqApiClient, QqGateway } = await import(pathToFileURL(resolve(libDir, "gateway.mjs")).href + tag);
     const { QqSender } = await import(pathToFileURL(resolve(libDir, "reply.mjs")).href + tag);
-    const { KeelBridge } = await import(pathToFileURL(resolve(libDir, "keel-bridge.mjs")).href + tag);
+    const { MoorBridge } = await import(pathToFileURL(resolve(libDir, "moor-bridge.mjs")).href + tag);
     const { acquireInstanceLock } = await import(pathToFileURL(resolve(libDir, "instance-lock.mjs")).href + tag);
     const { mimeOfPath } = await import(pathToFileURL(resolve(libDir, "media.mjs")).href + tag);
     const logs = [];
@@ -48,7 +48,7 @@ export default {
       return innerClient;
     }
     const sender = new QqSender({ client: liveClient, log });
-    const bridge = new KeelBridge({ getConfig: () => config, storage: host.storage, log });
+    const bridge = new MoorBridge({ getConfig: () => config, storage: host.storage, log });
     await bridge.init();
     const gateway = new QqGateway({
       client: liveClient,
@@ -74,23 +74,23 @@ export default {
         const cmd = bare.split(/s+/)[0]?.toLowerCase();
         if (cmd === "/new" || cmd === "new" || cmd === "重置会话") {
           await bridge.resetConversation(bridge.scopeKeyFor(event));
-          await sender.sendText(t, "已重置此对话与 Keel 会话的绑定，下条消息将开启新会话。", config);
+          await sender.sendText(t, "已重置此对话与 Moor 会话的绑定，下条消息将开启新会话。", config);
           return;
         }
         if (cmd === "status" || cmd === "状态") {
-          await sender.sendText(t, `QQ 网关：${gateway.status().ready ? "在线" : "未就绪"}；Keel 会话：${bridge.listMappings()[bridge.scopeKeyFor(event)] || "尚未创建"}`, config);
+          await sender.sendText(t, `QQ 网关：${gateway.status().ready ? "在线" : "未就绪"}；Moor 会话：${bridge.listMappings()[bridge.scopeKeyFor(event)] || "尚未创建"}`, config);
           return;
         }
         if (cmd === "help" || cmd === "帮助") {
           await sender.sendText(t, `QQ 机器人指令：
-• 直接发送消息：投递到 Keel Agent 并回传回复
+• 直接发送消息：投递到 Moor Agent 并回传回复
 • ${prefix}new：重置当前会话绑定
 • ${prefix}status：查看连接状态
 • ${prefix}help：显示帮助`, config);
           return;
         }
         if (!text && !event.attachments.length) {
-          await sender.sendText(t, "收到空消息。发送文字或附件后我会交给 Keel Agent 处理。", config);
+          await sender.sendText(t, "收到空消息。发送文字或附件后我会交给 Moor Agent 处理。", config);
           return;
         }
         if (config.ackMessage) {
@@ -103,16 +103,16 @@ export default {
         const kindLabel = t.kind === "group" ? "QQ 群聊" : t.kind === "c2c" ? "QQ 单聊（C2C）" : "QQ 频道";
         const originContext = `[来源：${kindLabel}${t.groupOpenid ? ` group_openid=${t.groupOpenid}` : ""}${t.userOpenid ? ` user_openid=${t.userOpenid}` : ""}，你的回复会通过 QQ 机器人发回给对方。]`;
         const prompt = text || "（用户发送了附件，请查看附件说明并处理）";
-        log("info", `收到 QQ 消息 ${event.type} → 投递 Keel：${text.slice(0, 60)}`);
+        log("info", `收到 QQ 消息 ${event.type} → 投递 Moor：${text.slice(0, 60)}`);
         try {
           const result = await bridge.dispatch(event, prompt, originContext);
-          const reply = result?.finalText?.trim() || (result?.error ? `（处理未完成：${result.error}）` : "（Keel 未返回文本内容，请在 Keel 会话中查看）");
+          const reply = result?.finalText?.trim() || (result?.error ? `（处理未完成：${result.error}）` : "（Moor 未返回文本内容，请在 Moor 会话中查看）");
           await sender.sendText(t, reply, config);
         } catch (err) {
           const msg = err?.message || String(err);
-          log("error", `投递 Keel 或回传失败：${msg}`);
+          log("error", `投递 Moor 或回传失败：${msg}`);
           try {
-            await sender.sendText(t, `抱歉，Keel 处理失败：${msg}`, config);
+            await sender.sendText(t, `抱歉，Moor 处理失败：${msg}`, config);
           } catch {
           }
         }
@@ -132,7 +132,7 @@ export default {
     async function connectGateway() {
       if (!config.appId || !config.appSecret) throw new Error("请填写 QQ 机器人 AppID 和 AppSecret");
       if (gateway.running) return gateway.status();
-      if (!await ensureLock()) throw new Error("另一个 Keel 实例正在运行同一 QQ 机器人（单实例锁已占用），已拒绝重复连接");
+      if (!await ensureLock()) throw new Error("另一个 Moor 实例正在运行同一 QQ 机器人（单实例锁已占用），已拒绝重复连接");
       try {
         gateway.start();
         return gateway.status();
@@ -175,7 +175,7 @@ export default {
     }));
     host.http?.handle("GET", "/workspaces", async () => {
       try {
-        const list = await bridge.keelFetch("GET", "/api/workspaces");
+        const list = await bridge.moorFetch("GET", "/api/workspaces");
         return ok({ ok: true, items: Array.isArray(list) ? list : [] });
       } catch (err) {
         return fail(500, err);

@@ -95,7 +95,7 @@
 	--hl-comment: #8b929e;
 	--hl-tag: #60a5fa;
 	--shadow-color: rgba(0, 0, 0, 0.5);
-	--term-bg: #121419;
+	--term-bg: var(--bg);
 	--term-fg: #f3f4f6;
 	--term-cursor: #34d399;
 	--term-selection: rgba(52, 211, 153, 0.25);
@@ -206,7 +206,7 @@
 	--hl-comment: #6b7280;
 	--hl-tag: #1d4ed8;
 	--shadow-color: rgba(15, 23, 42, 0.18);
-	--term-bg: #f8fafc;
+	--term-bg: var(--bg);
 	--term-fg: #111827;
 	--term-cursor: #059669;
 	--term-selection: rgba(5, 150, 105, 0.18);
@@ -253,6 +253,20 @@
 	   all prose, list bodies, pills and card contents start on the body axis at --chat-rail. */
 	--chat-rail: 18px;
 	--chat-optical: 2px;
+	/* Global stacking scale — docs/common-components.md §6.1 */
+	--z-modal: 200;
+	--z-chrome: 60;
+	--z-chrome-base: 50;
+	--z-drawer-backdrop: 425;
+	--z-drawer: 440;
+	--z-sheet: 500;
+	--z-tooltip: 600;
+	--z-composer-menu: 700;
+	--z-resize-mask: 900;
+	--z-tooltip-global: 1200;
+	--z-menu: 1500;
+	--z-toast: 1700;
+	--z-gate: 2000;
 }
 
 * {

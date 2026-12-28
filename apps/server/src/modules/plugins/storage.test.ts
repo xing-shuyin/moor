@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function tempDir(): Promise<string> {
-	const dir = await mkdtemp(join(tmpdir(), "keel-plugin-storage-"));
+	const dir = await mkdtemp(join(tmpdir(), "moor-plugin-storage-"));
 	cleanups.push(dir);
 	return dir;
 }

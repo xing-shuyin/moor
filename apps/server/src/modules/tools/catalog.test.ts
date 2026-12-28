@@ -32,6 +32,10 @@ describe("builtin tool catalog", () => {
 			"fetch",
 			"memory",
 			"schedule_task",
+			"checkpoint",
+			"find_references",
+			"get_diagnostics",
+			"go_to_definition",
 		]);
 		for (const tool of tools) {
 			expect(tool.description.length).toBeGreaterThan(0);

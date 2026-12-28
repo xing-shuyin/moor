@@ -8,7 +8,7 @@
 }
 .global-tooltip {
 	position: fixed;
-	z-index: 1200;
+	z-index: var(--z-tooltip-global);
 	max-width: min(320px, calc(100vw - 12px));
 	padding: 4px 8px;
 	border-radius: 6px;

@@ -29,6 +29,24 @@ interface CommandsResponse {
 	detected: CommandItem[];
 }
 
+interface AgentCliItem {
+	id: string;
+	name: string;
+	command: string;
+	bin: string;
+	args: string;
+	defaultArgs: string;
+	resolvedPath: string;
+}
+
+function readTermBackground(el: HTMLElement | null): string {
+	if (el) {
+		const bgColor = getComputedStyle(el).backgroundColor;
+		if (bgColor && bgColor !== "rgba(0, 0, 0, 0)" && bgColor !== "transparent") return bgColor;
+	}
+	return "#15171c";
+}
+
 interface RestartStatus {
 	phase: "idle" | "building" | "restarting" | "restarted" | "error";
 	step: string;
@@ -93,8 +111,8 @@ function TerminalPane({
 			convertEol: true,
 			fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
 			theme: theme === "light"
-				? { background: "#ffffff", foreground: "#1f2328", cursor: "#1f2328" }
-				: { background: "#1e1e1e", foreground: "#d4d4d4", cursor: "#d4d4d4" },
+				? { background: readTermBackground(el), foreground: "#1f2328", cursor: "#1f2328" }
+				: { background: readTermBackground(el), foreground: "#d4d4d4", cursor: "#d4d4d4" },
 		});
 		const fit = new FitAddon();
 		term.loadAddon(fit);
@@ -174,6 +192,19 @@ function TerminalPane({
 		return () => window.clearTimeout(t);
 	}, [active, visible]);
 
+	useEffect(() => {
+		const term = termRef.current;
+		const el = hostRef.current;
+		if (!term || !el) return;
+		const bg = readTermBackground(el);
+		term.options.theme = {
+			...term.options.theme,
+			background: bg,
+			foreground: theme === "light" ? "#1f2328" : "#d4d4d4",
+			cursor: theme === "light" ? "#1f2328" : "#d4d4d4",
+		};
+	}, [theme]);
+
 	// Send Ctrl+C when the user clicks stop on a command tab.
 	const prevInterrupt = useRef(tab.interruptSeq);
 	useEffect(() => {
@@ -202,6 +233,10 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [editor, setEditor] = useState<{ index: number | null; name: string; command: string; cwd: string } | null>(null);
 	const [savingEditor, setSavingEditor] = useState(false);
+	const [agentClis, setAgentClis] = useState<AgentCliItem[]>([]);
+	const [loadingAgents, setLoadingAgents] = useState(false);
+	const [agentArgsEditor, setAgentArgsEditor] = useState<{ bin: string; name: string; args: string; defaultArgs: string; resolvedPath: string } | null>(null);
+	const [savingAgentArgs, setSavingAgentArgs] = useState(false);
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const menuPanelRef = useRef<HTMLDivElement | null>(null);
 	const stripRef = useRef<HTMLDivElement | null>(null);
@@ -248,6 +283,44 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	useEffect(() => {
 		if (workspaceId && visible) void loadCommands();
 	}, [workspaceId, visible, loadCommands]);
+
+	const loadAgentClis = useCallback(async () => {
+		setLoadingAgents(true);
+		try {
+			const res = await api.get<{ agents: AgentCliItem[] }>("/api/terminal/agent-clis");
+			setAgentClis(res.agents ?? []);
+		} catch (err) {
+			setActionError(errorText(err));
+		} finally {
+			setLoadingAgents(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		void loadAgentClis();
+	}, [loadAgentClis]);
+
+	useEffect(() => {
+		if (menuOpen) void loadAgentClis();
+	}, [menuOpen, loadAgentClis]);
+
+	const saveAgentArgs = async () => {
+		if (!agentArgsEditor) return;
+		setSavingAgentArgs(true);
+		setActionError(null);
+		try {
+			const res = await api.put<{ agents: AgentCliItem[] }>("/api/terminal/agent-clis/args", {
+				bin: agentArgsEditor.bin,
+				args: agentArgsEditor.args,
+			});
+			setAgentClis(res.agents ?? []);
+			setAgentArgsEditor(null);
+		} catch (err) {
+			setActionError(errorText(err));
+		} finally {
+			setSavingAgentArgs(false);
+		}
+	};
 
 	useEffect(() => {
 		if (!menuOpen) return;
@@ -431,13 +504,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		if (existing) {
 			setActiveId(existing.id);
 			setTabs((prev) =>
-				prev.map((t) =>
-					t.id === existing.id
-						? t.exited
-							? { ...t, runSeq: t.runSeq + 1, exited: false }
-							: t
-						: t,
-				),
+				prev.map((t) => (t.id === existing.id ? { ...t, runSeq: t.runSeq + 1, exited: false } : t)),
 			);
 			setMenuOpen(false);
 			return;
@@ -521,6 +588,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		!q || item.name.toLowerCase().includes(q) || item.command.toLowerCase().includes(q) || (item.cwd ?? "").toLowerCase().includes(q);
 	const filteredCustom = customCommands.filter(match);
 	const filteredDetected = detectedCommands.filter(match);
+	const filteredAgents = agentClis.filter(match);
 
 	return (
 		<div className="terminal-dock" style={{ display: visible ? undefined : "none" }}>
@@ -585,7 +653,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									onChange={(e) => setFilter(e.target.value)}
 									placeholder="搜索命令..."
 								/>
-								<button type="button" className="icon-btn sm" title="刷新项目命令" onClick={() => void loadCommands()}>
+								<button type="button" className="icon-btn sm" title="刷新命令" onClick={() => { void loadCommands(); void loadAgentClis(); }}>
 									<Icon name="refresh" size={12} />
 								</button>
 							</div>
@@ -604,7 +672,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 											title="先执行 typecheck 与前端构建，编译通过后再重启全局服务"
 										>
 											<span className="terminal-cmd-name">重启全局服务</span>
-											<span className="terminal-cmd-line">重新编译最新代码后重启 Keel 全局服务</span>
+											<span className="terminal-cmd-line">重新编译最新代码后重启 Moor 全局服务</span>
 										</button>
 										<Icon name="refresh" size={12} />
 									</div>
@@ -649,6 +717,41 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												onClick={() => void deleteCustom(item)}
 											>
 												<Icon name="trash" size={11} />
+											</button>
+										</div>
+									))
+								)}
+
+								<div className="terminal-cmd-section-head">
+									<span>本地 Agent CLI{agentClis.length > 0 ? ` (${agentClis.length})` : ""}</span>
+									{loadingAgents && <span className="terminal-cmd-hint">检测中…</span>}
+								</div>
+								{filteredAgents.length === 0 ? (
+									<div className="terminal-cmd-empty">
+										{loadingAgents ? "正在检测本地已安装的 Agent CLI…" : agentClis.length === 0 ? "未在 PATH 中检测到本地 Agent CLI" : "无匹配 Agent CLI"}
+									</div>
+								) : (
+									filteredAgents.map((item) => (
+										<div key={item.id} className="terminal-cmd-item">
+											<button
+												type="button"
+												className="terminal-cmd-item-main"
+												onClick={() => runCommand({ name: item.name, command: item.command, source: "agent-cli" } as CommandItem)}
+												title={`运行 ${item.command}\n路径: ${item.resolvedPath}`}
+											>
+												<span className="terminal-cmd-name">{item.name}</span>
+												<span className="terminal-cmd-line code">{item.command}</span>
+											</button>
+											<button
+												type="button"
+												className="icon-btn sm"
+												title="编辑启动参数"
+												onClick={() => {
+													setActionError(null);
+													setAgentArgsEditor({ bin: item.bin, name: item.name, args: item.args, defaultArgs: item.defaultArgs, resolvedPath: item.resolvedPath });
+												}}
+											>
+												<Icon name="edit" size={11} />
 											</button>
 										</div>
 									))
@@ -784,6 +887,60 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					</div>
 				</Modal>
 			)}
+			{agentArgsEditor && (
+				<Modal
+					narrow
+					title={`编辑参数 · ${agentArgsEditor.name}`}
+					onClose={() => setAgentArgsEditor(null)}
+					footer={
+						<>
+							<button type="button" className="btn" onClick={() => setAgentArgsEditor(null)}>
+								取消
+							</button>
+							<button type="button" className="btn primary" disabled={savingAgentArgs} onClick={() => void saveAgentArgs()}>
+								{savingAgentArgs ? "保存中…" : "保存"}
+							</button>
+						</>
+					}
+				>
+					<div className="terminal-cmd-form">
+						{actionError && <div className="terminal-cmd-error">{actionError}</div>}
+						<div className="field">
+							<label>启动命令</label>
+							<input className="input code" value={agentArgsEditor.bin} readOnly />
+							<div className="terminal-cmd-tip">路径：{agentArgsEditor.resolvedPath}</div>
+						</div>
+						<div className="field">
+							<label>启动参数（可选）</label>
+							<input
+								className="input code"
+								value={agentArgsEditor.args}
+								onChange={(e) => setAgentArgsEditor({ ...agentArgsEditor, args: e.target.value })}
+								placeholder="例如：--model opus 或 --dangerously-skip-permissions"
+								autoFocus
+								onKeyDown={(e) => {
+									if (e.key === "Enter") {
+										e.preventDefault();
+										void saveAgentArgs();
+									}
+								}}
+							/>
+							<div className="terminal-cmd-tip">
+								运行预览：{[agentArgsEditor.bin, agentArgsEditor.args.trim()].filter(Boolean).join(" ")}
+							</div>
+						</div>
+						{agentArgsEditor.args !== agentArgsEditor.defaultArgs && (
+							<button
+								type="button"
+								className="terminal-cmd-mini-btn"
+								onClick={() => setAgentArgsEditor({ ...agentArgsEditor, args: agentArgsEditor.defaultArgs })}
+							>
+								恢复默认参数
+							</button>
+						)}
+					</div>
+				</Modal>
+			)}
 			{restartModalOpen && (confirmRestart || restartStatus) && (
 				<Modal
 					narrow
@@ -829,7 +986,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					<div className="terminal-cmd-form">
 						{confirmRestart && !restartStatus && (
 							<div style={{ fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.7 }}>
-								将先执行类型检查与前端编译（npm run typecheck、npm run build），<b>编译成功后</b>才会重启 KeelServer 全局服务。
+								将先执行类型检查与前端编译（npm run typecheck、npm run build），<b>编译成功后</b>才会重启 MoorServer 全局服务。
 								编译期间当前服务保持可用；编译失败则不会重启。重启完成后页面会自动刷新。
 							</div>
 						)}

@@ -1,6 +1,6 @@
-// Hidden, user-level supervisor for the local Keel server.
-// Started by scripts\keel-service.vbs through Windows Task Scheduler at logon.
-// - Runs the server on http://127.0.0.1:80 with APP_NAME=keel (same data as before).
+// Hidden, user-level supervisor for the local Moor server.
+// Started by scripts\moor-service.vbs through Windows Task Scheduler at logon.
+// - Runs the server on http://127.0.0.1:80 with APP_NAME=app (default app data).
 // - Restarts the server if it exits unexpectedly.
 // - Stops the server tree when the parent launcher exits (e.g. scheduled task stopped).
 import { spawn, spawnSync } from "node:child_process";
@@ -22,7 +22,7 @@ const serverEntry = join(root, "apps", "server", "src", "main.ts");
 const webDist = join(root, "apps", "web", "dist");
 const env = {
 	...process.env,
-	APP_NAME: "keel",
+	APP_NAME: "app",
 	APP_PORT: String(port),
 	APP_HOST: host,
 	APP_DATA_DIR: dataDir,
@@ -103,7 +103,7 @@ const parentWatch = setInterval(() => {
 parentWatch.unref();
 
 while (!stopping) {
-	log(`starting keel server on http://${host}:${port} (supervisor pid ${process.pid}, node ${process.execPath})`);
+	log(`starting moor server on http://${host}:${port} (supervisor pid ${process.pid}, node ${process.execPath})`);
 	child = spawn(process.execPath, serverArgs, {
 		cwd: root,
 		env,
@@ -117,7 +117,7 @@ while (!stopping) {
 		child.once("error", (error) => resolveExit({ code: null, signal: null, error }));
 	});
 	if (stopping) break;
-	log(`keel server exited (code=${result.code}, signal=${result.signal}); restarting in 5s`);
+	log(`moor server exited (code=${result.code}, signal=${result.signal}); restarting in 5s`);
 	await sleep(5000);
 	if (!parentAlive()) stopping = true;
 }

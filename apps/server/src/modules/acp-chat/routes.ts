@@ -71,13 +71,18 @@ export function registerAcpChatRoutes(app: Express, acp: AcpChatSource, magpie?:
 			const cwd = optionalString(body, "cwd");
 			const input = {
 				agent: requiredString(body, "agent"),
-				prompt: requiredString(body, "prompt"),
+				...(optionalString(body, "prompt") !== undefined ? { prompt: optionalString(body, "prompt") } : {}),
 				...(cwd !== undefined ? { cwd } : {}),
 			};
 			const result = await chat.create(input);
 			res.status(201);
 			return result;
 		}),
+	);
+
+	app.post(
+		"/api/acp/chats/:id/prepare",
+		handle(async (req) => chat.prepare(param(req, "id"))),
 	);
 
 	app.post(

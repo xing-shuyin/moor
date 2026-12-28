@@ -8,7 +8,7 @@ import { createPluginStudioPluginDef, PLUGIN_STUDIO_GUIDELINE } from "./studio.t
 
 const roots: string[] = [];
 async function makeTemp() {
-	const dir = await mkdtemp(join(tmpdir(), "keel-studio-test-"));
+	const dir = await mkdtemp(join(tmpdir(), "moor-studio-test-"));
 	roots.push(dir);
 	return dir;
 }

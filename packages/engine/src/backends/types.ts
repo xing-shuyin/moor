@@ -9,6 +9,10 @@ export interface ExecOptions {
 	readonly signal?: AbortSignal;
 	/** 工具调用 ID：用于按调用粒度取消单个 bash 命令而不中止整轮对话。 */
 	readonly callId?: string;
+	/** If set, abort early when the process produces no stdout/stderr output for this many ms (interactive prompt detection). */
+	readonly idleTimeoutMs?: number;
+	/** Called on any stdout/stderr activity (used to detect output stalls vs long silent work). */
+	readonly onActivity?: () => void;
 }
 
 /** 启动目标：`file` + 完整 argv。Windows 上由宿主给成 bash（`cmd.exe /d /s /c` 那套只留给独立 CLI）。 */
@@ -29,6 +33,8 @@ export interface ExecResult {
 	readonly stderr: string;
 	readonly timedOut: boolean;
 	readonly aborted: boolean;
+	/** True when execution was terminated early due to idleTimeoutMs elapsing without output. */
+	readonly idleTimedOut?: boolean;
 	/** 中止原因的明确说明（如人工终止），透传给模型以免被误判为命令自身失败。 */
 	readonly abortNote?: string;
 }

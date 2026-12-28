@@ -191,6 +191,7 @@ export function App() {
 
 	/** Open an ACP target (task / independent chat / new-chat draft) in the main column; keeps the normal conversation for "返回对话". */
 	const openAcp = useCallback((target: AcpOpenTarget, replaceUrl = false) => {
+		setMobileDrawer("none");
 		setViewedSubagentId(null);
 		localStorage.removeItem(storageKey("subagent"));
 		setViewedAcp(target);
@@ -198,7 +199,10 @@ export function App() {
 		else if (target.kind === "chat") writeHashRoute({ type: "acp-chat", id: target.id }, replaceUrl);
 	}, []);
 	const openAcpTask = useCallback((taskId: string) => openAcp({ kind: "task", id: taskId }), [openAcp]);
-	const openAcpChat = useCallback((chatId: string) => openAcp({ kind: "chat", id: chatId }), [openAcp]);
+	const openAcpChat = useCallback(
+		(chatId: string, replace = false) => openAcp({ kind: "chat", id: chatId }, replace),
+		[openAcp],
+	);
 	const newAcpChat = useCallback((agentId: string) => openAcp({ kind: "new", agent: agentId }), [openAcp]);
 	useEffect(() => {
 		if (!mobileDrawer || mobileDrawer === "none") return;

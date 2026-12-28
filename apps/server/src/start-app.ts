@@ -108,10 +108,10 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const acp = new AcpComponent({ dataDir: resolve(config.dataDir, "acp") });
 	const claims = new FileClaimService();
 	const parallel = new ParallelWorkCoordinator(claims);
-	const plugins = new PluginManager({ dataDir: config.dataDir, eventBus: events });
+	const plugins = new PluginManager({ dataDir: config.dataDir, pluginsDir: config.pluginsDir, eventBus: events });
 	const externalSessionPlugins = [
 		plugins.sessionBridge.pluginDef,
-		createPluginStudioPluginDef({ manager: plugins, pluginsDir: join(config.dataDir, "plugins") }),
+		createPluginStudioPluginDef({ manager: plugins, pluginsDir: plugins.pluginsDir }),
 	];
 	const chat = new ChatRuntime({ conversations, workspaces, magpie, events, settings, mcp, acp, inbox, todos, memory, bgTasks, attachments, claims, parallel, extraSessionPlugins: externalSessionPlugins });
 
@@ -216,13 +216,13 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		registerAutoRoutes(app, auto);
 		registerBgTaskRoutes(app, bgTasks);
 		registerSettingsRoutes(app, { settings, workspaces, mcp, acp, memory, auth: accessAuth });
-		registerTerminalRoutes(app, { settings, workspaces, restart: restartManager });
+		registerTerminalRoutes(app, { settings, workspaces, restart: restartManager, dataDir: config.dataDir });
 	};
 	const rootHere = dirname(fileURLToPath(import.meta.url));
 	const restartManager = new ServiceRestartManager({
 		rootDir: resolve(rootHere, "../../.."),
 		dataDir: config.dataDir,
-		taskName: process.env.APP_SERVICE_TASK || "KeelServer",
+		taskName: process.env.APP_SERVICE_TASK || "MoorServer",
 		port: config.port,
 	});
 	const app = createHttpApp({

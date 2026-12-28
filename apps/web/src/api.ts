@@ -32,7 +32,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 	}
 	if (!res.ok) {
 		if (res.status === 401 && !url.startsWith("/api/auth/")) {
-			window.dispatchEvent(new CustomEvent("keel:unauthorized"));
+			window.dispatchEvent(new CustomEvent("moor:unauthorized"));
 		}
 		const serverError = payload?.error;
 		const serverMessage =

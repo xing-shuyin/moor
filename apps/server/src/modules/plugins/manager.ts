@@ -51,13 +51,14 @@ export class PluginManager {
 	constructor(
 		private readonly opts: {
 			dataDir: string;
+			pluginsDir?: string;
 			eventBus: EventBus;
 			logger?: PluginLoggerLike;
 			activateTimeoutMs?: number;
 		},
 	) {
 		this.dataDir = opts.dataDir;
-		this.pluginsDir = join(opts.dataDir, "plugins");
+		this.pluginsDir = opts.pluginsDir ? resolve(opts.pluginsDir) : join(opts.dataDir, "plugins");
 		this.storage = new PluginStorage(join(opts.dataDir, "plugin-data"), (p, fb) => new JsonFile(p, fb));
 		this.hooks = createHookRegistry();
 		this.sessionBridge = new SessionBridge();

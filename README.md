@@ -5,7 +5,39 @@
 
 ## 快速开始
 
-需要 **Node.js >= 22.19**（当前机器上 Node 不在 PATH 时，请先把 `node.exe` 所在目录加入 PATH）。
+### 方式一（推荐）：单文件可执行程序 + `curl | sh` 一键安装为系统服务
+
+基于 Node SEA 打包成单个可执行文件（内嵌 Node 运行时、服务端与前端静态资源），**目标机器不需要安装 Node.js 或 npm**。外部插件不打包进 exe，运行时从插件目录动态加载，可随时热安装/卸载。
+
+所有 Release 产物已托管在 [GitHub Releases](https://github.com/xing-shuyin/moor/releases/latest)（脚本默认读取该地址，也可通过环境变量 `MOOR_RELEASE_URL` 覆盖），在 macOS / Linux 执行：
+
+```bash
+# 默认安装：二进制 ~/.moor/bin/moor、数据目录 ~/.moor/data、插件目录 ~/.moor/plugins，监听 127.0.0.1:8787
+curl -fsSL https://github.com/xing-shuyin/moor/releases/latest/download/install.sh | sh
+
+# 自定义目录与端口：
+curl -fsSL https://github.com/xing-shuyin/moor/releases/latest/download/install.sh | sh -s -- \
+  --dir ~/.moor \
+  --data-dir ~/.moor/data \
+  --plugins-dir ~/.moor/plugins \
+  --port 8787 --host 127.0.0.1
+
+# 本地已有打好的二进制时直接安装（跳过下载）：
+sh scripts/install.sh --from dist-sea/moor-linux-x64 --data-dir /var/moor/data --plugins-dir /var/moor/plugins
+```
+
+安装脚本会自动完成：
+1. 识别 macOS / Linux 与 x64 / arm64，下载对应二进制并校验 SHA256（macOS 上自动做本地 ad-hoc 重签名）；
+2. 写入配置 `<dir>/env`，若本机有 `npm` 还会把本地 PTY 所需的原生模块 `node-pty` 预装到 `<dir>/runtime`（未装不影响主服务和 SSH 终端）；
+3. 注册后台服务：macOS 用 launchd `com.moor.server`，Linux 用 systemd 用户服务 `moor.service`（无 systemd 回退 `nohup`）。
+
+服务管理：
+- **macOS**：`launchctl bootout gui/$(id -u)/com.moor.server` 停止；`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.moor.server.plist` 启动。
+- **Linux**：`systemctl --user restart moor` 重启；退出登录后仍需常驻则执行一次 `sudo loginctl enable-linger $USER`。
+
+### 方式二：从源码运行（开发）
+
+需要 **Node.js >= 26**（当前机器上 Node 不在 PATH 时，请先把 `node.exe` 所在目录加入 PATH）。
 
 ```bash
 npm install
@@ -16,9 +48,21 @@ npm start          # http://127.0.0.1:8787
 
 # CLI（单实例：同一数据目录只允许一个 server；lock 在 data/app.lock）
 npm start -- status                    # 输出实例锁 + /api/health 探测结果（JSON，未运行退出码 1）
-npm start -- start --port 9000 --data-dir D:/app-data --workspace D:/work
-# 环境变量同样支持：APP_PORT / APP_HOST / APP_DATA_DIR / APP_WORKSPACE / APP_WEB_DIST
+npm start -- start --port 9000 --data-dir D:/app-data --plugins-dir D:/app-plugins --workspace D:/work
+# 环境变量同样支持：APP_PORT / APP_HOST / APP_DATA_DIR / APP_PLUGINS_DIR / APP_WORKSPACE / APP_WEB_DIST
 ```
+
+### 自己构建各平台单文件产物（Node >= 26）
+
+```bash
+npm run build:sea                              # 只构建当前平台
+npm run build:sea -- --all-platforms           # 一台机器打出全部 5 个平台（自动下载对应平台官方 Node 运行时注入）
+# 也可指定部分目标：npm run build:sea -- --targets linux-x64,darwin-arm64
+# 官方 Node 下载慢时可设镜像（PowerShell: $env:MOOR_NODE_DIST_URL="..."）：
+MOOR_NODE_DIST_URL=https://registry.npmmirror.com/-/binary/node npm run build:sea -- --all-platforms
+```
+
+产物位于 `dist-sea/`：`moor-darwin-arm64`、`moor-darwin-x64`、`moor-linux-x64`、`moor-linux-arm64`、`moor-win32-x64.exe` 及 `SHA256SUMS`。
 
 `GET /api/health` 返回 `{ ok, name: "app", version, pid, uptimeMs, time }`。
 
