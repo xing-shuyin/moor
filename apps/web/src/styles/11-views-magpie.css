@@ -189,3 +189,51 @@
 	flex: 1;
 	min-width: 0;
 }
+
+/* magpie 网页界面（iframe，经 moor 服务 /magpie/ 反代） */
+.magpie-web-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+	flex: 1;
+}
+.magpie-web-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+.magpie-web-bar .hint {
+	flex: 1;
+	min-width: 0;
+	font-size: 11.5px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.magpie-web-frame {
+	width: 100%;
+	height: min(72vh, 720px);
+	min-height: 420px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elevated);
+	display: block;
+}
+.magpie-web-state {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 14px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	font-size: 12.5px;
+	color: var(--text-dim);
+	background: var(--bg-elevated);
+}
+.magpie-web-state .grow {
+	flex: 1;
+	min-width: 0;
+}

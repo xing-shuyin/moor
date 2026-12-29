@@ -7,6 +7,7 @@ import {
 	normalizeSubagentMaxSteps,
 } from "@app/protocol";
 import type {
+	AcpMagpieSettings,
 	ApprovalRule,
 	AutoSettings,
 	ExtraPrompt,
@@ -24,6 +25,7 @@ import {
 	DEFAULT_CONTEXT_STRATEGY,
 	normalizePromptProfiles,
 } from "../prompts/profiles.js";
+import { DEFAULT_ACP_MAGPIE_SETTINGS, normalizeAcpMagpieSettings } from "@app/protocol";
 import type { AppDatabase } from "../../infra/db/database.js";
 import { newId } from "../../infra/ids.js";
 import { badRequest } from "../../infra/errors.js";
@@ -51,14 +53,18 @@ export interface StoredSettings {
 	subagentAutoContinue: boolean;
 	/** Allow conversation-to-conversation messaging across different workspaces. */
 	linkCrossWorkspace: boolean;
-	/** Auto-continue the caller conversation when an async reply arrives in its inbox. */
+	/** Auto-continue the caller conversation when an incoming message from another conversation arrives. */
 	linkAutoContinue: boolean;
+	/** Auto-continue the caller conversation when an answer to its own question arrives in its inbox. */
+	linkReplyAutoContinue: boolean;
 	/** On-demand tools (builtin + MCP names); null = use the built-in default list. */
 	deferredTools: string[] | null;
 	/** Notification sounds: master switch, volume and per-event preset (defaults applied when missing). */
 	sounds: SoundSettings;
 	/** System notifications: master switch and per-event toggles (defaults applied when missing). */
 	notifications: NotificationSettings;
+	/** ACP 模型下拉中 Magpie 模型的展示方式（默认 native）。 */
+	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcut bindings (defaults applied when missing). */
 	shortcuts: ShortcutSettings;
 	/** Auto-mode budget / timeout defaults (applied to new charters and role sessions). */
@@ -100,9 +106,11 @@ function defaults(): StoredSettings {
 		subagentAutoContinue: true,
 		linkCrossWorkspace: false,
 		linkAutoContinue: true,
+		linkReplyAutoContinue: true,
 		deferredTools: null,
 		sounds: normalizeSoundSettings(undefined),
 		notifications: normalizeNotificationSettings(undefined),
+		acpMagpie: { ...DEFAULT_ACP_MAGPIE_SETTINGS },
 		shortcuts: normalizeShortcutSettings(undefined),
 		auto: normalizeAutoSettings(undefined),
 		terminalCommands: [],
@@ -215,11 +223,14 @@ export class SettingsService {
 			subagentAutoContinue: typeof raw.subagentAutoContinue === "boolean" ? raw.subagentAutoContinue : d.subagentAutoContinue,
 			linkCrossWorkspace: typeof raw.linkCrossWorkspace === "boolean" ? raw.linkCrossWorkspace : d.linkCrossWorkspace,
 			linkAutoContinue: typeof raw.linkAutoContinue === "boolean" ? raw.linkAutoContinue : d.linkAutoContinue,
+			linkReplyAutoContinue:
+				typeof raw.linkReplyAutoContinue === "boolean" ? raw.linkReplyAutoContinue : d.linkReplyAutoContinue,
 			deferredTools: Array.isArray(raw.deferredTools)
 				? [...new Set(raw.deferredTools.map(String))]
 				: d.deferredTools,
 			sounds: normalizeSoundSettings(raw.sounds),
 			notifications: normalizeNotificationSettings(raw.notifications),
+		acpMagpie: normalizeAcpMagpieSettings(raw.acpMagpie ?? DEFAULT_ACP_MAGPIE_SETTINGS),
 			shortcuts: normalizeShortcutSettings(raw.shortcuts),
 			auto: normalizeAutoSettings(raw.auto),
 			terminalCommands: normalizeTerminalCommands(raw.terminalCommands),
@@ -262,9 +273,11 @@ export class SettingsService {
 			subagentAutoContinue: current.subagentAutoContinue,
 			linkCrossWorkspace: current.linkCrossWorkspace,
 			linkAutoContinue: current.linkAutoContinue,
+			linkReplyAutoContinue: current.linkReplyAutoContinue,
 			deferredTools: current.deferredTools,
 			sounds: current.sounds,
 			notifications: current.notifications,
+			acpMagpie: current.acpMagpie,
 			shortcuts: current.shortcuts,
 			auto: current.auto,
 			terminalCommands: patch.terminalCommands !== undefined ? normalizeTerminalCommands(patch.terminalCommands) : current.terminalCommands,
@@ -299,6 +312,7 @@ export class SettingsService {
 		if (patch.subagentAutoContinue !== undefined) next.subagentAutoContinue = patch.subagentAutoContinue;
 		if (patch.linkCrossWorkspace !== undefined) next.linkCrossWorkspace = patch.linkCrossWorkspace;
 		if (patch.linkAutoContinue !== undefined) next.linkAutoContinue = patch.linkAutoContinue;
+		if (patch.linkReplyAutoContinue !== undefined) next.linkReplyAutoContinue = patch.linkReplyAutoContinue;
 		if (patch.deferredTools !== undefined) {
 			next.deferredTools = patch.deferredTools === null ? null : [...new Set(patch.deferredTools.map((n) => n.trim()).filter(Boolean))];
 		}
@@ -307,6 +321,9 @@ export class SettingsService {
 		}
 		if (patch.notifications !== undefined) {
 			next.notifications = normalizeNotificationSettings(patch.notifications);
+		}
+		if (patch.acpMagpie !== undefined) {
+			next.acpMagpie = normalizeAcpMagpieSettings({ ...next.acpMagpie, ...patch.acpMagpie });
 		}
 		if (patch.shortcuts !== undefined) {
 			next.shortcuts = normalizeShortcutSettings(patch.shortcuts);

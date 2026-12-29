@@ -7,12 +7,17 @@ import { Icon } from "../../components/Icon";
  * The close button clears the stored checklist (DELETE /api/conversations/:id/todos), not just hides it.
  */
 export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onClear?: () => Promise<void> | void }) {
-	const [collapsed, setCollapsed] = useState(false);
+	const [collapsed, setCollapsed] = useState(true);
 	const [clearing, setClearing] = useState(false);
 	const [clearError, setClearError] = useState(false);
 	if (todos.length === 0) return null;
 	const done = todos.filter((t) => t.status === "completed").length;
 	const pct = Math.round((done / todos.length) * 100);
+	const currentTask =
+		todos.find((t) => t.status === "in_progress")?.content ??
+		(done < todos.length ? todos.find((t) => t.status === "pending")?.content : undefined) ??
+		[...todos].reverse().find((t) => t.status === "completed")?.content ??
+		"";
 	const clear = async () => {
 		if (!onClear || clearing) return;
 		setClearing(true);
@@ -36,14 +41,8 @@ export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onCl
 					data-tip={collapsed ? "展开任务清单" : "收起任务清单"}
 					onClick={() => setCollapsed((c) => !c)}
 				>
-					<Icon name="list" size={13} />
-					<span className="todo-strip-title">任务清单</span>
-					<span className="todo-strip-count">
-						{done}/{todos.length}
-					</span>
-					<span className="todo-progress" aria-hidden="true">
-						<span className="todo-progress-fill" style={{ width: `${pct}%` }} />
-					</span>
+					<span className="todo-strip-count">{pct}%</span>
+					<span className="todo-strip-current">{currentTask}</span>
 					<span className="spacer" />
 					<Icon name={collapsed ? "chevron-down" : "chevron-up"} size={12} />
 				</button>

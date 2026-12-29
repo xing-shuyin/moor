@@ -203,3 +203,26 @@ describe("SettingsService keyboard shortcuts", () => {
 		expect((await service.get()).shortcuts).toEqual(reloaded.shortcuts);
 	});
 });
+
+describe("ACP Magpie model settings", () => {
+	it("defaults to empty map and persists per-agent settings", async () => {
+		const db = await tempDirWithSettings(undefined);
+		try {
+			const service = new SettingsService(db);
+			expect((await service.get()).acpMagpie).toEqual({});
+
+			await service.update({
+				acpMagpie: {
+					claude: { mode: "append", models: [" group/model-x ", "group/model-x"] },
+					codex: { mode: "override", models: [] },
+				},
+			});
+			expect((await service.get()).acpMagpie).toEqual({
+				claude: { mode: "append", models: ["group/model-x"] },
+				codex: { mode: "override", models: [] },
+			});
+		} finally {
+			db.close();
+		}
+	});
+});

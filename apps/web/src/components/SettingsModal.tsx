@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { normalizeAutoSettings, normalizeNotificationSettings, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
+import { normalizeAcpMagpieSettings, normalizeAutoSettings, normalizeNotificationSettings, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
 import type {
+	AcpMagpieSettings,
 	ApprovalRule,
 	AutoSettings,
 	ExtraPrompt,
@@ -80,9 +81,11 @@ interface PayloadSource {
 	subagentAutoContinue: boolean;
 	linkCrossWorkspace: boolean;
 	linkAutoContinue: boolean;
+	linkReplyAutoContinue: boolean;
 	deferredTools: string[];
 	sounds: SoundSettings;
 	notifications: NotificationSettings;
+	acpMagpie: AcpMagpieSettings;
 	shortcuts: ShortcutSettings;
 	auto: AutoSettings;
 }
@@ -155,9 +158,11 @@ function buildPayload(src: PayloadSource): SettingsPatchInput {
 		subagentAutoContinue: src.subagentAutoContinue,
 		linkCrossWorkspace: src.linkCrossWorkspace,
 		linkAutoContinue: src.linkAutoContinue,
+		linkReplyAutoContinue: src.linkReplyAutoContinue !== false,
 		deferredTools: [...src.deferredTools],
 		sounds: normalizeSoundSettings(src.sounds),
 		notifications: normalizeNotificationSettings(src.notifications),
+		acpMagpie: normalizeAcpMagpieSettings(src.acpMagpie),
 		shortcuts: normalizeShortcutSettings(src.shortcuts),
 		auto: normalizeAutoSettings(src.auto),
 		mcpServers: src.mcpServers
@@ -204,7 +209,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [activeResult, setActiveResult] = useState(0);
 	const [toolsSubTab, setToolsSubTab] = useState<ToolGroupTab | null>(null);
 	const [promptSubTab, setPromptSubTab] = useState<PromptSubTab | null>(null);
-	const [magpieSubTab, setMagpieSubTab] = useState<"models" | "providers" | "available" | "status" | null>(null);
+	const [magpieSubTab, setMagpieSubTab] = useState<"models" | "acp-models" | "providers" | "available" | "status" | null>(null);
 	const [promptAnchor, setPromptAnchor] = useState<string>("");
 	const [navSeq, setNavSeq] = useState(0);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -237,6 +242,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [subagentAutoContinue, setSubagentAutoContinue] = useState(true);
 	const [linkCrossWorkspace, setLinkCrossWorkspace] = useState(false);
 	const [linkAutoContinue, setLinkAutoContinue] = useState(true);
+	const [linkReplyAutoContinue, setLinkReplyAutoContinue] = useState(true);
 	/** Tools loaded on demand via tool_search (builtin + MCP names); synced with the 工具 tab. */
 	const [deferredTools, setDeferredTools] = useState<string[]>([]);
 	const [defaultDeferredTools, setDefaultDeferredTools] = useState<string[]>([]);
@@ -244,6 +250,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [sounds, setSounds] = useState<SoundSettings>(() => normalizeSoundSettings(undefined));
 	/** System notification preferences (mirrored into the notify store on load/change). */
 	const [notifications, setNotifications] = useState<NotificationSettings>(() => normalizeNotificationSettings(undefined));
+	const [acpMagpie, setAcpMagpie] = useState<AcpMagpieSettings>(() => normalizeAcpMagpieSettings(undefined));
 	/** Global keyboard shortcut bindings (also mirrored into the shortcut runtime store on load/change). */
 	const [shortcuts, setShortcuts] = useState<ShortcutSettings>(() => normalizeShortcutSettings(undefined));
 	/** Auto-mode budget / timeout defaults. */
@@ -308,9 +315,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				subagentAutoContinue,
 				linkCrossWorkspace,
 				linkAutoContinue,
+				linkReplyAutoContinue,
 				deferredTools,
 				sounds,
 				notifications,
+				acpMagpie,
 				shortcuts,
 				auto,
 			}),
@@ -327,9 +336,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			subagentAutoContinue,
 			linkCrossWorkspace,
 			linkAutoContinue,
+			linkReplyAutoContinue,
 			deferredTools,
 			sounds,
 			notifications,
+			acpMagpie,
 			shortcuts,
 			auto,
 		],
@@ -376,6 +387,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				const nextSubagentAuto = view.subagentAutoContinue !== false;
 				const nextLinkCross = view.linkCrossWorkspace === true;
 				const nextLinkAuto = view.linkAutoContinue !== false;
+				const nextLinkReplyAuto = view.linkReplyAutoContinue !== false;
 				const nextDeferred = [...(view.deferredTools ?? [])];
 				const nextDefaultDeferred = [...(view.defaultDeferredTools ?? [])];
 				const nextSounds = normalizeSoundSettings(view.sounds);
@@ -387,11 +399,13 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				setSubagentAutoContinue(nextSubagentAuto);
 				setLinkCrossWorkspace(nextLinkCross);
 				setLinkAutoContinue(nextLinkAuto);
+				setLinkReplyAutoContinue(nextLinkReplyAuto);
 				setDeferredTools(nextDeferred);
 				setDefaultDeferredTools(nextDefaultDeferred);
 				setSounds(nextSounds);
 				applySoundSettings(nextSounds);
 				setNotifications(nextNotifications);
+				setAcpMagpie(normalizeAcpMagpieSettings(view.acpMagpie));
 				applyNotificationSettings(nextNotifications);
 				setShortcuts(nextShortcuts);
 				applyShortcutSettings(nextShortcuts);
@@ -411,9 +425,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						subagentAutoContinue: nextSubagentAuto,
 						linkCrossWorkspace: nextLinkCross,
 						linkAutoContinue: nextLinkAuto,
+						linkReplyAutoContinue: nextLinkReplyAuto,
 						deferredTools: nextDeferred,
 						sounds: nextSounds,
 						notifications: nextNotifications,
+						acpMagpie: normalizeAcpMagpieSettings(view.acpMagpie),
 						shortcuts: nextShortcuts,
 						auto: nextAuto,
 					}),
@@ -440,6 +456,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		let ok = false;
 		try {
 			await api.patch("/api/settings", JSON.parse(sentJson) as SettingsPatchInput);
+			window.dispatchEvent(new CustomEvent("app:settings-changed"));
 			ok = true;
 			lastSavedJsonRef.current = sentJson;
 			setError(null);
@@ -1120,6 +1137,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							onLinkCrossWorkspaceChange={setLinkCrossWorkspace}
 							linkAutoContinue={linkAutoContinue}
 							onLinkAutoContinueChange={setLinkAutoContinue}
+							linkReplyAutoContinue={linkReplyAutoContinue}
+							onLinkReplyAutoContinueChange={setLinkReplyAutoContinue}
 							query=""
 						/>
 					) : section === "auto" ? (
@@ -1140,7 +1159,15 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							query=""
 						/>
 					) : section === "magpie" ? (
-						<MagpiePanel magpie={magpie} onRefresh={onRefreshMagpie} notify={notify} initialTab={magpieSubTab} initialTabSeq={navSeq} />
+						<MagpiePanel
+							magpie={magpie}
+							onRefresh={onRefreshMagpie}
+							notify={notify}
+							initialTab={magpieSubTab}
+							initialTabSeq={navSeq}
+							acpMagpie={acpMagpie}
+							onAcpMagpieChange={setAcpMagpie}
+						/>
 					) : section === "plugins" ? (
 						<PluginsPanel notify={notify} />
 					) : (

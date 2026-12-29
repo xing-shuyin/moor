@@ -44,6 +44,7 @@ export interface LinkCallerContext {
 }
 
 export interface ConversationLinkFacade {
+	reply?(input: { letterId: string; reply: string; status?: "answered" | "partial" | "declined" }, caller: LinkCallerContext): Promise<ToolResult>;
 	list(input: ConversationLinkListInput, caller: LinkCallerContext): Promise<ToolResult>;
 	read(input: ConversationLinkReadInput, caller: LinkCallerContext): Promise<ToolResult>;
 	send(input: ConversationLinkSendInput, caller: LinkCallerContext, signal: AbortSignal): Promise<ToolResult>;

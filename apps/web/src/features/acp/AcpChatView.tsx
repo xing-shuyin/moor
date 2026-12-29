@@ -665,7 +665,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				setMagpieTick((value) => value + 1);
 				notifyAcpChanged();
 			} catch (err) {
-				setActionError(`切换 magpie 模型失败：${acpErrorText(err)}`);
+				setActionError(`切换模型失败：${acpErrorText(err)}`);
 			} finally {
 				setModelSaving(false);
 			}

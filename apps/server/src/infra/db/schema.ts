@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /**
  * Versioned schema migrations. Each entry upgrades from version (index) to version (index + 1).
@@ -141,9 +141,15 @@ CREATE TABLE letters (
   reply TEXT,
   error TEXT,
   created_at INTEGER NOT NULL,
-  replied_at INTEGER
+  replied_at INTEGER,
+  kind TEXT NOT NULL DEFAULT 'ask',
+  thread_id TEXT,
+  dedupe_key TEXT,
+  reply_mode TEXT NOT NULL DEFAULT 'auto',
+  explicit_reply INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_letters_created ON letters(created_at DESC);
+CREATE INDEX idx_letters_dedupe ON letters(from_conversation_id, to_conversation_id, dedupe_key);
 CREATE INDEX idx_letters_to ON letters(to_conversation_id, created_at DESC);
 
 CREATE TABLE prompt_history (
@@ -550,6 +556,34 @@ CREATE INDEX idx_auto_decisions_run ON auto_decisions(run_id, at);
 		if (!cols.some((c) => c.name === "extra_system_prompt")) {
 			db.exec("ALTER TABLE conversations ADD COLUMN extra_system_prompt TEXT");
 		}
+	},
+	(db) => {
+		// v11: link pairing metadata (kind / thread_id / dedupe_key / reply_mode / explicit_reply).
+		db.exec(`CREATE TABLE IF NOT EXISTS letters (
+  id TEXT PRIMARY KEY,
+  from_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  to_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  wait INTEGER NOT NULL DEFAULT 0,
+  hop INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  reply TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  replied_at INTEGER
+)`);
+		const cols = db.prepare("PRAGMA table_info(letters)").all() as Array<{ name: string }>;
+		const names = new Set(cols.map((c) => c.name));
+		if (!names.has("kind")) db.exec("ALTER TABLE letters ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'");
+		if (!names.has("thread_id")) db.exec("ALTER TABLE letters ADD COLUMN thread_id TEXT");
+		if (!names.has("dedupe_key")) db.exec("ALTER TABLE letters ADD COLUMN dedupe_key TEXT");
+		if (!names.has("reply_mode")) {
+			db.exec("ALTER TABLE letters ADD COLUMN reply_mode TEXT NOT NULL DEFAULT 'auto'");
+		}
+		if (!names.has("explicit_reply")) {
+			db.exec("ALTER TABLE letters ADD COLUMN explicit_reply INTEGER NOT NULL DEFAULT 0");
+		}
+		db.exec("CREATE INDEX IF NOT EXISTS idx_letters_dedupe ON letters(from_conversation_id, to_conversation_id, dedupe_key)");
 	},
 ];
 

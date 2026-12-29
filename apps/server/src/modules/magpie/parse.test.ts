@@ -42,12 +42,14 @@ describe("magpie CLI output parsing", () => {
 					reasoning: true,
 					supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }],
 					modalities: { input: ["text", "image"] },
+					free: true,
 				},
 				{ id: "opencode-go/glm-5.3", owned_by: "opencode-go" },
+				{ id: "opencode-go/fake-free", free: "yes" },
 				{ display_name: "no id" },
 			],
 		});
-		expect(models).toHaveLength(2);
+		expect(models).toHaveLength(3);
 		expect(models[0]).toMatchObject({
 			id: "auto/deepseek-v4.1-flash-free",
 			provider: "opencode-go",
@@ -57,8 +59,10 @@ describe("magpie CLI output parsing", () => {
 			reasoning: true,
 			reasoningLevels: ["low", "high"],
 			inputModalities: ["text", "image"],
+			free: true,
 		});
-		expect(models[1]).toMatchObject({ id: "opencode-go/glm-5.3", name: "opencode-go/glm-5.3", contextWindow: 128000 });
+		expect(models[1]).toMatchObject({ id: "opencode-go/glm-5.3", name: "opencode-go/glm-5.3", contextWindow: 128000, free: false });
+		expect(models[2]).toMatchObject({ id: "opencode-go/fake-free", free: false });
 	});
 
 	it("extracts CLI error text", () => {

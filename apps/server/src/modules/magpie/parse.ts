@@ -1,4 +1,4 @@
-import type { MagpieModel, MagpiePreset, MagpieProvider } from "@app/protocol";
+import type { MagpieModel, MagpiePreset, MagpieProvider, MagpieQuotaCard, MagpieQuotaWindow } from "@app/protocol";
 
 /** Parse `magpie providers` table output into structured rows. */
 export function parseProvidersOutput(text: string): MagpieProvider[] {
@@ -62,6 +62,7 @@ interface RawModel {
 	reasoning_levels?: string[];
 	supported_reasoning_levels?: Array<{ effort?: string } | string>;
 	modalities?: { input?: string[] };
+	free?: unknown;
 }
 
 /** Convert the magpie gateway `/v1/models` catalog into protocol models. */
@@ -85,6 +86,7 @@ export function parseGatewayModels(payload: { data?: RawModel[] } | null | undef
 			reasoning: Boolean(raw.reasoning) || levels.size > 0,
 			reasoningLevels: [...levels],
 			inputModalities: Array.isArray(raw.modalities?.input) ? raw.modalities!.input! : ["text"],
+			free: raw.free === true,
 		});
 	}
 	return models;
@@ -92,6 +94,88 @@ export function parseGatewayModels(payload: { data?: RawModel[] } | null | undef
 
 function positive(v: unknown): number | undefined {
 	return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+}
+
+interface RawQuotaWindow {
+	name?: unknown;
+	used?: unknown;
+	remaining?: unknown;
+	amount?: unknown;
+	limit?: unknown;
+	unit?: unknown;
+	display?: unknown;
+	resetsAt?: unknown;
+	aside?: unknown;
+}
+
+interface RawQuotaCard {
+	provider?: unknown;
+	name?: unknown;
+	kind?: unknown;
+	plan?: unknown;
+	user?: unknown;
+	pin?: unknown;
+	error?: unknown;
+	windows?: unknown;
+}
+
+/** Convert a magpie quota payload (`/v1/magpie/quotas` or `magpie quota --json`) into protocol cards. */
+export function parseQuotaCards(payload: unknown): MagpieQuotaCard[] {
+	const list = Array.isArray(payload) ? payload : (payload as { data?: unknown } | null)?.data;
+	if (!Array.isArray(list)) return [];
+	const cards: MagpieQuotaCard[] = [];
+	for (const raw of list as RawQuotaCard[]) {
+		if (!raw || typeof raw.provider !== "string" || !raw.provider) continue;
+		const user = str(raw.user) ?? "";
+		const windows: MagpieQuotaWindow[] = [];
+		for (const item of Array.isArray(raw.windows) ? (raw.windows as RawQuotaWindow[]) : []) {
+			if (!item || typeof item !== "object") continue;
+			const name = str(item.name) ?? "";
+			if (!name) continue;
+			const used = pct(item.used);
+			const remaining = pct(item.remaining) ?? (used === null ? null : 100 - used);
+			if (used === null && remaining === null) continue;
+			windows.push({
+				name,
+				used: clampPct(used ?? 100 - (remaining as number)),
+				remaining: clampPct(remaining as number),
+				amount: num(item.amount),
+				limit: num(item.limit),
+				unit: str(item.unit) ?? "",
+				display: str(item.display) ?? "",
+				resetsAt: str(item.resetsAt) ?? null,
+				aside: Boolean(item.aside),
+			});
+		}
+		cards.push({
+			provider: raw.provider,
+			name: str(raw.name) ?? raw.provider,
+			kind: str(raw.kind) ?? "",
+			plan: str(raw.plan) ?? null,
+			user,
+			pin: str(raw.pin) ?? (user ? `${raw.provider}/${user}` : raw.provider),
+			windows,
+			error: str(raw.error) ?? null,
+		});
+	}
+	return cards;
+}
+
+function str(v: unknown): string | undefined {
+	return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+function num(v: unknown): number | null {
+	return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function pct(v: unknown): number | null {
+	const n = num(v);
+	return n === null ? null : clampPct(n);
+}
+
+function clampPct(v: number): number {
+	return Math.min(100, Math.max(0, Math.round(v * 10) / 10));
 }
 
 /** Best-effort extraction of a human message from `magpie` CLI failure output. */

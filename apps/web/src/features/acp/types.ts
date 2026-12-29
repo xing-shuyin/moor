@@ -167,6 +167,7 @@ export interface AcpChatRecord {
 	updatedAt: number;
 	sessionId?: string;
 	protocolVersion?: number;
+	model?: string;
 	configOptions?: AcpChatConfigOption[];
 	turns: AcpChatTurn[];
 	approvals: AcpChatApproval[];
@@ -176,6 +177,7 @@ export interface AcpMagpieModel {
 	id: string;
 	name: string;
 	provider: string;
+	free?: boolean;
 }
 
 export interface AcpMagpieAgentResponse {

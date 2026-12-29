@@ -35,10 +35,11 @@ const baseSettings: StoredSettings = {
 		subagentMaxSteps: 0,
 	subagentAutoContinue: true,
 	linkCrossWorkspace: false,
-	linkAutoContinue: true,
+	linkAutoContinue: true, linkReplyAutoContinue: true,
 	deferredTools: null,
 	sounds: defaultSounds,
 	notifications: defaultNotifications,
+	acpMagpie: {},
 	shortcuts: defaultShortcuts,
 	auto: defaultAuto,
 };
@@ -68,7 +69,7 @@ describe("prompt assembly", () => {
 		expect(workspaceSection.content).toContain("Do NOT wrap bash commands");
 		expect(workspaceSection.content).toContain("do NOT treat this workspace as the local client OS");
 		const full = composePromptSections(sections);
-		expect(full.indexOf("Remote SSH workspace")).toBeGreaterThan(full.indexOf("You are App"));
+		expect(full.indexOf("Remote SSH workspace")).toBeGreaterThan(full.indexOf("You are moor"));
 	});
 
 	it("describes permission modes in the workspace section", () => {
@@ -118,10 +119,11 @@ describe("prompt assembly", () => {
 		subagentMaxSteps: 0,
 			subagentAutoContinue: true,
 			linkCrossWorkspace: false,
-			linkAutoContinue: true,
+			linkAutoContinue: true, linkReplyAutoContinue: true,
 			deferredTools: null,
 			sounds: defaultSounds,
 			notifications: defaultNotifications,
+		acpMagpie: {},
 			shortcuts: defaultShortcuts,
 			auto: defaultAuto,
 		};
@@ -173,10 +175,11 @@ describe("prompt assembly", () => {
 		subagentMaxSteps: 0,
 			subagentAutoContinue: true,
 			linkCrossWorkspace: false,
-			linkAutoContinue: true,
+			linkAutoContinue: true, linkReplyAutoContinue: true,
 			deferredTools: null,
 			sounds: defaultSounds,
 			notifications: defaultNotifications,
+		acpMagpie: {},
 			shortcuts: defaultShortcuts,
 			auto: defaultAuto,
 		};

@@ -8,7 +8,7 @@
 | 组件 | 用途 | 关键 props |
 | --- | --- | --- |
 | `ProjectSelect` | **项目/工作区选择器**（下拉列出所有已打开项目：路径，远程 SSH 项目带 `SSH` 徽标、本地项目不带标签；支持空选项、底部「打开项目…」动作） | `workspaces`, `value`（工作区 id，`""` 表示未选）, `onChange(id)`, `emptyOption?`, `placeholder?`, `triggerVariant?: "chip" \| "field"`, `direction?: "up" \| "down"`, `onManage?`, `manageLabel?`, `disabled?`, `tip?`, `className?` |
-| `ModelSelect` | **模型 + 思考强度选择器**（同一弹层里选 magpie 模型和 `off/minimal/low/medium/high/xhigh` 思考强度；只有模型列表滚动，思考强度区固定在弹层底部始终可见，选顶部模型后无需滚到底部；支持「默认模型」「默认思考」选项、无模型时前往模型供应商） | `models`, `value: string \| null`, `onChange(id \| null)`, `thinking?`, `onThinkingChange?`（提供即显示思考强度区）, `allowDefault?`, `defaultLabel?`, `allowThinkingDefault?`, `placeholder?`, `triggerVariant?: "chip" \| "field"`, `direction?: "up" \| "down"`, `onManageModels?`, `manageLabel?`, `disabled?`, `title?`, `className?` |
+| `ModelSelect` | **模型 + 思考强度选择器**（同一弹层里选 magpie 模型和 `off/minimal/low/medium/high/xhigh` 思考强度；只有模型列表滚动，思考强度区固定在弹层底部始终可见，选顶部模型后无需滚到底部；支持「默认模型」「默认思考」选项、无模型时前往模型供应商；`model.free === true` 时模型名右侧显示绿色小闪电免费图标 `.di-free`（数据来自网关 `/v1/models` 的 `free` 字段，经 `parseGatewayModels` 与 `/api/acp/magpie-agent` 透传）） | `models`, `value: string \| null`, `onChange(id \| null)`, `thinking?`, `onThinkingChange?`（提供即显示思考强度区）, `allowDefault?`, `defaultLabel?`, `allowThinkingDefault?`, `placeholder?`, `triggerVariant?: "chip" \| "field"`, `direction?: "up" \| "down"`, `onManageModels?`, `manageLabel?`, `disabled?`, `title?`, `className?` |
 | `THINKING_OPTIONS` / `thinkingLabel(level)` | 思考强度选项表与中文标签（`关闭/极简/低/中/高/极高`；`null` → `默认`），从 `components/selectors` 导出，不要在页面里另抄一份 | — |
 
 **使用位置**：

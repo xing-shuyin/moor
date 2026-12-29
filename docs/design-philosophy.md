@@ -100,6 +100,11 @@ data/
 - `EventBus` 发布 `ServerEvent`，WS hub 按会话订阅过滤：`chat`（turn_start/text_delta/thinking_delta/tool_call_delta/tool_exec_start/tool_exec_end/assistant_message/turn_end 以及宿主的 `queue_updated` / `todos_updated`）、`interaction`、`subagent`、`links`、`schedules`、`magpie`。每个频道的投递作用域在 `ws/delivery.ts` 的 `SERVER_EVENT_SCOPE` 中穷举登记（`conversation` 按 `conversationId`、`parentConversation` 按 `parentConversationId`、`broadcast` 全员），新增频道漏归类会类型报错。
 - 一轮进行中允许用户消息通过 `POST /turns` 带 `delivery` 插入；排队消息存在 `ChatRuntime.pendingUser`，回合结束 `pump` 时**优先级：排队用户消息 → 对话来信 → 收件箱通知**。
 - 异步结果（后台子代理完成、对话异步回复）进 `InboxService`，按设置自动续跑（发起带通知消息的新回合）或显示在输入框上方等待「继续对话」；`ChatRuntime.pump` 用 `pumping`/`pumpAgain` 防止并发启动，依赖 `busy` 互斥。
+- **跨会话协作原则（2026-12-29，设计见 `design/2026-12-29-conversation-collaboration.md`）**：
+  - **提问一信一答、通知免回复**：`send_to_conversation(mode="ask")`（默认）不 steer 插入别人正在跑的工具循环，而是进入 `inboundQueues` 在目标对话跑**独立一轮**，该轮 `finalText` 只归这一封信；只有 `mode="notify"`（或显式 `delivery="steer"`）才 steer 插入，且通知单向投递不期待回信、信封里明确提示不要回「收到」。
+  - **配对回信独立唤醒策略**：提问的超时/异步回信进收件箱时 `kind="link_reply"`、`sourceId="reply:<letterId>"`（先查后插幂等，正文附原信摘要与 letterId）；自动继续读独立的 `settings.linkReplyAutoContinue`（默认 true），与用户主动来信 `linkAutoContinue` 分开——关掉陌生人来信自动继续时，自己苦等的答案照样能回来。发送方正忙时 `pump` 等当前回合结束立即消费，不打断当前轮。纯函数判定在 `shouldAutoContinueInboxItem`。
+  - **显式回信 `reply_to_conversation(letterId, reply, status)`**：目标对话可对发给自己的 `ask` 信提前回信；立即落库 `status=replied, explicit_reply=1` 并写入配对回信（同步等待方已在工具返回值拿到则不再重复投收件箱）。`settled` 标记保证后续回合 `finalText` 不会二次回信；非收件人、重复回复、对 `notify` 信回信均明确拒绝（防回信环路）。
+  - **防重与中断恢复**：`letters` 表（schema v11）新增 `kind / thread_id / dedupe_key / reply_mode / explicit_reply`；同发送方+目标+未完结 `dedupeKey` 复用原信不重发。服务启动时（`start-app.ts`）调用 `links.recoverInterruptedLetters()` 把上次进程遗留的 `running` 标为 `interrupted` 并给提问方补配对失败通知。
 - 后台子代理拥有独立 `PluginHost + AgentSession + Transcript`（`SubagentManager`，不随父回合销毁），嵌套深度 `settings.subagentMaxDepth`（默认 3，0 禁用）；子代理不能提问/联系对话/要审批。
 
 ## 8. 验证与文档

@@ -1,4 +1,4 @@
-import { storageKey } from "./app-identity";
+import { APP_DISPLAY_NAME, storageKey } from "./app-identity";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { AutoRun, BgTasksView, Conversation, ConversationPermission, ConversationSummary, MagpieStatus, SubagentRun, ThinkingLevel, Workspace } from "@app/protocol";
 import { api, errorText } from "./api";
@@ -1252,6 +1252,10 @@ export function App() {
 	}, [magpie]);
 
 	const activeWorkspace = activeWorkspaces.find((w) => w.id === activeWorkspaceId);
+
+	useEffect(() => {
+		document.title = activeWorkspace?.name || APP_DISPLAY_NAME;
+	}, [activeWorkspace?.name]);
 
 	// ---- UI slots: assembled from per-slot feature modules (topbar.primary + bottombar) ----
 	const slotEntries = useMemo<SlotEntry[]>(

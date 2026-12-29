@@ -1,17 +1,26 @@
-import type { AddMagpieProviderInput, MagpieModel, MagpiePreset, MagpieProvider, MagpieProviderModel, MagpieStatus } from "@app/protocol";
+import type {
+	AddMagpieProviderInput,
+	MagpieModel,
+	MagpiePreset,
+	MagpieProvider,
+	MagpieProviderModel,
+	MagpieQuotaCard,
+	MagpieStatus,
+} from "@app/protocol";
 import type { EventBus } from "../../infra/events.js";
 import { HttpError, badRequest, describeError } from "../../infra/errors.js";
 import { execEnv } from "../../infra/exec-env.js";
 import { locateMagpieBinary, runMagpie } from "./cli.js";
 import {
 	fetchGatewayModels,
+	fetchGatewayQuotas,
 	magpieConfigDir,
 	probeGateway,
 	resolveGatewayUrl,
 	startGatewayProcess,
 } from "./gateway.js";
 import { installMagpie } from "./install.js";
-import { cliErrorText, parsePresetsOutput, parseProvidersOutput } from "./parse.js";
+import { cliErrorText, parsePresetsOutput, parseProvidersOutput, parseQuotaCards } from "./parse.js";
 import { buildProviderModels } from "./providers.js";
 
 export interface MagpieServiceOptions {
@@ -26,6 +35,7 @@ export class MagpieService {
 	private installError: string | null = null;
 	private cachedVersion: string | null = null;
 	private modelsCache: { at: number; url: string; models: MagpieModel[] } | null = null;
+	private quotasCache: { at: number; cards: MagpieQuotaCard[] } | null = null;
 
 	constructor(
 		private readonly events: EventBus,
@@ -189,6 +199,47 @@ export class MagpieService {
 		} catch {
 			return this.modelsCache?.models ?? [];
 		}
+	}
+
+	/**
+	 * Current quota windows of every provider account (`magpie quota`).
+	 * Served by the gateway (`/v1/magpie/quotas`, which polls providers live) with a short cache,
+	 * falling back to the CLI when the gateway is unreachable. Reading the providers takes seconds,
+	 * so callers share one cached read instead of hitting the providers per render.
+	 */
+	async listQuotas(force: boolean): Promise<MagpieQuotaCard[]> {
+		const fresh = force ? null : this.quotasCache;
+		if (fresh && Date.now() - fresh.at < 60_000) return fresh.cards;
+		let gatewayError: unknown = null;
+		let cards: MagpieQuotaCard[] | null = null;
+		try {
+			cards = await fetchGatewayQuotas(resolveGatewayUrl(this.env));
+		} catch (error) {
+			gatewayError = error;
+		}
+		if (!cards) {
+			try {
+				cards = await this.quotasFromCli();
+			} catch (error) {
+				if (this.quotasCache) return this.quotasCache.cards;
+				throw new HttpError(
+					503,
+					`读取额度失败：${describeError(gatewayError)}；CLI 回退也失败：${describeError(error)}`,
+					"magpie_quotas_failed",
+				);
+			}
+		}
+		this.quotasCache = { at: Date.now(), cards };
+		return cards;
+	}
+
+	/** `magpie quota --json`, tolerating the log lines magpie prints before the JSON body. */
+	private async quotasFromCli(): Promise<MagpieQuotaCard[]> {
+		const res = await this.cli(["quota", "--json"], undefined, 60_000);
+		const output = res.stdout;
+		const start = output.search(/[[{]/);
+		if (start < 0) throw new Error(`magpie quota --json 没有输出 JSON（${output.trim().slice(0, 200)}）`);
+		return parseQuotaCards(JSON.parse(output.slice(start)));
 	}
 
 	async listPresets(): Promise<MagpiePreset[]> {

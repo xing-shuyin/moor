@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpComponent } from "@app/acp";
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { EventBus } from "./infra/events.js";
 import { openAppDatabase } from "./infra/db/index.js";
 import { acquireInstanceLock, type InstanceLock } from "./infra/lock.js";
@@ -25,7 +25,7 @@ import { AutoService, registerAutoRoutes } from "./modules/auto/index.js";
 import { registerInteractionRoutes } from "./modules/interactions/index.js";
 import { ConversationLinkService } from "./modules/links/index.js";
 import { FileClaimService, ParallelWorkCoordinator } from "./modules/claims/index.js";
-import { MagpieService, registerMagpieRoutes } from "./modules/magpie/index.js";
+import { MagpieService, MagpieWebHost, registerMagpieRoutes, registerMagpieWebProxy } from "./modules/magpie/index.js";
 import { McpService } from "./modules/mcp/index.js";
 import { MemoryService } from "./modules/memory/index.js";
 import { PromptHistoryService, registerPromptHistoryRoutes } from "./modules/prompt-history/index.js";
@@ -159,6 +159,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		events,
 	});
 	chat.attachAgents({ subagents, links });
+	links.recoverInterruptedLetters();
 
 	conversations.onDeleted(async (id) => {
 		chat.release(id);
@@ -179,6 +180,16 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		.catch((err) => console.warn("[chat] failed to recover interrupted tool calls:", err));
 	await auto.init();
 	await plugins.init();
+
+	// magpie 的网页界面随 moor 服务启动，只监听回环地址，浏览器侧一律走 /magpie/ 反向代理
+	const magpieWeb = new MagpieWebHost({ dataDir: config.dataDir });
+	const authorizeRequest = (req: Request): boolean => {
+		const path = (req.originalUrl || req.url).split("?")[0];
+		if (path === "/api/health" || path === "/api/auth/login" || path === "/api/auth/status" || path === "/api/auth/logout") {
+			return true;
+		}
+		return accessAuth.verify(extractRequestToken(req.headers));
+	};
 
 	const registerRoutes = (app: Express) => {
 		app.get("/api/auth/status", (_req, res) => {
@@ -227,7 +238,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		registerInboxRoutes(app, inbox, chat);
 		registerTodoRoutes(app, todos, { clearTodos: (id) => chat.clearTodos(id) });
 		registerPromptHistoryRoutes(app, promptHistory);
-		registerMagpieRoutes(app, magpie);
+		registerMagpieRoutes(app, magpie, magpieWeb);
 		registerScheduleRoutes(app, schedules);
 		registerAutoRoutes(app, auto);
 		registerBgTaskRoutes(app, bgTasks);
@@ -245,13 +256,8 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		webDist: config.webDist,
 		appName: config.appName,
 		registerRoutes,
-		authorizeApi: (req) => {
-			const path = (req.originalUrl || req.url).split("?")[0];
-			if (path === "/api/health" || path === "/api/auth/login" || path === "/api/auth/status" || path === "/api/auth/logout") {
-				return true;
-			}
-			return accessAuth.verify(extractRequestToken(req.headers));
-		},
+		preRoutes: (app) => registerMagpieWebProxy(app, magpieWeb, authorizeRequest),
+		authorizeApi: authorizeRequest,
 	});
 	const server = createServer(app);
 	const hub = attachWsHub(server, events, {
@@ -293,6 +299,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 
 	if (options.autostartExternal !== false) {
 		void magpie.init();
+		void magpieWeb.start();
 		void acp.init().catch((error) => console.warn(`[app] ACP component unavailable: ${error instanceof Error ? error.message : String(error)}`));
 	}
 
@@ -320,6 +327,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 				acp.dispose(),
 				chat.shutdown(),
 			]).catch(() => {});
+			magpieWeb.stop();
 			workspaces.close();
 			database.close();
 			await lock?.release().catch(() => {});

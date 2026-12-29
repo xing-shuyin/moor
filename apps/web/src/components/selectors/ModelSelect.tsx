@@ -3,6 +3,7 @@ import { acpAgentFromModel, acpModelSpec } from "@app/protocol";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
 import { shortModelName } from "../../format";
+import { formatQuotaPct, quotaTone, quotaTooltip, useMagpieQuotas } from "../../features/magpie/quota";
 
 /** Minimal ACP agent shape shown in model selectors (from `/api/acp/agents`). */
 export interface ModelSelectAcpAgent {
@@ -78,6 +79,7 @@ export function ModelSelect({
 }: ModelSelectProps) {
 	const acpAgentId = acpAgentFromModel(value);
 	const acpAgent = acpAgentId ? acpAgents?.find((agent) => agent.id === acpAgentId) : undefined;
+	const { quotas } = useMagpieQuotas();
 	const current = value && !acpAgentId ? (models.find((m) => m.id === value) ?? null) : null;
 	const modelLabel = value
 		? acpAgentId
@@ -143,23 +145,37 @@ export function ModelSelect({
 								<span className="di-main">尚未配置模型{onManageModels ? " — 前往模型供应商" : ""}</span>
 							</button>
 						)}
-						{models.map((model) => (
-							<button
-								key={model.id}
-								type="button"
-								className={`dropdown-item${model.id === value ? " selected" : ""}`}
-								title={model.id}
-								onClick={() => pickModel(model.id, close)}
-							>
-								<span className="di-main">{model.name}</span>
-								<span className="di-sub">{model.provider}</span>
-								{model.id === value && (
-									<span className="di-check">
-										<Icon name="check" size={12} />
-									</span>
-								)}
-							</button>
-						))}
+						{models.map((model) => {
+							const quota = quotas.get(model.provider);
+							const tightest = quota?.tightest ?? null;
+							return (
+								<button
+									key={model.id}
+									type="button"
+									className={`dropdown-item${model.id === value ? " selected" : ""}`}
+									title={model.id}
+									onClick={() => pickModel(model.id, close)}
+								>
+									<span className="di-main">{model.name}</span>
+									{model.free && (
+										<span className="di-free" title="免费模型" aria-label="免费模型">
+											<Icon name="zap" size={11} />
+										</span>
+									)}
+									<span className="di-sub">{model.provider}</span>
+									{tightest && quota && (
+										<span className={`di-quota quota-${quotaTone(tightest.used)}`} title={quotaTooltip(quota)}>
+											{formatQuotaPct(tightest.used)}
+										</span>
+									)}
+									{model.id === value && (
+										<span className="di-check">
+											<Icon name="check" size={12} />
+										</span>
+									)}
+								</button>
+							);
+						})}
 						{acpAgents && acpAgents.length > 0 && (
 							<>
 								<div className="dropdown-divider" />

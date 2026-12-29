@@ -9,6 +9,7 @@ import { AcpChatService, type AcpChatSource } from "./service.js";
 const AGENTS: SanitizedProfile[] = [
 	{ id: "claude", name: "Claude Code", description: "", permissionPolicy: "ask", maxConcurrent: 4, dialect: undefined } as unknown as SanitizedProfile,
 	{ id: "codex", name: "Codex", description: "", permissionPolicy: "allow", maxConcurrent: 4 },
+	{ id: "agy", name: "Antigravity", description: "", permissionPolicy: "ask", maxConcurrent: 4 },
 ];
 
 function approval(overrides: Partial<ChatApprovalRecord> & Pick<ChatApprovalRecord, "id" | "status">): ChatApprovalRecord {
@@ -97,10 +98,10 @@ function fakeSource(overrides: Partial<AcpChatSource> = {}): AcpChatSource & { c
 				),
 			};
 		},
-		async restartChatWorker(chatId) {
-			calls.push({ method: "restartChatWorker", chatId });
+		async restartChatWorker(chatId, options) {
+			calls.push({ method: "restartChatWorker", chatId, ...(options ? { model: options.model } : {}) });
 			const { sessionId: _sessionId, ...rest } = CHAT;
-			return { ...rest, configOptions: undefined };
+			return { ...rest, model: options?.model, configOptions: undefined };
 		},
 		...overrides,
 	};
@@ -146,7 +147,7 @@ describe("AcpChatService", () => {
 	it("returns agents, detail and maps a missing chat to 404", async () => {
 		const acp = fakeSource();
 		const service = new AcpChatService(acp);
-		expect((await service.agents()).agents.map((agent) => agent.id)).toEqual(["claude", "codex"]);
+		expect((await service.agents()).agents.map((agent) => agent.id)).toEqual(["claude", "codex", "agy"]);
 		expect((await service.get("chat_1")).chat).toBe(CHAT);
 		await expect(service.get("chat_missing")).rejects.toMatchObject({ status: 404, code: "not_found" });
 	});
@@ -177,6 +178,17 @@ describe("AcpChatService", () => {
 			models: [{ id: "auto/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", provider: "auto" }],
 		});
 		expect((await service.magpieAgent("agy")).supported).toBe(false);
+
+		// Capability table endpoint
+		const caps = await service.capabilities();
+		expect(caps.agents.map((entry) => entry.agentId)).toEqual(["claude", "codex", "agy"]);
+		const agyCap = caps.agents.find((entry) => entry.agentId === "agy")!;
+		expect(agyCap.native.supported).toBe(true);
+		expect(agyCap.magpie.supported).toBe(false);
+		expect(agyCap.magpie.fallback).toBe("none");
+		const claudeCap = caps.agents.find((entry) => entry.agentId === "claude")!;
+		expect(claudeCap.magpie.supported).toBe(true);
+		expect(claudeCap.magpie.fallbackResetsSession).toBe(true);
 
 		const updated = await service.setMagpieModel("chat_1", "auto/deepseek-v4.1-flash");
 		expect(updated.chat.configOptions?.find((option) => option.id === "model")?.currentValue).toBe("auto/deepseek-v4.1-flash");
@@ -209,8 +221,27 @@ describe("AcpChatService", () => {
 			},
 		});
 		await service.setMagpieModel("chat_1", "opencode-go/big-pickle");
-		expect(acp.calls).toContainEqual({ method: "restartChatWorker", chatId: "chat_1" });
+		expect(acp.calls).toContainEqual({ method: "restartChatWorker", chatId: "chat_1", model: "opencode-go/big-pickle" });
 		expect(acp.calls.some((call) => call.method === "setChatConfigOption")).toBe(false);
+	});
+
+	it("rejects non-native Magpie models for agy according to its capability entry and never runs magpie bind", async () => {
+		const agyChat = { ...CHAT, agent: "agy", configOptions: [{ id: "model", name: "Model", type: "select" as const, currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Neon" }] }] };
+		const acp = fakeSource({ async getChat() { return agyChat; } });
+		let bound = 0;
+		const service = new AcpChatService(acp, {
+			supportsAgent: (agent) => agent === "agy" || agent === "claude",
+			async listModels() { return []; },
+			async getAgentModel() { return null; },
+			async setAgentModel(_agent, model) { bound += 1; return model; },
+		});
+		await expect(service.setMagpieModel("chat_1", "opencode-go/hy4-flash-free")).rejects.toMatchObject({ status: 400 });
+		expect(bound).toBe(0);
+		expect(acp.calls.some((call) => call.method === "restartChatWorker")).toBe(false);
+
+		// Native model listed in configOptions still switches hot.
+		await service.setMagpieModel("chat_1", "gemini-4-neon");
+		expect(acp.calls).toContainEqual({ method: "setChatConfigOption", chatId: "chat_1", configId: "model", value: "gemini-4-neon" });
 	});
 
 	it("rejects magpie replacement for unsupported agents", async () => {
@@ -248,7 +279,15 @@ describe("ACP chat routes", () => {
 		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		const agents = await (await fetch(`${baseUrl}/api/acp/agents`)).json();
-		expect(agents.agents).toHaveLength(2);
+		expect(agents.agents).toHaveLength(3);
+
+		const capabilities = await (await fetch(`${baseUrl}/api/acp/capabilities`)).json();
+		expect(capabilities.agents).toHaveLength(3);
+		expect(capabilities.agents.find((entry: { agentId: string }) => entry.agentId === "agy").magpie.supported).toBe(false);
+
+		const agyCapabilities = await (await fetch(`${baseUrl}/api/acp/agents/agy/capabilities`)).json();
+		expect(agyCapabilities.agentId).toBe("agy");
+		expect(agyCapabilities.magpie.supported).toBe(false);
 
 		const list = await (await fetch(`${baseUrl}/api/acp/chats?limit=9999`)).json();
 		expect(list.chats[0].id).toBe("chat_1");

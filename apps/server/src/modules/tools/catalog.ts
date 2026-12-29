@@ -39,6 +39,7 @@ const BUILTIN_ORDER = [
 	"list_conversations",
 	"read_conversation",
 	"send_to_conversation",
+	"reply_to_conversation",
 	"start_conversation",
 	"claim_files",
 	"skill",

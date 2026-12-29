@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import type { FileContent, FileEntry, FsListing, FsSearchResult } from "@app/protocol";
 import { badRequest, HttpError } from "../../infra/errors.js";
 import type { WorkspaceService } from "../workspaces/index.js";
@@ -93,6 +96,43 @@ export class FilesService {
 	async list(workspaceId: string, path: string): Promise<FileEntry[]> {
 		const fs = await this.workspaces.getFs(workspaceId);
 		return fs.list(path);
+	}
+
+	/** Lightweight file size for chat file cards. */
+	async statFile(workspaceId: string, path: string): Promise<{ size: number | null }> {
+		if (!path.trim()) throw badRequest("path is required");
+		const record = await this.workspaces.getRecord(workspaceId);
+		if (record.kind === "local") {
+			try {
+				const abs = isAbsolute(path) ? path : resolve(record.path, path);
+				const s = await stat(abs);
+				return { size: s.isFile() ? s.size : null };
+			} catch {
+				return { size: null };
+			}
+		}
+		try {
+			const result = await (await this.workspaces.getFs(workspaceId)).read(path);
+			return { size: result.size };
+		} catch {
+			return { size: null };
+		}
+	}
+
+	/** Open a local workspace file with the system default application. */
+	async openLocal(workspaceId: string, path: string): Promise<{ ok: true }> {
+		if (!path.trim()) throw badRequest("path is required");
+		const record = await this.workspaces.getRecord(workspaceId);
+		if (record.kind !== "local") throw badRequest("SSH 工作区文件无法在本机直接打开");
+		const abs = isAbsolute(path) ? resolve(path) : resolve(record.path, path);
+		const s = await stat(abs).catch(() => null);
+		if (!s) throw new HttpError(404, "文件不存在", "file_not_found");
+		const cmd = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
+		const args = process.platform === "win32" ? ["/c", "start", "", abs] : [abs];
+		const child = spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true });
+		child.on("error", () => {});
+		child.unref();
+		return { ok: true };
 	}
 
 	async read(workspaceId: string, path: string): Promise<FileContent> {

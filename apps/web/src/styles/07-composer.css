@@ -292,6 +292,12 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.dropdown-item .di-free {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	color: var(--green);
+}
 .dropdown-item .di-sub {
 	flex-shrink: 0;
 	font-size: 10.5px;
@@ -302,6 +308,27 @@
 	flex-shrink: 0;
 	color: var(--accent);
 	display: inline-flex;
+}
+/* Quota hint: percent of the provider's tightest window already used. */
+.dropdown-item .di-quota {
+	flex-shrink: 0;
+	font-family: var(--mono);
+	font-size: 10px;
+	line-height: 1.5;
+	padding: 0 4px;
+	border-radius: 4px;
+	border: 1px solid transparent;
+	color: var(--text-faint);
+}
+.dropdown-item .di-quota.quota-warn {
+	color: var(--amber-text);
+	background: var(--amber-soft);
+	border-color: color-mix(in srgb, var(--amber) 30%, transparent);
+}
+.dropdown-item .di-quota.quota-hot {
+	color: var(--red-text);
+	background: var(--red-soft);
+	border-color: color-mix(in srgb, var(--red) 30%, transparent);
 }
 
 /* ------------------------------ Composer completion menu (/ commands + @ references) ------------------------------ */

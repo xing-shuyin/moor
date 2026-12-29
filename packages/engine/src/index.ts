@@ -225,6 +225,7 @@ export {
 	createConversationLinkPlugin,
 	type ConversationLinkListInput,
 	type ConversationLinkReadInput,
+	type ConversationLinkReplyInput,
 	type ConversationLinkSendInput,
 	type ConversationLinkStartInput,
 	type ConversationLinkToolsOptions,

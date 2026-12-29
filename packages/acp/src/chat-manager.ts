@@ -468,10 +468,13 @@ export class ChatManager {
 	 * Drop the live worker/session so the next turn starts a fresh agent session. Used after magpie
 	 * rewrites an agent's model configuration (the new process picks it up; the chat ledger is kept).
 	 */
-	restartWorker(chatId: string): AcpChatRecord {
+	restartWorker(chatId: string, options?: { model?: string }): AcpChatRecord {
 		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
 		const chat = this.requireChat(chatId);
 		if (this.isBusy(chat)) throw new GatewayError(409, "chat is busy; wait for the current turn to finish");
+		if (options && "model" in options) {
+			chat.model = options.model?.trim() || undefined;
+		}
 		const worker = this.workers.get(chat.id);
 		if (worker) {
 			this.workers.delete(chat.id);

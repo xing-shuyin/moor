@@ -26,8 +26,8 @@ describe("MagpieTransport", () => {
 			},
 			{ role: "user", content: "thanks", timestamp: 4 },
 		];
-		const out = toOpenAiMessages("You are App.", messages);
-		expect(out[0]).toEqual({ role: "system", content: "You are App." });
+		const out = toOpenAiMessages("You are moor.", messages);
+		expect(out[0]).toEqual({ role: "system", content: "You are moor." });
 		expect(out[1]).toEqual({ role: "user", content: "hello" });
 		expect(out[2]).toEqual({
 			role: "assistant",

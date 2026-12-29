@@ -22,7 +22,7 @@ export interface RightGitPanelProps {
 	onOpenScm?: () => void;
 }
 
-/** Compact Git panel shown in the right sidebar (Files / Git icon switch): branch, commit box, staged/unstaged files, diff modal. */
+/** Compact Git panel shown in the right sidebar (Files / Git icon switch). */
 export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: RightGitPanelProps) {
 	const workspaceId = workspace?.id ?? "";
 	const [status, setStatus] = useState<ScmStatus | null>(null);
@@ -35,10 +35,7 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 	const [diffLoading, setDiffLoading] = useState(false);
 
 	const loadStatus = useCallback(async () => {
-		if (!workspaceId) {
-			setStatus(null);
-			return;
-		}
+		if (!workspaceId) return;
 		setLoading(true);
 		setError(null);
 		try {
@@ -46,33 +43,29 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 			setStatus(st);
 		} catch (err) {
 			setError(errorText(err));
-			setStatus(null);
 		} finally {
 			setLoading(false);
 		}
 	}, [workspaceId]);
 
 	useEffect(() => {
-		setDiffTarget(null);
-		setDiff("");
-		setMessage("");
 		void loadStatus();
 	}, [loadStatus, refreshToken]);
 
-	const openDiff = async (path: string, staged: boolean) => {
-		setDiffTarget({ path, staged });
+	useEffect(() => {
+		if (!diffTarget || !workspaceId) return;
+		let cancelled = false;
 		setDiffLoading(true);
-		try {
-			const res = await api.get<ScmDiffResult>(`/api/workspaces/${workspaceId}/scm/diff?path=${encodeURIComponent(path)}&staged=${staged ? "1" : "0"}`);
-			setDiff(res.diff);
-		} catch (err) {
-			setDiff(`读取差异失败：${errorText(err)}`);
-		} finally {
-			setDiffLoading(false);
-		}
-	};
+		api.get<ScmDiffResult>(`/api/workspaces/${workspaceId}/scm/diff?path=${encodeURIComponent(diffTarget.path)}&staged=${diffTarget.staged ? "1" : "0"}`)
+			.then((res) => { if (!cancelled) setDiff(res.diff); })
+			.catch(() => { if (!cancelled) setDiff(""); })
+			.finally(() => { if (!cancelled) setDiffLoading(false); });
+		return () => { cancelled = true; };
+	}, [diffTarget, workspaceId]);
 
-	const runAction = async (key: string, fn: () => Promise<void>) => {
+	if (!workspace) return <div className="sidebar-empty">尚未打开工作区</div>;
+
+	const run = async (key: string, fn: () => Promise<unknown>) => {
 		setBusy(key);
 		try {
 			await fn();
@@ -84,28 +77,29 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 		}
 	};
 
-	const stage = (paths: string[]) =>
-		runAction(`stage-${paths.join(",")}`, async () => {
-			await api.post(`/api/workspaces/${workspaceId}/scm/stage`, { paths });
-		});
-
-	const unstage = (paths: string[]) =>
-		runAction(`unstage-${paths.join(",")}`, async () => {
-			await api.post(`/api/workspaces/${workspaceId}/scm/unstage`, { paths });
-			if (diffTarget && diffTarget.staged && paths.includes(diffTarget.path)) setDiffTarget(null);
-		});
-
-	const commit = () =>
-		runAction("commit", async () => {
-			await api.post(`/api/workspaces/${workspaceId}/scm/commit`, { message: message.trim() });
+	const post = (suffix: string, body: unknown) => api.post<{ ok: boolean; message: string }>(`/api/workspaces/${workspaceId}/scm/${suffix}`, body);
+	const commit = () => {
+		if (!message.trim()) return;
+		void run("commit", async () => {
+			await post("commit", { message: message.trim() });
 			notify("提交成功", "ok");
 			setMessage("");
 			setDiffTarget(null);
 		});
+	};
 
-	if (!workspace) {
-		return <div className="sidebar-empty">尚未打开工作区</div>;
-	}
+	const stage = (paths: string[]) => void run("stage", () => post("stage", { paths }));
+	const unstage = (paths: string[]) => void run("unstage", () => post("unstage", { paths }));
+	const discard = (paths: string[]) => {
+		const tip = paths.length > 0
+			? `确定丢弃「${paths[0]}」的更改？未跟踪文件将被删除。`
+			: "确定丢弃所有未暂存更改并删除未跟踪文件？此操作不可恢复。";
+		if (!window.confirm(tip)) return;
+		void run("discard", async () => {
+			await post("discard", { paths });
+			setDiffTarget(null);
+		});
+	};
 
 	const staged = (status?.files ?? []).filter((f) => f.staged);
 	const unstaged = (status?.files ?? []).filter((f) => f.unstaged || f.status === "??");
@@ -117,12 +111,12 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 			role="button"
 			tabIndex={0}
 			className="file-row git-file-row"
-			data-tip="查看差异"
-			onClick={() => void openDiff(file.path, stagedSide)}
+			title="查看差异"
+			onClick={() => setDiffTarget({ path: file.path, staged: stagedSide })}
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
-					void openDiff(file.path, stagedSide);
+					setDiffTarget({ path: file.path, staged: stagedSide });
 				}
 			}}
 		>
@@ -130,6 +124,17 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 				{file.status === "??" ? "U" : file.status}
 			</span>
 			<span className="fname">{file.origPath ? `${file.origPath} → ${file.path}` : file.path}</span>
+			{!stagedSide && (
+				<button
+					type="button"
+					className="icon-btn sm"
+					data-tip="丢弃更改"
+					aria-label={`丢弃 ${file.path}`}
+					onClick={(e) => { e.stopPropagation(); discard([file.path]); }}
+				>
+					<Icon name="rotate-ccw" size={12} />
+				</button>
+			)}
 			<button
 				type="button"
 				className="icon-btn sm"
@@ -137,8 +142,8 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 				aria-label={stagedSide ? "取消暂存" : "暂存此文件"}
 				onClick={(e) => {
 					e.stopPropagation();
-					if (stagedSide) void unstage([file.path]);
-					else void stage([file.path]);
+					if (stagedSide) unstage([file.path]);
+					else stage([file.path]);
 				}}
 			>
 				<Icon name={stagedSide ? "minus" : "plus"} size={12} />
@@ -151,9 +156,15 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 			{error && <div className="error-banner" style={{ fontSize: 11.5 }}>{error}</div>}
 			{loading && !status && <div className="sidebar-empty">正在读取 Git 状态…</div>}
 			{status && !isRepo && (
-				<div className="files-placeholder" style={{ padding: "26px 10px" }}>
+				<div className="files-placeholder" style={{ padding: "26px 10px", gap: 10 }}>
 					<Icon name="git" size={24} />
 					<span>当前工作区不是 Git 仓库</span>
+					<button type="button" className="btn sm primary" disabled={busy === "init"} onClick={() => void run("init", async () => {
+						await api.post(`/api/workspaces/${workspaceId}/scm/init`, {});
+						notify("已初始化 Git 仓库", "ok");
+					})}>
+						初始化仓库
+					</button>
 				</div>
 			)}
 			{status && isRepo && (
@@ -163,15 +174,58 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 						<span className="mono" style={{ fontSize: 12, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
 							{status.branch || "HEAD"}
 						</span>
-						{status.ahead > 0 && <span className="badge green" data-tip="领先">↑{status.ahead}</span>}
-						{status.behind > 0 && <span className="badge amber" data-tip="落后">↓{status.behind}</span>}
+						{status.ahead > 0 && <span className="badge green" title="领先远端提交数">↑{status.ahead}</span>}
+						{status.behind > 0 && <span className="badge amber" title="落后远端提交数">↓{status.behind}</span>}
 						<span className="spacer" />
+						<button
+							type="button"
+							className="icon-btn sm"
+							data-tip="拉取 (git pull --ff-only)"
+							aria-label="拉取"
+							disabled={Boolean(busy) || !status.hasCommits}
+							onClick={() => void run("pull", async () => {
+								await post("pull", {});
+								notify("拉取完成", "ok");
+							})}
+						>
+							<Icon name="arrow-down" size={12} />
+						</button>
+						<button
+							type="button"
+							className="icon-btn sm"
+							data-tip={status.upstream ? "推送 (git push)" : "发布当前分支 (git push -u)"}
+							aria-label="推送"
+							disabled={Boolean(busy) || !status.hasCommits}
+							onClick={() => void run("push", async () => {
+								await post("push", {});
+								notify("推送完成", "ok");
+							})}
+						>
+							<Icon name="arrow-up" size={12} />
+						</button>
 						{onOpenScm && (
 							<button type="button" className="icon-btn sm" data-tip="Git 视图" aria-label="在 Git/SCM 视图中打开" onClick={onOpenScm}>
 								<Icon name="maximize" size={12} />
 							</button>
 						)}
+						<button type="button" className="icon-btn sm" data-tip="刷新" aria-label="刷新 Git 状态" onClick={() => void loadStatus()}>
+							<Icon name="refresh" size={12} />
+						</button>
 					</div>
+
+					{status.operation && (
+						<div className="scm-op-banner right-git-op" style={{ margin: "6px 8px 0" }}>
+							<Icon name="alert" size={13} />
+							<span className="scm-op-text">
+								<strong>{status.operation === "merge" ? "合并进行中" : status.operation === "rebase" ? "变基进行中" : `${status.operation} 进行中`}</strong>
+								<span>{status.conflicts.length} 个冲突待解决</span>
+							</span>
+							<span className="spacer" />
+							{onOpenScm && (
+								<button type="button" className="btn sm" onClick={onOpenScm}>去解决</button>
+							)}
+						</div>
+					)}
 
 					<div className="right-git-commit">
 						<textarea
@@ -183,7 +237,7 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 							onKeyDown={(e) => {
 								if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && message.trim() && staged.length > 0) {
 									e.preventDefault();
-									void commit();
+									commit();
 								}
 							}}
 						/>
@@ -192,12 +246,7 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 								已暂存 {staged.length} · 未暂存 {unstaged.length}
 							</span>
 							<span className="spacer" />
-							<button
-								type="button"
-								className="btn sm primary"
-								disabled={!message.trim() || staged.length === 0 || busy === "commit"}
-								onClick={() => void commit()}
-							>
+							<button type="button" className="btn sm primary" disabled={!message.trim() || staged.length === 0 || busy === "commit"} onClick={commit}>
 								<Icon name="check" size={12} /> {busy === "commit" ? "提交中…" : `提交（${staged.length}）`}
 							</button>
 						</div>
@@ -208,19 +257,12 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 							<span>暂存的更改</span>
 							<span className="badge">{staged.length}</span>
 							<span className="spacer" />
-							<button
-								type="button"
-								className="btn sm ghost"
-								data-tip="取消暂存"
-								aria-label="全部取消暂存"
-								disabled={staged.length === 0 || Boolean(busy)}
-								onClick={() => void unstage([])}
-							>
+							<button type="button" className="icon-btn sm" data-tip="全部取消暂存" aria-label="全部取消暂存" disabled={staged.length === 0 || Boolean(busy)} onClick={() => unstage([])}>
 								<Icon name="minus" size={12} />
 							</button>
 						</div>
+						{staged.map((f) => renderFile(f, true))}
 						{staged.length === 0 && <div className="scm-empty">没有已暂存的更改</div>}
-						{staged.map((file) => renderFile(file, true))}
 					</div>
 
 					<div className="scm-section">
@@ -228,53 +270,47 @@ export function RightGitPanel({ workspace, refreshToken, notify, onOpenScm }: Ri
 							<span>更改</span>
 							<span className="badge">{unstaged.length}</span>
 							<span className="spacer" />
-							<button
-								type="button"
-								className="btn sm ghost"
-								data-tip="暂存"
-								aria-label="全部暂存"
-								disabled={unstaged.length === 0 || Boolean(busy)}
-								onClick={() => void stage([])}
-							>
-								<Icon name="plus" size={12} />
-							</button>
+							{unstaged.length > 0 && (
+								<>
+									<button type="button" className="icon-btn sm" data-tip="全部丢弃" aria-label="全部丢弃更改" disabled={Boolean(busy)} onClick={() => discard([])}>
+										<Icon name="rotate-ccw" size={12} />
+									</button>
+									<button type="button" className="icon-btn sm" data-tip="全部暂存" aria-label="全部暂存" disabled={Boolean(busy)} onClick={() => stage([])}>
+										<Icon name="plus" size={12} />
+									</button>
+								</>
+							)}
 						</div>
-						{unstaged.length === 0 && <div className="scm-empty">工作区干净，没有未暂存的更改</div>}
-						{unstaged.map((file) => renderFile(file, false))}
+						{unstaged.map((f) => renderFile(f, false))}
+						{status.files.length === 0 && <div className="scm-empty">工作区干净，没有更改</div>}
 					</div>
 				</>
 			)}
 
 			{diffTarget && (
 				<Modal
-					title={
-						<span className="row" style={{ gap: 6 }}>
-							<Icon name="git" size={14} />
-							{diffTarget.path}
-						</span>
-					}
-					meta={diffTarget.staged ? "已暂存 diff" : "工作区 diff"}
+					title={<span className="mono" style={{ fontSize: 12.5 }}>{diffTarget.path}（{diffTarget.staged ? "已暂存" : "未暂存"}）</span>}
 					onClose={() => setDiffTarget(null)}
+					size="xl"
 					flushBody
 					footer={
 						<>
-							<button
-								type="button"
-								className="btn"
-								onClick={() => {
-									const target = diffTarget;
-									void runAction("modal-toggle", async () => {
-										if (target.staged) await api.post(`/api/workspaces/${workspaceId}/scm/unstage`, { paths: [target.path] });
-										else await api.post(`/api/workspaces/${workspaceId}/scm/stage`, { paths: [target.path] });
-									});
-									setDiffTarget(null);
-								}}
-							>
+							{!diffTarget.staged && (
+								<button type="button" className="btn" onClick={() => discard([diffTarget.path])}>
+									丢弃更改
+								</button>
+							)}
+							<button type="button" className="btn" onClick={() => {
+								const target = diffTarget;
+								void run("toggle", async () => {
+									if (target.staged) await api.post(`/api/workspaces/${workspaceId}/scm/unstage`, { paths: [target.path] });
+									else await api.post(`/api/workspaces/${workspaceId}/scm/stage`, { paths: [target.path] });
+								});
+								setDiffTarget(null);
+							}}>
 								{diffTarget.staged ? "取消暂存" : "暂存此文件"}
 							</button>
-							<button type="button" className="btn" onClick={() => setDiffTarget(null)}>
-								关闭
-							</button>
+							<button type="button" className="btn" onClick={() => setDiffTarget(null)}>关闭</button>
 						</>
 					}
 				>

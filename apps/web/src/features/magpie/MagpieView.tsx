@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MagpiePreset, MagpieProvider, MagpieProviderModel, MagpieStatus } from "@app/protocol";
+import type {
+	AcpAgentCapabilities,
+	AcpCapabilitiesResponse,
+	AcpMagpieModelMode,
+	AcpMagpieSettings,
+	MagpiePreset,
+	MagpieProvider,
+	MagpieProviderModel,
+	MagpieStatus,
+} from "@app/protocol";
 import { api, errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { shortPath } from "../../format";
+import { MagpieWebFrame } from "./MagpieWebFrame";
+import { formatQuotaPct, quotaTone, quotaTooltip, useMagpieQuotas, type ProviderQuota } from "./quota";
 
 export interface MagpiePanelProps {
 	magpie: MagpieStatus | null;
@@ -11,20 +22,35 @@ export interface MagpiePanelProps {
 	notify: (text: string, kind?: "ok" | "error" | "info") => void;
 	initialTab?: MagpieTab | null;
 	initialTabSeq?: number;
+	acpMagpie?: AcpMagpieSettings;
+	onAcpMagpieChange?: (next: AcpMagpieSettings) => void;
 }
 
 export interface MagpieViewProps extends MagpiePanelProps {
 	onClose: () => void;
 }
 
-type MagpieTab = "models" | "providers" | "available" | "status";
+type MagpieTab = "web" | "models" | "acp-models" | "providers" | "available" | "status";
+
+/** 额度角标：显示该供应商最紧的额度窗口已用百分比，悬停看全部账号与重置时间。 */
+function QuotaBadge({ quota }: { quota: ProviderQuota | undefined }) {
+	const tightest = quota?.tightest;
+	if (!quota || !tightest) return null;
+	const tone = quotaTone(tightest.used);
+	return (
+		<span className={`badge${tone === "ok" ? "" : ` ${tone === "warn" ? "amber" : "red"}`}`} title={quotaTooltip(quota)}>
+			额度 {formatQuotaPct(tightest.used)}
+		</span>
+	);
+}
 
 /**
  * 模型供应商面板：由 magpie 统一管理（状态、供应商增删/测试、可用模型）。
  * 直接嵌在 设置 → 模型供应商 里；`MagpieView` 保留为独立的弹窗包装。
  */
-export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabSeq }: MagpiePanelProps) {
+export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabSeq, acpMagpie, onAcpMagpieChange }: MagpiePanelProps) {
 	const [tab, setTab] = useState<MagpieTab>(initialTab ?? "models");
+	const { quotas, error: quotaError } = useMagpieQuotas();
 	useEffect(() => {
 		if (initialTab) setTab(initialTab);
 	}, [initialTab, initialTabSeq]);
@@ -376,11 +402,29 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 								<button
 									type="button"
 									role="tab"
+									aria-selected={tab === "web"}
+									className={`settings-tab${tab === "web" ? " active" : ""}`}
+									onClick={() => setTab("web")}
+								>
+									magpie 界面
+								</button>
+								<button
+									type="button"
+									role="tab"
 									aria-selected={tab === "models"}
 									className={`settings-tab${tab === "models" ? " active" : ""}`}
 									onClick={() => setTab("models")}
 								>
 									管理全部模型
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={tab === "acp-models"}
+									className={`settings-tab${tab === "acp-models" ? " active" : ""}`}
+									onClick={() => setTab("acp-models")}
+								>
+									ACP 对话模型
 								</button>
 								<button
 									type="button"
@@ -411,6 +455,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 								</button>
 							</div>
 
+							{tab === "web" && <MagpieWebFrame />}
 							{tab === "status" && (
 								<>
 							<div className="panel-card">
@@ -583,6 +628,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 													</div>
 												)}
 												{listError && <div className="error-banner">{listError}</div>}
+												{quotaError && <div className="error-banner">额度读取失败：{quotaError}</div>}
 											</>
 										)}
 									</div>
@@ -599,6 +645,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 																<span>{p.name}</span>
 																<span className="badge mono">{p.id}</span>
 																<span className={`status-dot ${p.enabled ? "ok" : ""}`} title={p.enabled ? "已启用" : "已停用"} />
+																<QuotaBadge quota={quotas.get(p.id)} />
 															</div>
 															<div className="p-meta">
 																<span className="mono">{p.host}</span>
@@ -636,6 +683,14 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 								</div>
 							)}
 
+							{tab === "acp-models" && acpMagpie && onAcpMagpieChange && (
+								<AcpMagpieModelsTab
+									value={acpMagpie}
+									onChange={onAcpMagpieChange}
+									notify={notify}
+								/>
+							)}
+
 							{tab === "available" && (
 								<div className="panel-card">
 									<div className="panel-card-head">
@@ -658,6 +713,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 															<div className="m-id" title={m.id}>{m.id}</div>
 														</div>
 														<div className="row" style={{ gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+															<QuotaBadge quota={quotas.get(m.provider)} />
 															<span className="badge">{m.provider}</span>
 															{m.reasoning && (
 																<span
@@ -684,7 +740,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									</div>
 							)}
 
-							{tab === "models" && (
+{tab === "models" && (
 									<div className="panel-card magpie-models-card" ref={modelManagerRef}>
 										<div className="panel-card-head">
 											<Icon name="cpu" size={14} /> 管理全部模型
@@ -800,6 +856,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 																	<div className="m-id" title={m.id}>{m.id}</div>
 																</div>
 																<div className="row" style={{ gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+																	<QuotaBadge quota={quotas.get(selectedProviderId ?? "")} />
 																	{m.reasoning && (
 																		<span
 																			className="badge accent magpie-model-flag"
@@ -863,5 +920,245 @@ export function MagpieView({ magpie, onRefresh, notify, onClose }: MagpieViewPro
 				<MagpiePanel magpie={magpie} onRefresh={onRefresh} notify={notify} />
 			</div>
 		</Modal>
+	);
+}
+
+interface AcpAgentItem {
+	id: string;
+	name: string;
+}
+
+interface AcpMagpieModelOption {
+	id: string;
+	name: string;
+	provider?: string;
+}
+
+function AcpMagpieModelsTab({
+	value,
+	onChange,
+	notify,
+}: {
+	value: AcpMagpieSettings;
+	onChange: (next: AcpMagpieSettings) => void;
+	notify: (text: string, kind?: "ok" | "error") => void;
+}) {
+	const [agents, setAgents] = useState<AcpAgentItem[]>([]);
+	const [capabilities, setCapabilities] = useState<Record<string, AcpAgentCapabilities>>({});
+	const [magpieModels, setMagpieModels] = useState<AcpMagpieModelOption[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [filter, setFilter] = useState("");
+	const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
+	const [modelQueries, setModelQueries] = useState<Record<string, string>>({});
+
+	useEffect(() => {
+		let cancelled = false;
+		Promise.all([
+			api.get<{ agents?: Array<{ id: string; name?: string }> }>("/api/acp/agents").catch(() => ({ agents: [] })),
+			api.get<AcpCapabilitiesResponse>("/api/acp/capabilities").catch(() => ({ agents: [] as AcpAgentCapabilities[] })),
+			api.get<{ models?: AcpMagpieModelOption[] }>("/api/magpie/models").then((r: unknown) => Array.isArray(r) ? { models: r } : (r as { models?: AcpMagpieModelOption[] })).catch(() => ({ models: [] })),
+		]).then(([a, c, m]) => {
+			if (cancelled) return;
+			setAgents((a.agents ?? []).map((x) => ({ id: x.id, name: x.name || x.id })));
+			const capMap: Record<string, AcpAgentCapabilities> = {};
+			for (const entry of c.agents ?? []) capMap[entry.agentId] = entry;
+			setCapabilities(capMap);
+			setMagpieModels(m.models ?? []);
+			setLoading(false);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	const filteredAgents = agents.filter((agent) => {
+		const q = filter.trim().toLowerCase();
+		return !q || agent.id.toLowerCase().includes(q) || agent.name.toLowerCase().includes(q);
+	});
+
+	const updateAgent = (agentId: string, next: { mode: AcpMagpieModelMode; models: string[] }) => {
+		onChange({ ...value, [agentId]: next });
+	};
+
+	return (
+		<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+			<section className="panel-card">
+				<div className="panel-card-head">
+					<Icon name="layers" size={14} /> ACP 对话模型
+					<span className="hint">按 Agent 单独配置 ACP 会话模型下拉（自动保存）；默认仅保留各 ACP 原生模型</span>
+				</div>
+				<div className="panel-card-body">
+					<input
+						className="input"
+						placeholder="筛选 ACP Agent（名称或 ID）…"
+						value={filter}
+						onChange={(e) => setFilter(e.target.value)}
+						style={{ maxWidth: 320 }}
+					/>
+				</div>
+			</section>
+			{loading ? (
+				<div className="hint">正在加载 Agent 与 Magpie 模型列表…</div>
+			) : filteredAgents.length === 0 ? (
+				<div className="empty">没有匹配的 ACP Agent</div>
+			) : (
+				filteredAgents.map((agent) => {
+					const cap = capabilities[agent.id];
+					const magpieSupported = cap ? cap.magpie.supported : true;
+					const storedCfg = value[agent.id] ?? { mode: "native" as AcpMagpieModelMode, models: [] };
+					const cfg = magpieSupported ? storedCfg : { ...storedCfg, mode: "native" as AcpMagpieModelMode };
+					const mq = (modelQueries[agent.id] ?? "").trim().toLowerCase();
+					const candidateModels = magpieModels.filter(
+						(m) => !mq || m.id.toLowerCase().includes(mq) || m.name.toLowerCase().includes(mq),
+					);
+					const customInput = customInputs[agent.id] ?? "";
+					const addCustom = () => {
+						const id = customInput.trim();
+						if (!id) return;
+						const merged = Array.from(new Set([...cfg.models, id]));
+						updateAgent(agent.id, { ...cfg, models: merged });
+						setCustomInputs({ ...customInputs, [agent.id]: "" });
+						notify(`已为 ${agent.name} 添加模型 ${id}`, "ok");
+					};
+					return (
+						<section key={agent.id} className="panel-card">
+							<div className="panel-card-head">
+								<strong>{agent.name}</strong>
+								<span className="hint">{agent.id}</span>
+								<span className="badge" style={{ marginLeft: "auto", fontSize: 11 }}>
+									{magpieSupported
+										? cap?.magpie.fallbackResetsSession
+											? "支持 Magpie · 未列出模型需重启会话"
+											: "支持 Magpie · 支持热切"
+										: "仅原生模型"}
+								</span>
+							</div>
+							<div className="panel-card-body" style={{ display: "grid", gap: 10 }}>
+								{!magpieSupported && (
+									<div className="hint" style={{ fontSize: 12, color: "var(--text-warn, #d69e2e)" }}>
+										{cap?.magpie.note ?? "该 Agent 不支持通过 Magpie 切换模型，已固定为原生模型。"}
+										{storedCfg.mode !== "native" && "（此前保存的 Magpie 配置已在对话中忽略）"}
+									</div>
+								)}
+								{magpieSupported && cap && cap.magpie.fallbackResetsSession && (
+									<div className="hint" style={{ fontSize: 12 }}>
+										{cap.magpie.note}
+									</div>
+								)}
+								<div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+									{(
+										[
+											["native", "保留默认（原生模型）"],
+											["override", "全部替换为 Magpie 模型"],
+											["append", "选择性添加 Magpie 模型"],
+										] as const
+									).map(([mode, label]) => (
+										<label key={mode} style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+											<input
+												type="radio"
+												name={`acp-mode-${agent.id}`}
+												checked={cfg.mode === mode}
+												disabled={!magpieSupported && mode !== "native"}
+												onChange={() => updateAgent(agent.id, { ...cfg, mode })}
+											/>
+											{label}
+										</label>
+									))}
+								</div>
+								{cfg.mode === "override" && (
+									<div className="hint" style={{ fontSize: 12 }}>
+										模型下拉将只显示 Magpie 网关的全部模型（共 {magpieModels.length} 个）
+										{cfg.models.length > 0 ? `，以及下方单独指定的 ${cfg.models.length} 个模型` : ""}。
+									</div>
+								)}
+								{cfg.mode !== "native" && (
+									<div>
+										{cfg.mode === "append" && (
+											<div style={{ marginBottom: 8 }}>
+												<div className="label" style={{ fontSize: 12 }}>
+													选择要添加的 Magpie 模型（已选 {cfg.models.length} 个）
+												</div>
+												<input
+													className="input"
+													placeholder="搜索模型名称或 ID…"
+													value={modelQueries[agent.id] ?? ""}
+													onChange={(e) => setModelQueries({ ...modelQueries, [agent.id]: e.target.value })}
+													style={{ marginTop: 4, marginBottom: 6, maxWidth: 360 }}
+												/>
+												<div style={{ maxHeight: 220, overflow: "auto", border: "1px solid var(--border, #333)", borderRadius: 6, padding: 6 }}>
+													{candidateModels.length === 0 ? (
+														<div className="hint" style={{ fontSize: 12 }}>没有匹配的 Magpie 模型，可在下方手动输入模型 ID。</div>
+													) : (
+														candidateModels.map((m) => {
+															const checked = cfg.models.includes(m.id);
+															return (
+																<label
+																	key={m.id}
+																	style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 4px", cursor: "pointer", fontSize: 13 }}
+																>
+																	<input
+																		type="checkbox"
+																		checked={checked}
+																		onChange={() => {
+																			const models = checked
+																				? cfg.models.filter((x) => x !== m.id)
+																				: [...cfg.models, m.id];
+																			updateAgent(agent.id, { ...cfg, models });
+																		}}
+																	/>
+																	<span>{m.name}</span>
+																	<span className="hint" style={{ fontSize: 12 }}>{m.id}</span>
+																</label>
+															);
+														})
+													)}
+												</div>
+											</div>
+										)}
+										<div className="label" style={{ fontSize: 12 }}>
+											{cfg.mode === "override" ? "单独补充的模型 ID" : "已选择的模型 / 单独添加的模型 ID"}
+										</div>
+										<div style={{ display: "flex", gap: 8, marginTop: 4, marginBottom: 6, maxWidth: 520 }}>
+											<input
+												className="input"
+												placeholder="手动输入模型 ID，例如 provider/model"
+												value={customInput}
+												onChange={(e) => setCustomInputs({ ...customInputs, [agent.id]: e.target.value })}
+												onKeyDown={(e) => {
+													if (e.key === "Enter") {
+														e.preventDefault();
+														addCustom();
+													}
+												}}
+											/>
+											<button type="button" className="btn sm" disabled={!customInput.trim()} onClick={addCustom}>
+												添加
+											</button>
+										</div>
+										{cfg.models.length > 0 && (
+											<div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+												{cfg.models.map((m) => (
+													<span key={m} className="badge" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+														{m}
+														<button
+															type="button"
+															className="btn xs ghost"
+															style={{ padding: "0 4px" }}
+															onClick={() => updateAgent(agent.id, { ...cfg, models: cfg.models.filter((x) => x !== m) })}
+														>
+															×
+														</button>
+													</span>
+												))}
+											</div>
+										)}
+									</div>
+								)}
+							</div>
+						</section>
+					);
+				})
+			)}
+		</div>
 	);
 }

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import {
+ 	Box,
 	Archive,
 	ArrowDown,
 	ArrowRight,
@@ -117,6 +118,7 @@ const ICONS: Record<string, LucideIcon> = {
 	stop: Square,
 	"stop-outline": Square,
 	file: File,
+	box: Box,
 	"file-text": FileText,
 	trash: Trash2,
 	archive: Archive,

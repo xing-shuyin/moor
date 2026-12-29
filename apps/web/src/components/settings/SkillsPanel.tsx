@@ -209,6 +209,28 @@ export function SkillsPanel(props: SkillsPanelProps) {
 					</span>
 				</div>
 				<div className="settings-head-actions">
+					{!editor && skills.length > 0 && (
+						<>
+							<button
+								type="button"
+								className="btn sm"
+								data-tip="停用所有 Skill"
+								disabled={enabledCount === 0}
+								onClick={() => onChangeDisabled(skills.map((s) => s.name))}
+							>
+								全部关闭
+							</button>
+							<button
+								type="button"
+								className="btn sm"
+								data-tip="启用所有 Skill"
+								disabled={enabledCount === skills.length}
+								onClick={() => onChangeDisabled([])}
+							>
+								全部开启
+							</button>
+						</>
+					)}
 					<button type="button" className="icon-btn sm" data-tip="重新发现工作区与全局 Skill" data-tip-align="end" onClick={() => void onReload()}>
 						<Icon name="refresh" size={14} />
 					</button>
@@ -304,14 +326,6 @@ export function SkillsPanel(props: SkillsPanelProps) {
 				<span className="mono">.cursor/skills</span>、<span className="mono">{APP_DIR_NAME}/skills</span>；全局 <span className="mono">~/.pi/agent/skills</span>、
 				<span className="mono">~/{APP_DIR_NAME}/skills</span>、<span className="mono">~/.claude/skills</span>。远程 SSH 项目直接读取远端工作区里的技能目录。
 			</div>
-
-			{enabledCount < skills.length && (
-				<div className="settings-reset-row">
-					<button type="button" className="settings-link-btn" onClick={() => onChangeDisabled([])}>
-						全部启用（恢复默认，当前已停用 {skills.length - enabledCount} 个）
-					</button>
-				</div>
-			)}
 		</div>
 	);
 }

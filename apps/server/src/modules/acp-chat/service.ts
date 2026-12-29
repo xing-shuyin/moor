@@ -1,5 +1,7 @@
 import type { AcpChatRecord, AcpChatStatus, AcpComponent, SanitizedProfile } from "@app/acp";
+import type { AcpAgentCapabilities, AcpCapabilitiesResponse } from "@app/protocol";
 import { badRequest, notFound } from "../../infra/errors.js";
+import { getAcpAgentCapabilities, getAcpCapabilities, planMagpieModelSwitch } from "./capabilities.js";
 
 /** The independent ACP chat slice of AcpComponent (no task ledger or main-engine dependencies). */
 export type AcpChatSource = Pick<
@@ -28,6 +30,7 @@ export interface AcpMagpieModel {
 	id: string;
 	name: string;
 	provider: string;
+	free?: boolean;
 }
 
 export interface AcpMagpieAgentResult {
@@ -64,6 +67,8 @@ export interface AcpAgentListResult {
 	agents: SanitizedProfile[];
 }
 
+export type { AcpAgentCapabilities, AcpCapabilitiesResponse };
+
 function clipPreview(text: string, max: number): string {
 	const flat = text.replace(/\s+/g, " ").trim();
 	return flat.length > max ? `${flat.slice(0, max)}…` : flat;
@@ -98,6 +103,24 @@ export class AcpChatService {
 
 	async agents(): Promise<AcpAgentListResult> {
 		return { agents: await this.acp.listProfiles() };
+	}
+
+	/** Per-agent model capability table — single source of truth for backend switching and frontend UI. */
+	async capabilities(): Promise<AcpCapabilitiesResponse> {
+		const agents = await this.acp.listProfiles();
+		const magpieSource = { supportsAgent: (id: string) => Boolean(this.magpie?.supportsAgent(id)) };
+		return { agents: getAcpCapabilities(agents.map((agent) => ({ id: agent.id, name: agent.name })), magpieSource) };
+	}
+
+	async agentCapabilities(agentId: string): Promise<AcpAgentCapabilities> {
+		const id = agentId.trim();
+		if (!id) throw badRequest('missing required field "agent"');
+		const profiles = await this.acp.listProfiles();
+		const found = profiles.find((profile) => profile.id === id);
+		return getAcpAgentCapabilities(
+			{ id, ...(found?.name ? { name: found.name } : {}) },
+			{ supportsAgent: (agent) => Boolean(this.magpie?.supportsAgent(agent)) },
+		);
 	}
 
 	async list(limit = 100): Promise<AcpChatListResult> {
@@ -141,7 +164,8 @@ export class AcpChatService {
 	/** Magpie status + model catalog for an agent profile (used by the ACP chat model menu). */
 	async magpieAgent(agent: string): Promise<AcpMagpieAgentResult> {
 		const id = agent.trim();
-		if (!id || !this.magpie || !this.magpie.supportsAgent(id)) {
+		const capabilities = id ? await this.agentCapabilities(id).catch(() => null) : null;
+		if (!id || !capabilities?.magpie.supported || !this.magpie || !this.magpie.supportsAgent(id)) {
 			return { supported: false, agent: id, currentModel: null, models: [] };
 		}
 		const [currentModel, models] = await Promise.all([
@@ -152,37 +176,47 @@ export class AcpChatService {
 			supported: true,
 			agent: id,
 			currentModel,
-			models: models.map((model) => ({ id: model.id, name: model.name, provider: model.provider })),
+			models: models.map((model) => ({ id: model.id, name: model.name, provider: model.provider, free: model.free === true })),
 		};
 	}
 
 	/**
-	 * Replace the chat agent's model through magpie (`magpie <agent> <model>`). When the live ACP session
-	 * already lists that model as a config option (e.g. Codex reading magpie's catalog), apply it in-session;
-	 * otherwise drop the worker so the next turn starts an agent process with magpie's new configuration.
+	 * Switch model via Magpie / native restart according to the agent's capability table:
+	 * - Listed model IDs hot-switch via ACP config options (bind via `magpie` first when required).
+	 * - Unlisted Magpie models fall back per `capabilities.magpie` (restart worker with the model recorded so
+	 *   the fresh session applies it, or reject when the agent does not support Magpie models).
 	 */
 	async setMagpieModel(chatId: string, model: string): Promise<AcpChatDetailResult> {
 		const id = chatId.trim();
 		if (!id) throw notFound("ACP chat");
 		const chat = await this.acp.getChat(id);
 		if (!chat) throw notFound(`ACP chat ${id}`);
-		if (!this.magpie) throw badRequest("magpie integration is not configured");
-		if (!this.magpie.supportsAgent(chat.agent)) {
-			throw badRequest(`agent "${chat.agent}" does not support magpie model replacement`);
-		}
 		const value = model.trim();
 		if (!value) throw badRequest('missing required field "model"');
-		await this.magpie.setAgentModel(chat.agent, value);
-		const modelOption = chat.configOptions?.find((option) => option.type === "select" && (option.category === "model" || option.id === "model"));
-		const listed =
-			modelOption?.type === "select" && (modelOption.options ?? []).some((option) => option.value === value);
-		if (listed && modelOption) {
+
+		const capabilities = await this.agentCapabilities(chat.agent);
+		const plan = planMagpieModelSwitch({ capabilities, model: value, configOptions: chat.configOptions });
+		if (plan.method === "unsupported") {
+			throw badRequest(
+				capabilities.magpie.supported
+					? `agent "${chat.agent}" cannot switch to model "${value}"`
+					: `${capabilities.magpie.note} 请改用该 Agent 的原生模型。`,
+			);
+		}
+		if (plan.bindViaCli) {
+			if (!this.magpie || !this.magpie.supportsAgent(chat.agent)) {
+				throw badRequest(`agent "${chat.agent}" does not support magpie model replacement`);
+			}
+			await this.magpie.setAgentModel(chat.agent, value);
+		}
+		if (plan.method === "hot-config") {
+			const configId = plan.configId ?? "model";
 			try {
-				return { chat: await this.acp.setChatConfigOption(chat.id, modelOption.id, value) };
-			} catch {
-				// Fall through to a fresh worker/session when the live session refuses the switch.
+				return { chat: await this.acp.setChatConfigOption(chat.id, configId, value) };
+			} catch (err) {
+				if (capabilities.magpie.fallback !== "restart-worker") throw err;
 			}
 		}
-		return { chat: await this.acp.restartChatWorker(chat.id) };
+		return { chat: await this.acp.restartChatWorker(chat.id, { model: value }) };
 	}
 }

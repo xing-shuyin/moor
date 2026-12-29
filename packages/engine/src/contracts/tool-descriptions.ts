@@ -32,7 +32,9 @@ export const BUILTIN_TOOL_DESCRIPTIONS = {
 		"List other conversations you can collaborate with (id, title, workspace, model, status, preview). Same workspace only unless cross-workspace collaboration is enabled in Settings.",
 	read_conversation: "Read the most recent messages of another conversation before messaging it.",
 	send_to_conversation:
-		"Send a message to another conversation's agent and (by default) wait for its reply. The message is visible in that conversation and its final answer is returned to you.",
+		"Send a message to another conversation's agent and (by default) wait for its reply. For questions (mode='ask', default), it runs a dedicated turn on the target and its final answer is returned to you; if still running after timeout, the paired reply arrives in your inbox later and wakes you (linkReplyAutoContinue). For one-way FYI use mode='notify' (no reply expected). Use dedupeKey to avoid duplicate questions.",
+	reply_to_conversation:
+		"Explicitly answer a specific incoming question letter (kind=ask) by its letterId. Delivers your reply to the original sender immediately as a paired answer and prevents your current turn's final answer from being sent to that sender twice. Only use on letters addressed to this conversation with kind=ask; never reply to notify letters or confirmations.",
 	start_conversation:
 		"Create a new visible conversation in a workspace with an initial message. Optionally wait for its first reply.",
 	skill:

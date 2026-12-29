@@ -1,5 +1,6 @@
 import type { AcpComponent } from "@app/acp";
 import type {
+	SettingsView,
 	Conversation,
 	ChatMessage,
 	ChatEventPayload,
@@ -68,6 +69,16 @@ function clip(text: string, max: number): string {
 	return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
+/** Pure inbox auto-continue policy: paired replies use linkReplyAutoContinue, incoming letters use linkAutoContinue. */
+export function shouldAutoContinueInboxItem(
+	item: { readonly kind: string },
+	settings: Pick<SettingsView, "linkReplyAutoContinue" | "linkAutoContinue" | "subagentAutoContinue">,
+): boolean {
+	if (item.kind === "link_reply") return settings.linkReplyAutoContinue;
+	if (item.kind === "link") return settings.linkAutoContinue;
+	return settings.subagentAutoContinue;
+}
+
 export interface TurnOutcome {
 	readonly conversationId: string;
 	readonly finalText: string;
@@ -112,6 +123,9 @@ interface PreparedTurn {
 interface QueuedInbound {
 	readonly text: string;
 	readonly link: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };
+	readonly letterKind?: "ask" | "notify";
+	readonly delivery?: "queue" | "steer";
+	readonly isExplicitlySettled?: () => boolean;
 	readonly resolve: (outcome: TurnOutcome) => void;
 }
 
@@ -445,35 +459,60 @@ export class ChatRuntime {
 	 */
 	async deliverInbound(
 		conversationId: string,
-		input: { readonly text: string; readonly letterId: string; readonly fromConversationId: string; readonly hop: number },
+		input: {
+			readonly text: string;
+			readonly letterId: string;
+			readonly fromConversationId: string;
+			readonly hop: number;
+			readonly letterKind?: "ask" | "notify";
+			readonly delivery?: "queue" | "steer";
+			readonly isExplicitlySettled?: () => boolean;
+		},
 	): Promise<TurnOutcome> {
 		const link = { letterId: input.letterId, fromConversationId: input.fromConversationId, hop: input.hop };
-		// Fast path: a turn is actively running its tool loop — steer the letter into it right now
-		// so the recipient can read and answer within this turn instead of after it.
+		const letterKind = input.letterKind ?? "ask";
+		const delivery = input.delivery ?? (letterKind === "notify" ? "steer" : "queue");
+		// Questions default to queue so each gets a dedicated turn whose finalText answers it alone.
+		// Notifications (or explicit steer) may insert into a running tool loop via steer.
 		const session = this.active.get(conversationId);
-		if (session && session.currentPhase === "running") {
+		if (delivery === "steer" && session && session.currentPhase === "running") {
 			const marker = `[letter:${input.letterId}]`;
 			try {
 				await session.submit(`${input.text}\n\n${marker}`, "steer");
-				const stillRunning = await new Promise<TurnOutcome | null>((resolve) => {
-					const entry: QueuedInbound = { text: input.text, link, resolve: (outcome) => resolve(outcome) };
+				const outcome = await new Promise<TurnOutcome | null>((resolve) => {
+					const entry: QueuedInbound = {
+						text: input.text,
+						link,
+						letterKind,
+						delivery,
+						...(input.isExplicitlySettled ? { isExplicitlySettled: input.isExplicitlySettled } : {}),
+						resolve: (value) => resolve(value),
+					};
 					const list = this.steeredInbound.get(session) ?? [];
-					list.push({ marker, queued: entry });
+					const item = { marker, queued: entry };
+					list.push(item);
 					this.steeredInbound.set(session, list);
 					if (this.active.get(conversationId) !== session || session.currentPhase !== "running") {
 						const arr = this.steeredInbound.get(session) ?? [];
-						this.steeredInbound.set(session, arr.filter((it) => it !== (list[list.length - 1])));
+						this.steeredInbound.set(session, arr.filter((it) => it !== item));
 						resolve(null);
 					}
 				});
-				if (stillRunning) return stillRunning;
+				if (outcome) return outcome;
 			} catch {
-				// Fall through to the post-turn queue.
+				// Fall through to post-turn queue.
 			}
 		}
 		return new Promise<TurnOutcome>((resolve) => {
 			const queue = this.inboundQueues.get(conversationId) ?? [];
-			queue.push({ text: input.text, link, resolve });
+			queue.push({
+				text: input.text,
+				link,
+				letterKind,
+				delivery,
+				...(input.isExplicitlySettled ? { isExplicitlySettled: input.isExplicitlySettled } : {}),
+				resolve,
+			});
 			this.inboundQueues.set(conversationId, queue);
 			void this.pump(conversationId).catch(() => {});
 		});
@@ -501,7 +540,11 @@ export class ChatRuntime {
 		const deferred: QueuedInbound[] = [];
 		for (const item of list) {
 			const wasInContext = [...consumed].some((text) => text.includes(item.marker));
-			if (wasInContext && !outcome.error) item.queued.resolve(outcome);
+			if (item.queued.isExplicitlySettled?.()) {
+				item.queued.resolve({ conversationId, finalText: "" });
+			} else if (wasInContext && !outcome.error) {
+				item.queued.resolve(outcome);
+			}
 			else deferred.push(item.queued);
 		}
 		if (deferred.length > 0) {
@@ -1020,27 +1063,32 @@ export class ChatRuntime {
 			return;
 		}
 		const queue = this.inboundQueues.get(conversationId);
-		const next = queue?.shift();
+		let next = queue?.shift();
+		while (next && next.isExplicitlySettled?.()) {
+			next.resolve({ conversationId, finalText: "" });
+			next = queue?.shift();
+		}
 		if (queue && queue.length === 0) this.inboundQueues.delete(conversationId);
 		if (next) {
+			const current = next;
 			let prepared: PreparedTurn;
 			try {
-				prepared = await this.prepareInternal(conversationId, next.text, {
+				prepared = await this.prepareInternal(conversationId, current.text, {
 					interactive: true,
 					preserveTitle: true,
-					link: next.link,
+					link: current.link,
 				});
 			} catch (error) {
-				next.resolve({ conversationId, finalText: "", error: describeError(error) });
+				current.resolve({ conversationId, finalText: "", error: describeError(error) });
 				return;
 			}
 			const outcome = await this.execute(prepared);
-			next.resolve(outcome);
+			current.resolve(outcome);
 			return;
 		}
 		const settings = await this.deps.settings.get();
 		const items = (await this.deps.inbox.undelivered(conversationId)).filter((item) =>
-			item.kind === "link" ? settings.linkAutoContinue : settings.subagentAutoContinue,
+			shouldAutoContinueInboxItem(item, settings),
 		);
 		if (items.length === 0) {
 			this.resetInboxRetry(conversationId);

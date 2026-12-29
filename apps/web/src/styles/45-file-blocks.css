@@ -13,7 +13,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	margin: 0.55em 0;
+	margin: 0.5em 0;
 	white-space: normal;
 }
 .md-file-card {
@@ -21,83 +21,77 @@
 	align-items: center;
 	gap: 10px;
 	width: 100%;
-	max-width: 520px;
-	padding: 8px 10px 8px 11px;
+	box-sizing: border-box;
+	height: 36px;
+	padding: 0 8px 0 12px;
 	border: 1px solid var(--border);
-	border-radius: 10px;
+	border-radius: 8px;
 	background: var(--card-bg);
 	color: var(--text);
 	font: inherit;
-	text-align: left;
 	cursor: pointer;
 	transition: border-color 0.15s ease, background 0.15s ease;
 }
-button.md-file-card:hover {
+.md-file-card:hover {
 	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-	background: color-mix(in srgb, var(--accent) 6%, var(--card-bg));
-}
-button.md-file-card:focus-visible {
-	outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
-	outline-offset: 2px;
-}
-.md-file-card.static {
-	cursor: default;
+	background: color-mix(in srgb, var(--accent) 5%, var(--card-bg));
 }
 .md-file-card-icon {
 	flex: none;
 	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 30px;
-	height: 30px;
-	border-radius: 8px;
-	border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-	background: var(--accent-soft);
-	color: var(--accent);
-}
-.md-file-card-main {
-	flex: 1;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
+	color: var(--text-dim);
 }
 .md-file-card-name {
+	flex: none;
+	max-width: 46%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: var(--fs-13);
+	font-size: var(--fs-12, 12.5px);
 	font-weight: 600;
 	color: var(--text);
-	line-height: 1.35;
 }
-.md-file-card-path {
+.md-file-card-sub {
+	flex: 1;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--mono);
-	font-size: var(--fs-11);
-	color: var(--text-faint);
-	line-height: 1.35;
-}
-.md-file-card-ext {
-	flex: none;
-	padding: 1px 6px;
-	border-radius: 999px;
-	border: 1px solid var(--border);
-	background: var(--chip-bg);
+	font-size: 12px;
 	color: var(--text-dim);
-	font-family: var(--mono);
-	font-size: 10px;
-	letter-spacing: 0.04em;
 }
-.md-file-card-go {
+.md-file-card-sub.status { color: var(--accent); }
+.md-file-card-size {
 	flex: none;
-	display: inline-flex;
-	color: var(--icon-muted);
-	transition: color 0.15s ease, transform 0.15s ease;
+	font-size: 11.5px;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
 }
-button.md-file-card:hover .md-file-card-go {
-	color: var(--accent);
-	transform: translateX(1px);
+.md-file-card-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.md-file-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 25px;
+	padding: 0 7px;
+	border: none;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-dim);
+	font: inherit;
+	font-size: 11.5px;
+	line-height: 1;
+	text-decoration: none;
+	cursor: pointer;
+}
+.md-file-btn.icon { width: 25px; padding: 0; }
+.md-file-btn:hover {
+	background: var(--hover-bg, color-mix(in srgb, var(--text) 8%, transparent));
+	color: var(--text);
 }

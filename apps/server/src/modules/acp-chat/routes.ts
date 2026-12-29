@@ -50,6 +50,16 @@ export function registerAcpChatRoutes(app: Express, acp: AcpChatSource, magpie?:
 	);
 
 	app.get(
+		"/api/acp/capabilities",
+		handle(async () => chat.capabilities()),
+	);
+
+	app.get(
+		"/api/acp/agents/:agent/capabilities",
+		handle(async (req) => chat.agentCapabilities(param(req, "agent"))),
+	);
+
+	app.get(
 		"/api/acp/agents/:agent/magpie",
 		handle(async (req) => chat.magpieAgent(param(req, "agent"))),
 	);

@@ -644,7 +644,7 @@ export type SubagentTurnInput = z.infer<typeof SubagentTurnInput>;
 /* Inbox: async agent notifications (background subagents, link replies) */
 /* ------------------------------------------------------------------ */
 
-export type InboxItemKind = "subagent" | "link";
+export type InboxItemKind = "subagent" | "link" | "link_reply";
 
 export interface InboxItem {
 	id: string;
@@ -712,6 +712,58 @@ export interface MagpieModel {
 	reasoning: boolean;
 	reasoningLevels: string[];
 	inputModalities: string[];
+	/** Whether magpie reports this model as free to use. */
+	free?: boolean;
+}
+
+/** One quota window of a provider account, e.g. a 5-hour or monthly plan window. */
+export interface MagpieQuotaWindow {
+	/** Window label as the provider names it, e.g. `5 hours`, `Month`. */
+	name: string;
+	/** Percent already consumed (0-100). */
+	used: number;
+	/** Percent still available (0-100). */
+	remaining: number;
+	/** Absolute amount consumed inside the window, when the provider reports one. */
+	amount: number | null;
+	/** Absolute size of the window, when the provider reports one. */
+	limit: number | null;
+	/** Unit of `amount` / `limit`, e.g. `credits`, `USD`. */
+	unit: string;
+	/** Provider-formatted reading, e.g. `295.06 / 400` or `5%`. */
+	display: string;
+	/** ISO timestamp of the next reset, when known. */
+	resetsAt: string | null;
+	/** Informational window (extra credits, …) rather than the plan's main allowance. */
+	aside: boolean;
+}
+
+/** Quota reading for one provider account; a provider may have several accounts. */
+export interface MagpieQuotaCard {
+	/** Provider id — matches `MagpieModel.provider`. */
+	provider: string;
+	/** Provider display name. */
+	name: string;
+	/** `subscription`, `credits`, … as reported by magpie. */
+	kind: string;
+	plan: string | null;
+	/** Account label (a provider can have several accounts, each with its own card). */
+	user: string;
+	/** Stable account key, e.g. `workbuddy-ai/darg-claw-bot`. */
+	pin: string;
+	windows: MagpieQuotaWindow[];
+	/** Error text when the provider could not be read. */
+	error: string | null;
+}
+
+/** Status of the magpie web UI that moor hosts behind its own `/magpie/` proxy. */
+export interface MagpieWebStatus {
+	/** True once the magpie web process answered and the proxy can forward to it. */
+	ready: boolean;
+	/** Browser-facing path of the embedded UI (`/magpie/`). */
+	path: string;
+	/** Last failure, when the UI could not be started. */
+	error: string | null;
 }
 
 export interface MagpieStatus {
@@ -1234,6 +1286,98 @@ export const NotificationSettingsInput = z.object({
 });
 
 /* ------------------------------------------------------------------ */
+/* Settings: ACP model list & Magpie                                    */
+/* ------------------------------------------------------------------ */
+
+export type AcpMagpieModelMode = "native" | "override" | "append";
+
+export interface AcpMagpieAgentModelSetting {
+	/** native = 仅该 ACP 原生模型（默认）；override = Magpie 模型全部替换；append = 保留原生并选择性添加。 */
+	mode: AcpMagpieModelMode;
+	/** mode 为 append 时选择性添加的 Magpie 模型 ID。 */
+	models: string[];
+}
+
+export type AcpMagpieSettings = Record<string, AcpMagpieAgentModelSetting>;
+
+/**
+ * How a model change is applied to a live ACP session:
+ * - `always`: any model ID accepted by `session/set_config_option` / `session/set_model` switches hot.
+ * - `listed-only`: hot switch works only for values advertised in the agent's `model` configOptions.
+ * - `never`: the agent rejects non-advertised models on a live session.
+ */
+export type AcpModelHotSwitchSupport = "always" | "listed-only" | "never";
+
+/** Fallback when hot switch is unsupported or rejected by the agent. */
+export type AcpModelFallbackStrategy = "restart-worker" | "none";
+
+export interface AcpModelSourceCapability {
+	/** Whether this model source can be applied at all for the agent. */
+	supported: boolean;
+	/** Whether non-native (Magpie) model IDs are accepted at all (via `magpie` CLI binding or otherwise). */
+	hotSwitch: AcpModelHotSwitchSupport;
+	/** Whether changing a Magpie-bound model requires running `magpie <agent> <model>` before applying. */
+	requiresMagpieBind: boolean;
+	/** Fallback when hot switch is not possible. */
+	fallback: AcpModelFallbackStrategy;
+	/** Whether fallback restarts the ACP worker (drops the live ACP session and starts a fresh one). */
+	fallbackResetsSession: boolean;
+	/** Human-readable explanation for UI hints. */
+	note: string;
+}
+
+export interface AcpAgentCapabilities {
+	agentId: string;
+	agentName: string;
+	/** Native model switching via ACP configOptions / session/set_model. */
+	native: AcpModelSourceCapability;
+	/** Magpie-supplied models. */
+	magpie: AcpModelSourceCapability & {
+		/** Whether Magpie CLI/config binding knows this agent. */
+		magpieCliSupported: boolean;
+	};
+}
+
+export interface AcpCapabilitiesResponse {
+	agents: AcpAgentCapabilities[];
+}
+
+export const DEFAULT_ACP_MAGPIE_SETTINGS: AcpMagpieSettings = {};
+
+function normalizeAcpMagpieAgentSetting(value: unknown): AcpMagpieAgentModelSetting {
+	const raw = value && typeof value === "object" ? (value as Partial<AcpMagpieAgentModelSetting>) : {};
+	const mode: AcpMagpieModelMode = raw.mode === "override" || raw.mode === "append" ? raw.mode : "native";
+	const models = Array.isArray(raw.models)
+		? Array.from(new Set(raw.models.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean)))
+		: [];
+	return { mode, models };
+}
+
+/** Per-ACP model list setting; missing or legacy value falls back to native. */
+export function acpMagpieSettingFor(settings: AcpMagpieSettings | undefined, agentId: string): AcpMagpieAgentModelSetting {
+	return normalizeAcpMagpieAgentSetting(settings?.[agentId]);
+}
+
+export function normalizeAcpMagpieSettings(value: unknown): AcpMagpieSettings {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+	const out: AcpMagpieSettings = {};
+	for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+		const agentId = key.trim();
+		if (!agentId) continue;
+		out[agentId] = normalizeAcpMagpieAgentSetting(val);
+	}
+	return out;
+}
+
+export const AcpMagpieSettingsInput = z.record(
+	z.string(),
+	z.object({
+		mode: z.enum(["native", "override", "append"]),
+		models: z.array(z.string()),
+	}),
+);
+
+/* ------------------------------------------------------------------ */
 /* Settings: keyboard shortcuts                                         */
 /* ------------------------------------------------------------------ */
 
@@ -1744,8 +1888,10 @@ export interface SettingsView {
 	subagentAutoContinue: boolean;
 	/** Allow conversation-to-conversation messaging across different workspaces (default false). */
 	linkCrossWorkspace: boolean;
-	/** Auto-continue the caller conversation when an async reply arrives in its inbox (default true). */
+	/** Auto-continue the caller conversation when a message initiated by another conversation arrives (default true). */
 	linkAutoContinue: boolean;
+	/** Auto-continue the caller conversation when an answer to its own outbound link question arrives (default true). */
+	linkReplyAutoContinue: boolean;
 	/** Tools loaded on demand via `tool_search` (built-in and MCP tool names); empty = all visible directly. */
 	deferredTools: string[];
 	/** The default on-demand list. */
@@ -1754,6 +1900,8 @@ export interface SettingsView {
 	sounds: SoundSettings;
 	/** Browser system notifications: master switch and per-event toggles (shown only when page is not in front). */
 	notifications: NotificationSettings;
+	/** ACP 模型下拉中 Magpie 模型的展示方式（默认仅原生模型）。 */
+	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
 	shortcuts: ShortcutSettings;
 	/** Auto-mode budget / timeout defaults applied to new charters and roles. */
@@ -1858,12 +2006,15 @@ export const SettingsPatchInput = z.object({
 	subagentAutoContinue: z.boolean().optional(),
 	linkCrossWorkspace: z.boolean().optional(),
 	linkAutoContinue: z.boolean().optional(),
+	linkReplyAutoContinue: z.boolean().optional(),
 	/** Explicit on-demand tool list (builtin or MCP names); null resets to defaults. */
 	deferredTools: z.array(z.string().max(200)).max(300).nullable().optional(),
 	/** Notification sound preferences (master switch, volume, per-event preset). */
 	sounds: SoundSettingsInput.optional(),
 	/** System notification preferences (master switch, per-event toggles). */
 	notifications: NotificationSettingsInput.optional(),
+	/** ACP Magpie model display mode and extra model IDs. */
+	acpMagpie: AcpMagpieSettingsInput.optional(),
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
 	shortcuts: ShortcutSettingsInput.optional(),
 	/** Auto-mode budget / timeout defaults. */
@@ -1920,9 +2071,40 @@ export interface ScmStatus {
 	isRepo: boolean;
 	branch: string;
 	upstream?: string;
+	/** Default remote name (e.g. "origin"), empty when no remote is configured. */
+	remote: string;
+	/** Whether a local HEAD commit exists (false right after `git init`). */
+	hasCommits: boolean;
 	ahead: number;
 	behind: number;
 	files: ScmFileChange[];
+	/** In-progress git operation: "" | "merge" | "rebase" | "cherry-pick" | "revert". */
+	operation: string;
+	/** Paths with unresolved merge conflicts. */
+	conflicts: string[];
+}
+
+export interface ScmSyncResult {
+	output: string;
+	status: ScmStatus;
+}
+
+export interface ScmCommitFile {
+	path: string;
+	oldPath?: string;
+	/** Single-letter status: A/M/D/R/C/T/U... */
+	status: string;
+}
+
+export interface ScmCommitDetail {
+	hash: string;
+	parents: string[];
+	author: string;
+	date: string;
+	subject: string;
+	body: string;
+	files: ScmCommitFile[];
+	diff: string;
 }
 
 export interface ScmLogEntry {
@@ -1931,6 +2113,10 @@ export interface ScmLogEntry {
 	author: string;
 	date: string;
 	subject: string;
+	/** Parent commit hashes (first parent = mainline), used to render the history graph. */
+	parents: string[];
+	/** Ref decorations without the outer parens, e.g. "HEAD -> main, origin/main, tag: v1". */
+	refs: string;
 }
 
 export interface ScmDiffResult {
@@ -1938,14 +2124,59 @@ export interface ScmDiffResult {
 	diff: string;
 }
 
+export interface ScmStashEntry {
+	/** Stash ref like "stash@{0}" */
+	ref: string;
+	hash: string;
+	subject: string;
+}
+
+export const ScmHunkActionInput = z.object({
+	path: z.string().min(1).max(1024),
+	/** true = patch from `git diff --cached`, false = `git diff` */
+	staged: z.boolean(),
+	hunkIndex: z.number().int().min(0).max(100000),
+	action: z.enum(["stage", "unstage", "discard"]),
+});
+export type ScmHunkActionInput = z.infer<typeof ScmHunkActionInput>;
+
+export const ScmStashPushInput = z.object({
+	message: z.string().max(500).optional(),
+	includeUntracked: z.boolean().optional(),
+});
+export type ScmStashPushInput = z.infer<typeof ScmStashPushInput>;
+
+export const ScmStashRefInput = z.object({
+	ref: z.string().trim().regex(/^stash@\{\d+\}$/),
+});
+export type ScmStashRefInput = z.infer<typeof ScmStashRefInput>;
+
 export const ScmPathsInput = z.object({ paths: z.array(z.string().min(1)).max(500) });
 export type ScmPathsInput = z.infer<typeof ScmPathsInput>;
+
+export const ScmResolveInput = z.object({
+	path: z.string().min(1).max(1024),
+	/** ours = 保留当前分支版本, theirs = 采用传入分支版本, mark = 已手工解决直接标记 */
+	resolution: z.enum(["ours", "theirs", "mark"]),
+});
+export type ScmResolveInput = z.infer<typeof ScmResolveInput>;
 
 export const ScmCommitInput = z.object({ message: z.string().trim().min(1).max(5000) });
 export type ScmCommitInput = z.infer<typeof ScmCommitInput>;
 
 export const ScmBranchInput = z.object({ branch: z.string().trim().min(1).max(200) });
 export type ScmBranchInput = z.infer<typeof ScmBranchInput>;
+
+export const ScmDiscardInput = z.object({
+	paths: z.array(z.string().min(1)).max(500).optional(),
+});
+export type ScmDiscardInput = z.infer<typeof ScmDiscardInput>;
+
+export const ScmSyncInput = z.object({
+	remote: z.string().trim().min(1).max(200).optional(),
+	branch: z.string().trim().min(1).max(200).optional(),
+});
+export type ScmSyncInput = z.infer<typeof ScmSyncInput>;
 
 const MagpieCustomModelId = z.string().trim().min(1).max(200).regex(/^\S+$/, "model id cannot contain whitespace");
 

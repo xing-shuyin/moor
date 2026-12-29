@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="moor-bg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d2027" />
+      <stop offset="100%" stop-color="#111318" />
+    </linearGradient>
+    <radialGradient id="moor-glow" cx="64" cy="36" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="moor-stroke" x1="30" y1="36" x2="98" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="50%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="moor-node" x1="56" y1="32" x2="72" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a7f3d0" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#moor-bg)" />
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#moor-glow)" />
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="27.25" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1.5" />
+
+  <path
+    d="M34 88V44C34 39.5 39.5 37.5 42.8 40.8L64 62.5L85.2 40.8C88.5 37.5 94 39.5 94 44V88"
+    stroke="url(#moor-stroke)"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M46 92H82"
+    stroke="#34d399"
+    stroke-opacity="0.32"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+  <circle cx="64" cy="40" r="7.5" fill="url(#moor-node)" />
+</svg>

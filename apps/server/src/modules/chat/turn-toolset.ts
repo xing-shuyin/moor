@@ -340,6 +340,7 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 	if (links) {
 		const caller: LinkCallerContext = { conversationId, hop: input.linkHop, interactive };
 		hostTools.links = {
+			...(links.reply ? { reply: (replyInput: { letterId: string; reply: string; status?: "answered" | "partial" | "declined" }) => links.reply!(replyInput, caller) } : {}),
 			list: (linkInput) => links.list(linkInput, caller),
 			read: (linkInput) => links.read(linkInput, caller),
 			send: (linkInput, execCtx) => links.send(linkInput, caller, execCtx.signal),

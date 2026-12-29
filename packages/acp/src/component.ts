@@ -315,9 +315,9 @@ ${preview}
 	}
 
 	/** Drop the live worker so the next turn starts a fresh session (e.g. after a magpie model switch). */
-	async restartChatWorker(chatId: string): Promise<AcpChatRecord> {
+	async restartChatWorker(chatId: string, options?: { model?: string }): Promise<AcpChatRecord> {
 		const chats = await this.readyChatManager();
-		return chats.restartWorker(chatId);
+		return chats.restartWorker(chatId, options);
 	}
 
 	private async workspaceIdForRoot(root: string): Promise<string | undefined> {

@@ -16,7 +16,7 @@ import type { SettingsSection } from "./components/SettingsModal";
 import type { PromptSubTab } from "./components/settings/PromptsPanel";
 
 export type ToolsSubTab = "all" | "builtin" | "mcp" | "deferred";
-export type MagpieSubTab = "models" | "providers" | "available" | "status";
+export type MagpieSubTab = "models" | "acp-models" | "providers" | "available" | "status";
 
 export interface SearchTarget {
 	section: SettingsSection;
@@ -221,6 +221,7 @@ function staticEntries(): SettingSearchEntry[] {
 		// Magpie basics
 		{ title: "管理全部模型（暴露 / 隐藏模型）", section: "magpie", subLabel: "管理全部模型", magpieSubTab: "models", selector: `.model-row`, keywords: ["管理模型", "模型开关", "隐藏模型", "暴露模型", "enabled models"] },
 		{ title: "添加模型 ID（自定义模型）", section: "magpie", subLabel: "管理全部模型", magpieSubTab: "models", selector: `[data-anchor="magpie-add-model"]`, keywords: ["添加模型", "模型 ID", "自定义模型", "model id"] },
+		{ title: "ACP 对话模型（按 Agent 配置 Magpie 模型）", section: "magpie", subLabel: "ACP 对话模型", magpieSubTab: "acp-models", selector: `.panel-card`, keywords: ["ACP 模型", "ACP 对话模型", "Magpie 模型下拉", "选择性添加"] },
 		{ title: "供应商预设与添加供应商", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `[data-anchor="magpie-preset"]`, keywords: ["添加供应商", "供应商预设", "provider preset", "openai", "anthropic", "deepseek", "通义", "智谱", "kimi", "siliconflow"] },
 		{ title: "供应商 API Key", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `[data-anchor="magpie-apikey"]`, keywords: ["api key", "密钥", "apikey", "token 密钥", "供应商密钥"] },
 		{ title: "自定义供应商（Base URL）", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `.magpie-form-title`, keywords: ["自定义供应商", "base url", "baseurl", "接口地址", "自定义接口", "ollama", "本地模型"] },

@@ -1606,6 +1606,11 @@ export function ChatView({
 		setContinuingTurn(true);
 		setStreaming(true);
 		try {
+			const nextModel = activeModelRef.current || null;
+			const currentModel = detail?.model ?? null;
+			if (nextModel && nextModel !== currentModel) {
+				await api.patch(`/api/conversations/${id}`, { model: nextModel });
+			}
 			await api.post(`/api/conversations/${id}/continue`, {});
 		} catch (error) {
 			if (currentIdRef.current !== id) return;

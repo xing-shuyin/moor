@@ -9,6 +9,11 @@ export interface AppOptions {
 	authorizeApi?: (req: express.Request) => boolean;
 	readonly webDist: string;
 	readonly appName?: string;
+	/**
+	 * Mounted before the JSON body parser — for reverse proxies that must forward request bodies
+	 * untouched (a parsed JSON body would consume the stream).
+	 */
+	readonly preRoutes?: (app: Express) => void;
 	readonly registerRoutes: (app: Express) => void;
 }
 
@@ -22,6 +27,7 @@ export function createHttpApp(options: AppOptions): Express {
 	const app = express();
 	const appName = options.appName ?? DEFAULT_APP_NAME;
 	app.disable("x-powered-by");
+	options.preRoutes?.(app);
 	app.use(express.json({ limit: "4mb" }));
 
 	app.get("/api/health", (_req, res) => {

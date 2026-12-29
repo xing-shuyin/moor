@@ -11,6 +11,8 @@ export interface CollaborationPanelProps {
 	onLinkCrossWorkspaceChange: (value: boolean) => void;
 	linkAutoContinue: boolean;
 	onLinkAutoContinueChange: (value: boolean) => void;
+	linkReplyAutoContinue: boolean;
+	onLinkReplyAutoContinueChange: (value: boolean) => void;
 	query: string;
 }
 
@@ -29,6 +31,8 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 		onLinkCrossWorkspaceChange,
 		linkAutoContinue,
 		onLinkAutoContinueChange,
+		linkReplyAutoContinue,
+		onLinkReplyAutoContinueChange,
 		query,
 	} = props;
 	const q = query.trim().toLowerCase();
@@ -177,7 +181,7 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 				<section className="settings-group">
 					<div className="settings-group-head">
 						<span className="settings-group-title">对话间交流</span>
-						<span className="settings-group-meta">list_conversations / read_conversation / send_to_conversation / start_conversation</span>
+						<span className="settings-group-meta">list_conversations / read_conversation / send_to_conversation / start_conversation / reply_to_conversation</span>
 					</div>
 					<div className="settings-rows">
 						{toggleRow(
@@ -189,10 +193,17 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 						)}
 						{toggleRow(
 							"link-auto",
-							"异步对话回复到达后自动继续对话",
-							"wait:false 发出的消息、或等待超时/中止后才到达的回复会进入当前对话的收件箱；开启时自动发起一轮对话让代理处理回复，关闭时只在输入框上方提示未读通知。",
+							"收到其他对话主动来信后自动继续对话",
+							"其他对话主动发来的新消息（send_to_conversation 等）进入当前对话后，开启时会作为一轮对话让本对话处理；关闭时排队等待或手动处理。不影响自己提问收到的回信（见下一项）。",
 							linkAutoContinue,
 							onLinkAutoContinueChange,
+						)}
+						{toggleRow(
+							"link-reply-auto",
+							"收到我问出的问题回信后自动继续对话",
+							"本对话发问（含 wait:false 或等待超时/中止后）收到的配对回信进入收件箱时，开启即自动唤醒本对话消化答案（默认开启）；关闭时只保留未读提示，手动点击「继续对话」投递。",
+							linkReplyAutoContinue,
+							onLinkReplyAutoContinueChange,
 						)}
 					</div>
 				</section>

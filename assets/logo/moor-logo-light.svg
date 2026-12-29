@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" fill="none">
+  <defs>
+    <linearGradient id="moor-bg-l" x1="12" y1="8" x2="84" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d2027" />
+      <stop offset="100%" stop-color="#111318" />
+    </linearGradient>
+    <radialGradient id="moor-glow-l" cx="48" cy="28" r="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="moor-stroke-l" x1="24" y1="28" x2="72" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="50%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="moor-node-l" x1="42" y1="24" x2="54" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a7f3d0" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+
+  <!-- Icon -->
+  <g transform="translate(8, 8)">
+    <rect x="0" y="0" width="80" height="80" rx="20" fill="url(#moor-bg-l)" />
+    <rect x="0" y="0" width="80" height="80" rx="20" fill="url(#moor-glow-l)" />
+    <rect x="0.75" y="0.75" width="78.5" height="78.5" rx="19.25" stroke="rgba(0, 0, 0, 0.12)" stroke-width="1.5" />
+    <path
+      d="M20 58V28C20 24.8 23.8 23.4 26 25.7L40 40.5L54 25.7C56.2 23.4 60 24.8 60 28V58"
+      stroke="url(#moor-stroke-l)"
+      stroke-width="7.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M28 61H52"
+      stroke="#34d399"
+      stroke-opacity="0.35"
+      stroke-width="2.8"
+      stroke-linecap="round"
+    />
+    <circle cx="40" cy="25" r="5" fill="url(#moor-node-l)" />
+  </g>
+
+  <!-- Wordmark -->
+  <text
+    x="108"
+    y="61"
+    fill="#15171c"
+    font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    font-size="44"
+    font-weight="700"
+    letter-spacing="-0.03em"
+  >Moor</text>
+</svg>

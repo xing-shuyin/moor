@@ -15,6 +15,10 @@ export function registerFileRoutes(app: Express, files: FilesService): void {
 
 	app.get("/api/workspaces/:wid/file", handle(async (req) => files.read(param(req, "wid"), queryPath(req.query.path))));
 
+	app.get("/api/workspaces/:wid/file/stat", handle(async (req) => files.statFile(param(req, "wid"), queryPath(req.query.path))));
+
+	app.post("/api/workspaces/:wid/file/open-local", handle(async (req) => files.openLocal(param(req, "wid"), queryPath(req.query.path))));
+
 	app.get("/api/workspaces/:wid/file/download", handle(async (req, res) => {
 		const { data, name } = await files.download(param(req, "wid"), queryPath(req.query.path));
 		res.setHeader("Content-Type", "application/octet-stream");

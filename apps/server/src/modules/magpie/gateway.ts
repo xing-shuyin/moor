@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { MagpieModel } from "@app/protocol";
+import type { MagpieModel, MagpieQuotaCard } from "@app/protocol";
 import { describeError } from "../../infra/errors.js";
-import { parseGatewayModels } from "./parse.js";
+import { parseGatewayModels, parseQuotaCards } from "./parse.js";
 
 export const DEFAULT_GATEWAY_PORT = 3425;
 export const MAGPIE_CLIENT_KEY = "magpie-app";
@@ -78,6 +78,34 @@ export async function fetchGatewayModels(baseUrl: string, timeoutMs = 8000): Pro
 		return parseGatewayModels(body as { data?: any[] });
 	} catch (error) {
 		throw new Error(`magpie 网关 ${url} 返回了无法解析的模型列表（${describeError(error)}，响应片段：${text.trim().slice(0, 200)}）`);
+	}
+}
+
+/**
+ * Read every provider's current quota windows from the gateway (`GET /v1/magpie/quotas`).
+ * The gateway polls the providers live, so this can take seconds — hence the generous timeout.
+ */
+export async function fetchGatewayQuotas(baseUrl: string, timeoutMs = 25_000): Promise<MagpieQuotaCard[]> {
+	const url = `${baseUrl}/v1/magpie/quotas`;
+	let res: Response;
+	try {
+		res = await fetch(url, {
+			headers: { Authorization: `Bearer ${MAGPIE_CLIENT_KEY}` },
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+	} catch (error) {
+		throw new Error(`无法连接 magpie 网关 ${url}：${describeError(error)}`);
+	}
+	if (!res.ok) {
+		const text = await res.text().catch(() => "");
+		const snippet = text.trim().slice(0, 400);
+		throw new Error(`magpie 网关 ${url} 返回 HTTP ${res.status}${snippet ? `：${snippet}` : ""}`);
+	}
+	const text = await res.text();
+	try {
+		return parseQuotaCards(JSON.parse(text));
+	} catch (error) {
+		throw new Error(`magpie 网关 ${url} 返回了无法解析的额度数据（${describeError(error)}，响应片段：${text.trim().slice(0, 200)}）`);
 	}
 }
 
