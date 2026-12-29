@@ -1,14 +1,15 @@
 #!/bin/sh
 # Moor installer for macOS and Linux.
-# Downloads a prebuilt Node SEA single binary and registers a background service
-# with explicit data and plugin directories (no Node.js required on target machine).
+# Downloads a prebuilt Node SEA single binary, registers a background service
+# and installs a `moorctl` helper (start / stop / restart / status / uninstall).
 #
 # Usage (remote):
 #   curl -fsSL https://github.com/xing-shuyin/moor/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/xing-shuyin/moor/releases/latest/download/install.sh | sh -s -- --dir ~/.moor --port 8787
+#   curl -fsSL https://github.com/xing-shuyin/moor/releases/latest/download/install.sh | sh -s -- --port 6767
 #
-# Usage (local repo build):
-#   sh scripts/install.sh --from dist-sea/moor-linux-x64 --dir ~/.moor
+# Uninstall:
+#   ~/.moor/bin/moorctl uninstall            # stop service and remove service entry (keep data)
+#   ~/.moor/bin/moorctl uninstall --purge    # also delete ~/.moor (data, plugins, logs)
 set -eu
 
 REPO_URL="${MOOR_RELEASE_URL:-https://github.com/xing-shuyin/moor/releases/latest/download}"
@@ -20,6 +21,7 @@ HOST="127.0.0.1"
 WORKSPACE="${MOOR_WORKSPACE:-$HOME}"
 FROM_BINARY=""
 INSTALL_PTY=1
+INSTALL_MAGPIE=1
 SKIP_SERVICE=0
 
 usage() {
@@ -33,6 +35,7 @@ Usage: install.sh [options]
   --workspace <dir>    Default workspace directory (default: $HOME)
   --from <binary>      Install from a local binary instead of downloading
   --no-pty             Skip pre-installing node-pty into runtime (local PTY disabled)
+  --no-magpie          Skip magpie detection / automatic installation prompt
   --no-service         Install binary and config without starting a system service
   -h, --help           Show this help
 
@@ -52,6 +55,7 @@ while [ $# -gt 0 ]; do
 		--workspace) WORKSPACE="$2"; shift 2 ;;
 		--from) FROM_BINARY="$2"; shift 2 ;;
 		--no-pty) INSTALL_PTY=0; shift ;;
+		--no-magpie) INSTALL_MAGPIE=0; shift ;;
 		--no-service) SKIP_SERVICE=1; shift ;;
 		-h|--help) usage; exit 0 ;;
 		*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -67,7 +71,7 @@ expand_home() {
 
 abspath() {
 	case "$1" in
-		/*|[A-Za-z]:\\*|[A-Za-z]:/*) printf '%s\n' "$1" ;;
+		/*) printf '%s\n' "$1" ;;
 		*) printf '%s/%s\n' "$(pwd)" "$1" ;;
 	esac
 }
@@ -90,11 +94,6 @@ ARCH=$(uname -m)
 case "$OS" in
 	Darwin) PLATFORM="darwin" ;;
 	Linux) PLATFORM="linux" ;;
-	MINGW*|MSYS*|CYGWIN*)
-		if [ "$SKIP_SERVICE" != "1" ] || [ -z "$FROM_BINARY" ]; then
-			echo "Unsupported OS: $OS (install services are only supported on macOS and Linux)" >&2; exit 1
-		fi
-		PLATFORM="win" ;;
 	*) echo "Unsupported OS: $OS (only macOS and Linux are supported by this installer)" >&2; exit 1 ;;
 esac
 case "$ARCH" in
@@ -103,21 +102,22 @@ case "$ARCH" in
 	*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
 esac
 
-# Detect musl (Alpine) so glibc binary is not run on musl.
-MUSL=""
 if [ "$PLATFORM" = "linux" ] && ldd --version 2>&1 | grep -qi musl; then
-	MUSL="-musl"
+	echo "[install] Note: musl system detected; prebuilt binary requires glibc (musl builds may be published separately)." >&2
 fi
 
 TARGET="$BIN_DIR/moor"
+# Stop old instance before overwriting the binary / restarting service so updates apply cleanly.
+if [ -f "$BIN_DIR/moorctl" ]; then
+	"$BIN_DIR/moorctl" stop >/dev/null 2>&1 || true
+fi
+
 if [ -n "$FROM_BINARY" ]; then
 	echo "[install] Copying local binary: $FROM_BINARY -> $TARGET"
 	cp "$FROM_BINARY" "$TARGET.tmp"
 	chmod 755 "$TARGET.tmp"
 	mv -f "$TARGET.tmp" "$TARGET"
 else
-	# Official releases ship compressed archives (<name>.tar.gz on Unix, <name>.zip on Windows)
-	# to cut download size by ~60%; fall back to the uncompressed binary if no archive exists.
 	BARE_NAME="moor-${PLATFORM}-${ARCH_TAG}"
 	ARCHIVE_NAME="${BARE_NAME}.tar.gz"
 	URL="$REPO_URL/$ARCHIVE_NAME"
@@ -136,7 +136,6 @@ else
 			wget -O "$DOWNLOAD_FILE" "$REPO_URL/$ARCHIVE_NAME"
 		fi
 	fi
-	# Verify SHA256 if checksums file is available (best effort).
 	if command -v curl >/dev/null 2>&1 && curl -fsSL -o "$BASE_DIR/SHA256SUMS.tmp" "$REPO_URL/SHA256SUMS" 2>/dev/null; then
 		EXPECTED=$(grep "  ${ARCHIVE_NAME}\$" "$BASE_DIR/SHA256SUMS.tmp" | awk '{print $1}' | head -n 1)
 		if [ -n "$EXPECTED" ]; then
@@ -158,7 +157,6 @@ else
 		EXTRACT_DIR="$BASE_DIR/.extract.tmp"
 		rm -rf "$EXTRACT_DIR"
 		mkdir -p "$EXTRACT_DIR"
-		# Use a pure relative path from inside EXTRACT_DIR so tar never mistakes a drive letter for a remote host.
 		(cd "$EXTRACT_DIR" && tar -xzf ../download.pkg.tmp)
 		rm -f "$DOWNLOAD_FILE"
 		BIN_IN_ARCHIVE="$EXTRACT_DIR/$BARE_NAME"
@@ -175,20 +173,25 @@ else
 		mv -f "$DOWNLOAD_FILE" "$TARGET"
 	fi
 
-	# Cross-built macOS SEA binaries need a local ad-hoc re-signature after postject injection.
 	if [ "$PLATFORM" = "darwin" ] && command -v codesign >/dev/null 2>&1; then
+		# Clear quarantine attribute if present, then ad-hoc re-sign after SEA blob injection.
+		xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || true
 		codesign --sign - --force "$TARGET" >/dev/null 2>&1 || true
 	fi
 fi
 
-# Optional: pre-install node-pty native module into runtime dir (not bundled in SEA).
+# Smoke-test the binary before registering a service.
+if ! "$TARGET" --version >/dev/null 2>&1; then
+	echo "[install] ERROR: installed binary cannot run on this machine: $TARGET" >&2
+	exit 1
+fi
+
 if [ "$INSTALL_PTY" = "1" ] && command -v npm >/dev/null 2>&1; then
 	echo "[install] Installing optional local terminal module (node-pty)..."
 	(cd "$RUNTIME_DIR" && npm install --no-save --omit=dev --no-audit --no-fund node-pty >/dev/null 2>&1) || \
-		echo "[install] Warning: node-pty install skipped/failed (local PTY may be unavailable; SSH terminal still works)."
+		echo "[install] Warning: node-pty install skipped/failed (local PTY may be unavailable)."
 fi
 
-# Write env file for systemd EnvironmentFile / debugging reference.
 ENV_FILE="$BASE_DIR/env"
 cat > "$ENV_FILE" <<EOF
 APP_DATA_DIR=$DATA_DIR
@@ -198,23 +201,58 @@ APP_HOST=$HOST
 APP_WORKSPACE=$WORKSPACE
 MOOR_RUNTIME_DIR=$RUNTIME_DIR
 MOOR_NODE_BIN=${NODE_BIN:-node}
+PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH
 EOF
 chmod 600 "$ENV_FILE"
+
+# Locate or install magpie (model gateway). Non-fatal if skipped or offline.
+find_magpie() {
+	if [ -n "${MAGPIE_BIN:-}" ] && [ -x "${MAGPIE_BIN}" ]; then echo "$MAGPIE_BIN"; return 0; fi
+	for p in "$HOME/.local/bin/magpie" "$HOME/.config/magpie/bin/magpie" "/opt/homebrew/bin/magpie" "/usr/local/bin/magpie" "$(command -v magpie 2>/dev/null || true)"; do
+		if [ -n "$p" ] && [ -x "$p" ]; then echo "$p"; return 0; fi
+	done
+	return 1
+}
+
+if [ "$INSTALL_MAGPIE" = "1" ]; then
+	MAGPIE_PATH=$(find_magpie || true)
+	if [ -n "$MAGPIE_PATH" ]; then
+		echo "[install] magpie found: $MAGPIE_PATH"
+	else
+		echo "[install] magpie (model gateway) was NOT found on this machine."
+		if command -v curl >/dev/null 2>&1; then
+			MAGPIE_YES="${MOOR_INSTALL_MAGPIE:-}"
+			if [ -z "$MAGPIE_YES" ] && [ -t 0 ]; then
+				printf "Install magpie now from https://usemagpie.ai/install.sh? [y/N] "
+				read ans || ans=""
+				case "$ans" in y|Y|yes|YES) MAGPIE_YES=1 ;; esac
+			fi
+			if [ "$MAGPIE_YES" = "1" ]; then
+				if curl -fsSL https://usemagpie.ai/install.sh | sh >/dev/null 2>&1; then
+					MAGPIE_PATH=$(find_magpie || true)
+					[ -n "$MAGPIE_PATH" ] && echo "[install] magpie installed: $MAGPIE_PATH" || echo "[install] Warning: magpie installer finished but binary not found in standard paths."
+				else
+					echo "[install] Warning: magpie automatic install failed (network?). Install manually later: curl -fsSL https://usemagpie.ai/install.sh | sh"
+				fi
+			else
+				echo "[install] Skipped magpie install. Later you can install it with: curl -fsSL https://usemagpie.ai/install.sh | sh"
+			fi
+		fi
+	fi
+fi
 
 echo "[install] Data dir:    $DATA_DIR"
 echo "[install] Plugins dir: $PLUGINS_DIR"
 
 if [ "$SKIP_SERVICE" = "1" ]; then
-	echo "[install] Done (--no-service). Run manually with:"
-	echo "  $ENV_FILE values exported, then $TARGET start"
-	exit 0
-fi
-
-if [ "$PLATFORM" = "darwin" ]; then
+	# Still write moorctl so start/stop/status/uninstall work in --no-service mode.
+	:
+else
 	LABEL="com.moor.server"
-	PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-	mkdir -p "$HOME/Library/LaunchAgents"
-	cat > "$PLIST" <<EOF
+	if [ "$PLATFORM" = "darwin" ]; then
+		PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+		mkdir -p "$HOME/Library/LaunchAgents"
+		cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -234,7 +272,7 @@ if [ "$PLATFORM" = "darwin" ]; then
     <key>APP_HOST</key><string>$HOST</string>
     <key>APP_WORKSPACE</key><string>$WORKSPACE</string>
     <key>MOOR_RUNTIME_DIR</key><string>$RUNTIME_DIR</string>
-    <key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:/usr/bin:/bin</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -243,22 +281,170 @@ if [ "$PLATFORM" = "darwin" ]; then
 </dict>
 </plist>
 EOF
-	if command -v launchctl >/dev/null 2>&1; then
-		UID_NUM=$(id -u)
-		# Prefer modern bootstrap/bootout, fall back to legacy load/unload.
-		if launchctl bootout "gui/$UID_NUM/$LABEL" >/dev/null 2>&1; then :; fi
-		launchctl unload "$PLIST" >/dev/null 2>&1 || true
-		if ! launchctl bootstrap "gui/$UID_NUM" "$PLIST" >/dev/null 2>&1; then
-			launchctl load -w "$PLIST"
-		fi
-		echo "[install] launchd service started: $LABEL"
 	fi
-else
-	if command -v systemctl >/dev/null 2>&1; then
-		UNIT_DIR="$HOME/.config/systemd/user"
-		mkdir -p "$UNIT_DIR"
-		UNIT="$UNIT_DIR/moor.service"
-		cat > "$UNIT" <<EOF
+fi
+
+# Write moorctl management script (self-contained POSIX sh).
+CTL="$BIN_DIR/moorctl"
+cat > "$CTL" <<EOF
+#!/bin/sh
+# Generated by Moor installer. Manage the Moor background service.
+set -eu
+BASE_DIR="$BASE_DIR"
+TARGET="$TARGET"
+ENV_FILE="$BASE_DIR/env"
+DATA_DIR="$DATA_DIR"
+HOST="$HOST"
+PORT="$PORT"
+LOG_DIR="$LOG_DIR"
+PLIST="$HOME/Library/LaunchAgents/com.moor.server.plist"
+UNIT="$HOME/.config/systemd/user/moor.service"
+PID_FILE="$BASE_DIR/moor.pid"
+LABEL="com.moor.server"
+
+load_env() {
+	set -a
+	# shellcheck disable=SC1091
+	[ -f "\$ENV_FILE" ] && . "\$ENV_FILE"
+	set +a
+}
+
+health_ok() {
+	command -v curl >/dev/null 2>&1 && curl -fsS --max-time 3 "http://\$HOST:\$PORT/api/health" >/dev/null 2>&1
+}
+
+is_service_managed() {
+	if [ "$PLATFORM" = "darwin" ]; then
+		[ -f "\$PLIST" ] && launchctl print "gui/\$(id -u)/\$LABEL" >/dev/null 2>&1
+	elif [ -f "\$UNIT" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl --user is-active --quiet moor 2>/dev/null
+	else
+		return 1
+	fi
+}
+
+do_start() {
+	load_env
+	if health_ok; then
+		echo "[moor] already running: http://\$HOST:\$PORT"
+		return 0
+	fi
+	if [ "$PLATFORM" = "darwin" ] && [ -f "\$PLIST" ]; then
+		launchctl bootout "gui/\$(id -u)/\$LABEL" >/dev/null 2>&1 || true
+		if ! launchctl bootstrap "gui/\$(id -u)" "\$PLIST" >/dev/null 2>&1; then
+			launchctl load -w "\$PLIST" 2>/dev/null || true
+		fi
+	elif [ "$PLATFORM" = "linux" ] && [ -f "\$UNIT" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl --user start moor || nohup_fallback
+	else
+		nohup_fallback
+	fi
+	wait_health
+}
+
+nohup_fallback() {
+	(
+		cd "$BASE_DIR"
+		nohup "\$TARGET" start >>"\$LOG_DIR/server.log" 2>>"\$LOG_DIR/server-error.log" &
+		echo \$! > "\$PID_FILE"
+	)
+}
+
+wait_health() {
+	i=0
+	while [ \$i -lt 40 ]; do
+		if health_ok; then
+			echo "[moor] running at http://\$HOST:\$PORT"
+			return 0
+		fi
+		i=\$((i + 1))
+		sleep 0.25
+	done
+	echo "[moor] ERROR: service did not become healthy on http://\$HOST:\$PORT within 10s." >&2
+	echo "[moor] Check logs:" >&2
+	tail -n 20 "\$LOG_DIR/server.log" "\$LOG_DIR/server-error.log" 2>/dev/null >&2 || true
+	return 1
+}
+
+do_stop() {
+	load_env
+	if [ "$PLATFORM" = "darwin" ] && [ -f "\$PLIST" ]; then
+		launchctl bootout "gui/\$(id -u)/\$LABEL" >/dev/null 2>&1 || launchctl unload "\$PLIST" >/dev/null 2>&1 || true
+	fi
+	if [ "$PLATFORM" = "linux" ] && [ -f "\$UNIT" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl --user stop moor >/dev/null 2>&1 || true
+	fi
+	# Also stop any direct/nohup process tracked by data-dir lock.
+	"\$TARGET" stop --data-dir "\$DATA_DIR" || true
+	if [ -f "\$PID_FILE" ]; then
+		PID=\$(cat "\$PID_FILE" 2>/dev/null || true)
+		[ -n "\$PID" ] && kill "\$PID" 2>/dev/null || true
+		rm -f "\$PID_FILE"
+	fi
+}
+
+do_status() {
+	load_env
+	if health_ok; then
+		echo "[moor] running: http://\$HOST:\$PORT"
+		curl -fsS "http://\$HOST:\$PORT/api/health"; echo
+		return 0
+	fi
+	echo "[moor] not healthy on http://\$HOST:\$PORT"
+	return 1
+}
+
+do_uninstall() {
+	PURGE=0
+	[ "\${1:-}" = "--purge" ] && PURGE=1
+	do_stop
+	if [ "$PLATFORM" = "darwin" ]; then
+		rm -f "\$PLIST"
+	elif [ -f "\$UNIT" ]; then
+		systemctl --user disable moor >/dev/null 2>&1 || true
+		rm -f "\$UNIT"
+		systemctl --user daemon-reload >/dev/null 2>&1 || true
+	fi
+	if [ "\$PURGE" = "1" ]; then
+		rm -rf "$BASE_DIR"
+		echo "[moor] Uninstalled and removed $BASE_DIR"
+	else
+		echo "[moor] Service removed. Data/config kept in $BASE_DIR (run with --purge to delete everything)."
+	fi
+}
+
+case "\${1:-}" in
+	start) do_start ;;
+	stop) do_stop ;;
+	restart) do_stop; do_start ;;
+	status) do_status ;;
+	uninstall) shift; do_uninstall "\${1:-}" ;;
+	*) echo "Usage: moorctl {start|stop|restart|status|uninstall [--purge]}" >&2; exit 2 ;;
+esac
+EOF
+chmod 755 "$CTL"
+
+# Also expose `moor` CLI on PATH via ~/.local/bin symlink if user local bin exists/standard.
+mkdir -p "$HOME/.local/bin"
+ln -sf "$CTL" "$HOME/.local/bin/moorctl" 2>/dev/null || true
+ln -sf "$TARGET" "$HOME/.local/bin/moor" 2>/dev/null || true
+
+echo "[install] Management helper: $CTL  (start|stop|restart|status|uninstall [--purge])"
+
+if [ "$SKIP_SERVICE" = "1" ]; then
+	echo "[install] Done (--no-service). Start with: $CTL start"
+	exit 0
+fi
+
+# Clean up stale launchd/systemd definition then start via moorctl.
+if [ "$PLATFORM" = "darwin" ]; then
+	UID_NUM=$(id -u)
+	launchctl bootout "gui/$UID_NUM/com.moor.server" >/dev/null 2>&1 || true
+	launchctl unload "$HOME/Library/LaunchAgents/com.moor.server.plist" >/dev/null 2>&1 || true
+elif command -v systemctl >/dev/null 2>&1; then
+	UNIT_DIR="$HOME/.config/systemd/user"
+	mkdir -p "$UNIT_DIR"
+	cat > "$UNIT_DIR/moor.service" <<EOF
 [Unit]
 Description=Moor Agent Server
 After=network.target
@@ -276,31 +462,16 @@ StandardError=append:$LOG_DIR/server-error.log
 [Install]
 WantedBy=default.target
 EOF
-		if systemctl --user daemon-reload && systemctl --user enable --now moor; then
-			echo "[install] systemd user service started: moor.service"
-			echo "[install] Tip: run 'sudo loginctl enable-linger $USER' to keep it running after logout."
-		else
-			echo "[install] Warning: systemctl --user unavailable, falling back to nohup." >&2
-			systemctl_fallback=1
-		fi
-	else
-		systemctl_fallback=1
-	fi
-
-	if [ "${systemctl_fallback:-0}" = "1" ]; then
-		pkill -f "$TARGET start" >/dev/null 2>&1 || true
-		(
-			cd "$BASE_DIR"
-			nohup env APP_DATA_DIR="$DATA_DIR" APP_PLUGINS_DIR="$PLUGINS_DIR" APP_PORT="$PORT" APP_HOST="$HOST" APP_WORKSPACE="$WORKSPACE" MOOR_RUNTIME_DIR="$RUNTIME_DIR" MOOR_NODE_BIN="${NODE_BIN:-node}" "$TARGET" start >>"$LOG_DIR/server.log" 2>&1 &
-			echo $! > "$BASE_DIR/moor.pid"
-		)
-		echo "[install] Started via nohup (PID $(cat "$BASE_DIR/moor.pid"))."
+	if ! systemctl --user daemon-reload >/dev/null 2>&1 || ! systemctl --user enable moor >/dev/null 2>&1; then
+		rm -f "$UNIT_DIR/moor.service"
+		systemctl --user daemon-reload >/dev/null 2>&1 || true
+		echo "[install] Note: systemctl --user unavailable; moorctl will use nohup background mode."
 	fi
 fi
 
-sleep 1
-if command -v curl >/dev/null 2>&1 && curl -fsS "http://$HOST:$PORT/api/health" >/dev/null 2>&1; then
-	echo "[install] Moor is healthy at http://$HOST:$PORT"
+if "$CTL" start; then
+	echo "[install] Open http://$HOST:$PORT in your browser."
 else
-	echo "[install] Installed. If it is still starting, check logs in $LOG_DIR"
+	echo "[install] Installed, but service failed to become healthy automatically. Run: $CTL start  (see errors above)" >&2
+	exit 1
 fi

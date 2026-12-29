@@ -16,7 +16,7 @@ export interface AppConfig {
 	readonly defaultWorkspace: string;
 }
 
-export type CliCommand = "start" | "status" | "migrate" | "backup";
+export type CliCommand = "start" | "status" | "stop" | "restart" | "migrate" | "backup";
 
 export interface ParsedCli {
 	readonly command: CliCommand;
@@ -48,10 +48,12 @@ export function parseCli(argv: readonly string[] = process.argv.slice(2), env: N
 
 export function usageText(appName: string = DEFAULT_APP_NAME): string {
 	return [
-		`Usage: ${appName} [start|status] [options]`,
+		`Usage: ${appName} [start|status|stop|restart] [options]`,
 		"",
 		"Commands:",
 		`  start              Start the ${appName} server (default)`,
+		"  stop               Stop the running server (sends SIGTERM to lock owner)",
+		"  restart            Stop then start in the foreground",
 		"  status             Print instance lock + health status as JSON",
 		"  migrate            Migrate legacy JSON/JSONL data into SQLite (start also auto-migrates)",
 		"  backup             Create a consistent SQLite backup under <data-dir>/backups/",
@@ -123,7 +125,7 @@ function parseCommand(argv: readonly string[]): {
 			version = true;
 			continue;
 		}
-		if (arg === "start" || arg === "status" || arg === "migrate" || arg === "backup") {
+		if (arg === "start" || arg === "status" || arg === "stop" || arg === "restart" || arg === "migrate" || arg === "backup") {
 			if (!commandSet) {
 				command = arg;
 				commandSet = true;

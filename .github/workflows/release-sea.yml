@@ -67,6 +67,36 @@ jobs:
           echo "Server did not become healthy"
           exit 1
 
+      - name: Verify macOS SEA Mach-O segment (NODE_SEA / NODE_SEA_BLOB)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import struct
+          for f in ["dist-sea/moor-darwin-arm64", "dist-sea/moor-darwin-x64"]:
+              data = open(f, "rb").read(1024 * 1024)
+              magic = struct.unpack("<I", data[:4])[0]
+              assert magic == 0xFEEDFACF, f"{f}: not a 64-bit Mach-O ({magic:#x})"
+              ncmds = struct.unpack("<I", data[16:20])[0]
+              off = 32
+              found_seg = found_sect = False
+              for _ in range(ncmds):
+                  cmd, cmdsize = struct.unpack("<II", data[off:off+8])
+                  if cmd == 0x19:  # LC_SEGMENT_64
+                      segname = data[off+8:off+24].rstrip(b"\0")
+                      if segname == b"NODE_SEA":
+                          found_seg = True
+                      nsects = struct.unpack("<I", data[off+64:off+68])[0]
+                      so = off + 72
+                      for _s in range(nsects):
+                          sectname = data[so:so+16].rstrip(b"\0")
+                          if sectname == b"NODE_SEA_BLOB":
+                              found_sect = True
+                          so += 80
+                  off += cmdsize
+              assert found_seg and found_sect, f"{f}: missing NODE_SEA segment/section (seg={found_seg}, sect={found_sect})"
+              print(f"{f}: NODE_SEA / NODE_SEA_BLOB verified")
+          PY
+
       - name: Package archives and compute SHA256SUMS
         shell: bash
         run: |

@@ -82,7 +82,7 @@ export async function readLockInfo(dataDir: string): Promise<InstanceLockInfo | 
 }
 
 /** Current lock, or one left behind by an earlier release (read-only compatibility). */
-async function readAnyLockInfo(dataDir: string): Promise<InstanceLockInfo | null> {
+export async function readAnyLockInfo(dataDir: string): Promise<InstanceLockInfo | null> {
 	for (const name of [appName(), ...legacyAppNames()]) {
 		const info = await readLockFile(lockPath(dataDir, name), dataDir);
 		if (info) return info;

@@ -31,9 +31,29 @@ sh scripts/install.sh --from dist-sea/moor-linux-x64 --data-dir /var/moor/data -
 2. 写入配置 `<dir>/env`，若本机有 `npm` 还会把本地 PTY 所需的原生模块 `node-pty` 预装到 `<dir>/runtime`（未装不影响主服务和 SSH 终端）；
 3. 注册后台服务：macOS 用 launchd `com.moor.server`，Linux 用 systemd 用户服务 `moor.service`（无 systemd 回退 `nohup`）。
 
-服务管理：
-- **macOS**：`launchctl bootout gui/$(id -u)/com.moor.server` 停止；`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.moor.server.plist` 启动。
-- **Linux**：`systemctl --user restart moor` 重启；退出登录后仍需常驻则执行一次 `sudo loginctl enable-linger $USER`。
+安装脚本还会生成管理脚本 `~/.moor/bin/moorctl`（软链到 `~/.local/bin/moorctl`），并在启动后轮询 `/api/health`（最多 10 秒），未就绪时直接报错并打印日志尾部。
+
+服务管理与卸载（macOS / Linux 通用）：
+
+```bash
+~/.moor/bin/moorctl start                 # 启动
+~/.moor/bin/moorctl stop                  # 停止（先停 launchd/systemd，再优雅退出进程）
+~/.moor/bin/moorctl restart               # 重启
+~/.moor/bin/moorctl status                # 查看健康状态
+~/.moor/bin/moorctl uninstall             # 移除后台服务与配置项，保留 ~/.moor 数据
+~/.moor/bin/moorctl uninstall --purge     # 彻底卸载（连同 ~/.moor 目录一起删除）
+
+# 也可以直接用二进制管理前台进程（支持 stop / restart）
+~/.moor/bin/moor stop
+~/.moor/bin/moor restart
+~/.moor/bin/moor status
+
+# 日志排障
+tail -f ~/.moor/logs/server.log ~/.moor/logs/server-error.log
+```
+
+- **Linux 补充**：若使用 `systemctl --user`，退出登录后仍需常驻则执行一次 `sudo loginctl enable-linger $USER`。
+- **magpie 检测**：安装脚本会检查 `MAGPIE_BIN`、`~/.local/bin/magpie`、`/opt/homebrew/bin/magpie`、`/usr/local/bin/magpie` 及 `PATH`；未找到时，交互式终端会询问是否自动运行官方脚本（`curl -fsSL https://usemagpie.ai/install.sh | sh`）。管道非交互安装默认只提示、不静默下载；可用 `MOOR_INSTALL_MAGPIE=1 curl ... | sh -s -- --port 6767` 显式自动安装，或用 `--no-magpie` 跳过。Moor 本体不依赖 magpie 也能启动，之后可在设置页或 API `POST /api/magpie/install` 安装。
 
 ### 方式二：从源码运行（开发）
 

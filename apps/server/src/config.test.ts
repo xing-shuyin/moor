@@ -49,4 +49,11 @@ describe("config", () => {
 	it("rejects unknown arguments", () => {
 		expect(() => parseCli(["--nope"])).toThrow(/Unknown argument/);
 	});
+
+	it("supports stop and restart commands", () => {
+		expect(parseCli(["stop"], {} as NodeJS.ProcessEnv, "/srv").command).toBe("stop");
+		expect(parseCli(["restart"], {} as NodeJS.ProcessEnv, "/srv").command).toBe("restart");
+		expect(usageText()).toContain("stop");
+		expect(usageText()).toContain("restart");
+	});
 });

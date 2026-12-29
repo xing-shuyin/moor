@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { getSeaApi } from "../../runtime-sea.js";
 
 export type RestartPhase = "idle" | "building" | "restarting" | "restarted" | "error";
 
@@ -108,7 +109,50 @@ export class ServiceRestartManager {
 		});
 	}
 
+	private async runSeaPipeline(): Promise<void> {
+		try {
+			this.status.phase = "restarting";
+			this.status.step = "重启服务 (SEA binary)";
+			this.log(`\n=== SEA restart at ${new Date().toISOString()} ===\n`);
+			this.closeLog();
+			// In SEA mode we cannot run an arbitrary JS file with process.execPath (it runs embedded bundle).
+			// Write a tiny shell script that waits for the old pid to exit (or port release) and starts again.
+			const pid = process.pid;
+			const logPath = path.join(this.opts.dataDir, "logs", "restart-server.log");
+			const scriptPath = path.join(this.opts.dataDir, "tmp", `restart-${Date.now()}.${process.platform === "win32" ? "cmd" : "sh"}`);
+			fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+			const content =
+				process.platform === "win32"
+					? [
+							"@echo off",
+							`powershell -NoProfile -Command "Wait-Process -Id ${pid} -Timeout 20 -ErrorAction SilentlyContinue"`,
+							`start "" "${process.execPath}" start >> "${logPath}" 2>&1`,
+							`del "${scriptPath}"`,
+						].join("\r\n")
+					: [
+							"#!/bin/sh",
+							`while kill -0 ${pid} 2>/dev/null; do sleep 0.2; done`,
+							`exec "${process.execPath}" start >> "${logPath}" 2>&1`,
+						].join("\n");
+			fs.writeFileSync(scriptPath, content, { mode: 0o700 });
+			// Exit after releasing the HTTP response; the script starts the replacement once lock is free.
+			setTimeout(() => process.exit(0), 300).unref();
+			const child =
+				process.platform === "win32"
+					? spawn("cmd.exe", ["/c", scriptPath], { cwd: this.opts.rootDir, env: process.env, detached: true, stdio: "ignore", windowsHide: true })
+					: spawn("/bin/sh", [scriptPath], { cwd: this.opts.rootDir, env: process.env, detached: true, stdio: "ignore" });
+			child.unref();
+			this.status.finishedAt = Date.now();
+		} catch (err) {
+			this.fail(err instanceof Error ? err.message : String(err));
+		}
+	}
+
 	private async runPipeline(): Promise<void> {
+		if (getSeaApi()) {
+			await this.runSeaPipeline();
+			return;
+		}
 		try {
 			const okTypecheck = await this.runCommand("npm", ["run", "typecheck"], "类型检查 (npm run typecheck)");
 			if (!okTypecheck) {

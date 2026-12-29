@@ -266,12 +266,16 @@ async function main() {
 			"--sentinel-fuse",
 			"NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
 		];
-		// Node's official SEA docs pass __POSTJECT (default) for Mach-O segment.
-		if (entry.platform === "darwin") pjArgs.push("--macho-segment-name", "__POSTJECT");
+		// Node's official SEA docs require segment "NODE_SEA" on macOS (Node looks it up via getsectdata("NODE_SEA", "__NODE_SEA_BLOB")).
+		// Using postject's default "__POSTJECT" passes IsSingleExecutable() but crashes at startup with:
+		//   Assertion failed: (magic) == (kMagic) in SeaDeserializer::Read().
+		if (entry.platform === "darwin") pjArgs.push("--macho-segment-name", "NODE_SEA");
 		run(process.execPath, [pjCli, ...pjArgs]);
 
 		if (entry.platform === "darwin" && process.platform === "darwin") {
 			run("codesign", ["--sign", "-", "--force", "--preserve-metadata=entitlements,requirements,flags,runtime", outPath]);
+		} else if (entry.platform === "darwin") {
+			console.log(`[sea] Note: ${outName} cross-built on non-macOS host — run \`codesign --sign - --force ${outPath}\` on macOS before executing.`);
 		}
 
 		const hash = crypto.createHash("sha256").update(fs.readFileSync(outPath)).digest("hex");

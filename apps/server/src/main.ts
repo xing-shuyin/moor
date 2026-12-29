@@ -1,13 +1,63 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { APP_VERSION, parseCli, usageText } from "./config.js";
 import { configureAppName } from "./identity.js";
 import { appDbPath, openAppDatabase } from "./infra/db/index.js";
-import { InstanceLockError, inspectInstance } from "./infra/lock.js";
+import { InstanceLockError, inspectInstance, readAnyLockInfo } from "./infra/lock.js";
 import { startApp } from "./start-app.js";
-import type { AppConfig } from "./config.js";
 import { applyGlobalExecEnv } from "./infra/exec-env.js";
 import { getSeaApi, prepareSeaAssets } from "./runtime-sea.js";
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
+async function stopFromLock(dataDir: string, appName: string): Promise<boolean> {
+	const info = await inspectInstance(dataDir);
+	const lock = info.lock ?? (await readAnyLockInfo(dataDir));
+	if (!lock || !info.running) {
+		console.log(`[${appName}] not running`);
+		return true;
+	}
+	const pid = lock.pid;
+	const signal = (sig: NodeJS.Signals): boolean => {
+		try {
+			process.kill(pid, sig);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	if (!signal("SIGTERM") && !pidAlive(pid)) {
+		console.log(`[${appName}] stopped (pid ${pid})`);
+		return true;
+	}
+	// After SIGTERM the lock file disappears on graceful shutdown (sooner than slow process reaping on Windows).
+	const lockFile = `${dataDir}/${appName}.lock`;
+	const deadline = Date.now() + 8_000;
+	while (Date.now() < deadline) {
+		if (!pidAlive(pid) || !existsSync(lockFile)) {
+			console.log(`[${appName}] stopped (pid ${pid})`);
+			return true;
+		}
+		await sleep(200);
+	}
+	signal("SIGKILL");
+	await sleep(500);
+	if (pidAlive(pid)) {
+		console.error(`[${appName}] failed to stop pid ${pid}; check ${dataDir}/${appName}.lock`);
+		return false;
+	}
+	console.log(`[${appName}] stopped (pid ${pid}, forced)`);
+	return true;
+}
 
 async function main(): Promise<void> {
 	applyGlobalExecEnv();
@@ -30,6 +80,14 @@ async function main(): Promise<void> {
 	if (cli.version) {
 		console.log(APP_VERSION);
 		return;
+	}
+	if (cli.command === "stop") {
+		const stopped = await stopFromLock(cli.config.dataDir, cli.config.appName);
+		if (!stopped) process.exitCode = 1;
+		return;
+	}
+	if (cli.command === "restart") {
+		await stopFromLock(cli.config.dataDir, cli.config.appName);
 	}
 	if (cli.command === "status") {
 		const status = await inspectInstance(cli.config.dataDir);
