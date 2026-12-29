@@ -48,7 +48,7 @@ export function registerTerminalRoutes(
 	}));
 
 	app.get("/api/system/restart-status", handle(async () => {
-		if (!restart) return { phase: "idle", step: "", output: "", error: null, startedAt: null, finishedAt: null, oldPid: process.pid };
+		if (!restart) return { phase: "idle", step: "", output: "", error: null, startedAt: null, finishedAt: null, oldPid: process.pid, sea: false };
 		return restart.getStatus();
 	}));
 

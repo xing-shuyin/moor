@@ -55,6 +55,7 @@ interface RestartStatus {
 	startedAt: number | null;
 	finishedAt: number | null;
 	oldPid: number;
+	sea?: boolean;
 }
 
 interface TabItem {
@@ -242,6 +243,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	const stripRef = useRef<HTMLDivElement | null>(null);
 	const [stripFade, setStripFade] = useState({ left: false, right: false });
 	const [restartStatus, setRestartStatus] = useState<RestartStatus | null>(null);
+	const [seaMode, setSeaMode] = useState(false);
 	const [restartModalOpen, setRestartModalOpen] = useState(false);
 	const [confirmRestart, setConfirmRestart] = useState(false);
 	const [newServerPid, setNewServerPid] = useState<number | null>(null);
@@ -298,6 +300,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 
 	useEffect(() => {
 		void loadAgentClis();
+		api.get<RestartStatus>("/api/system/restart-status").then((st) => setSeaMode(Boolean(st.sea))).catch(() => {});
 	}, [loadAgentClis]);
 
 	useEffect(() => {
@@ -669,10 +672,10 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												setConfirmRestart(true);
 												setRestartModalOpen(true);
 											}}
-											title="先执行 typecheck 与前端构建，编译通过后再重启全局服务"
+											title={seaMode ? "重启 Moor 后台服务（安装版不执行编译）" : "先执行 typecheck 与前端构建，编译通过后再重启全局服务"}
 										>
 											<span className="terminal-cmd-name">重启全局服务</span>
-											<span className="terminal-cmd-line">重新编译最新代码后重启 Moor 全局服务</span>
+											<span className="terminal-cmd-line">{seaMode ? "重启 Moor 全局服务并刷新页面" : "重新编译最新代码后重启 Moor 全局服务"}</span>
 										</button>
 										<Icon name="refresh" size={12} />
 									</div>
@@ -958,7 +961,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									取消
 								</button>
 								<button type="button" className="btn primary" onClick={() => void startRestart()}>
-									编译并重启
+									{seaMode ? "立即重启" : "编译并重启"}
 								</button>
 							</>
 						) : (
@@ -986,8 +989,12 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					<div className="terminal-cmd-form">
 						{confirmRestart && !restartStatus && (
 							<div style={{ fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.7 }}>
-								将先执行类型检查与前端编译（npm run typecheck、npm run build），<b>编译成功后</b>才会重启 MoorServer 全局服务。
-								编译期间当前服务保持可用；编译失败则不会重启。重启完成后页面会自动刷新。
+								{seaMode ? (
+									<>将重启 Moor 全局服务（安装版使用预编译二进制，<b>不会执行代码编译</b>）。重启期间连接会短暂中断，完成后页面自动刷新。若需升级版本，请先运行安装脚本更新后再重启。</>
+								) : (
+									<>将先执行类型检查与前端编译（npm run typecheck、npm run build），<b>编译成功后</b>才会重启 MoorServer 全局服务。
+									编译期间当前服务保持可用；编译失败则不会重启。重启完成后页面会自动刷新。</>
+								)}
 							</div>
 						)}
 						{!confirmRestart && restartStatus && (
@@ -997,7 +1004,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 										<span>正在编译最新代码…（当前服务未中断）{restartStatus.step}</span>
 									)}
 									{restartStatus.phase === "restarting" && (
-										<span>编译已通过，正在重启全局服务，请稍候…</span>
+										<span>{restartStatus.sea ? "正在重启 Moor 全局服务，请稍候…" : "编译已通过，正在重启全局服务，请稍候…"}</span>
 									)}
 									{restartStatus.phase === "restarted" && (
 										<span>
