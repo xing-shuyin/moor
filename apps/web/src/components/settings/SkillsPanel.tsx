@@ -202,7 +202,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 					</span>
 					<span
 						className="settings-help"
-						data-tip="停用的 Skill 不会进入提示词的 <available_skills>；工作区内的 Skill 可在此新建、编辑、删除，全局 Skill 只读。"
+						data-tip="停用的 Skill 只是不进入提示词的 <available_skills>；`skill` 工具和 /技能名 斜杠命令仍可调用它。工作区内的 Skill 可在此新建、编辑、删除，全局 Skill 只读。"
 						tabIndex={0}
 					>
 						<Icon name="help" size={14} />

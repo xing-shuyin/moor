@@ -1016,8 +1016,15 @@ export function CapsuleFlow({
 				}
 				items.push(
 					<Fragment key={key}>
-						{pill}
-						{call.name === "bash" && !result && <BashCloseButton callId={call.callId} running compact />}
+						{call.name === "bash" && !result ? (
+							// 胶囊与「关闭 bash」属于同一个换行单元：按钮不能自己换到下一行，否则工具结束时整行塌掉会让对话跳一下。
+							<span className="capsule-unit">
+								{pill}
+								<BashCloseButton callId={call.callId} running compact />
+							</span>
+						) : (
+							pill
+						)}
 						{detail}
 					</Fragment>,
 				);

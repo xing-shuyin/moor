@@ -634,7 +634,7 @@ export class WorkspaceService {
 			roots.push({ name: "/", path: "/" });
 		}
 		if (process.platform === "win32" && input.path !== undefined && requested === "") {
-			return { path: "", parent: null, directories: roots, roots };
+			return { path: "", parent: null, directories: roots, files: [], roots };
 		}
 		const target = requested ? resolve(requested) : resolve(homedir());
 		let info;
@@ -645,18 +645,39 @@ export class WorkspaceService {
 		}
 		if (!info.isDirectory()) throw badRequest(`Not a directory: ${target}`);
 		const entries = await readdir(target, { withFileTypes: true });
+		const byName = (a: { name: string }, b: { name: string }) => {
+			const aHidden = a.name.startsWith(".");
+			const bHidden = b.name.startsWith(".");
+			if (aHidden !== bHidden) return aHidden ? 1 : -1;
+			return a.name.localeCompare(b.name);
+		};
 		const directories = entries
 			.filter((entry) => entry.isDirectory())
 			.map((entry) => ({ name: entry.name, path: join(target, entry.name) }))
-			.sort((a, b) => {
-				const aHidden = a.name.startsWith(".");
-				const bHidden = b.name.startsWith(".");
-				if (aHidden !== bHidden) return aHidden ? 1 : -1;
-				return a.name.localeCompare(b.name);
-			});
+			.sort(byName);
+		const files = entries
+			.filter((entry) => entry.isFile())
+			.map((entry) => ({ name: entry.name, path: join(target, entry.name) }))
+			.sort(byName);
 		const parentDir = dirname(target);
 		const parent = parentDir === target ? (process.platform === "win32" ? "" : null) : parentDir;
-		return { path: target, parent, directories, roots };
+		return { path: target, parent, directories, files, roots };
+	}
+
+	/** List candidate private keys in the server host's ~/.ssh directory (excludes .pub and non-key files). */
+	async listSshPrivateKeys(): Promise<{ directory: string; keys: { name: string; path: string }[] }> {
+		const directory = join(homedir(), ".ssh");
+		const NON_KEY_FILES = new Set(["known_hosts", "known_hosts.old", "authorized_keys", "authorized_keys2", "config", "environment", "rc"]);
+		const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+		const keys = entries
+			.filter((entry) => entry.isFile() && !entry.name.endsWith(".pub") && !NON_KEY_FILES.has(entry.name))
+			.map((entry) => ({ name: entry.name, path: join(directory, entry.name) }))
+			.sort((a, b) => {
+				const aDefault = /^(id_|identity)/.test(a.name) ? 0 : 1;
+				const bDefault = /^(id_|identity)/.test(b.name) ? 0 : 1;
+				return aDefault !== bDefault ? aDefault - bDefault : a.name.localeCompare(b.name);
+			});
+		return { directory, keys };
 	}
 
 	/** Create a folder inside a local directory and return the refreshed listing of its parent (folder picker). */

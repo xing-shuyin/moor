@@ -194,15 +194,11 @@
 	height: 32px;
 	background: var(--stop-red);
 	color: #ffffff;
-	box-shadow:
-		0 0 0 4px color-mix(in srgb, var(--stop-red) 18%, transparent),
-		0 0 14px color-mix(in srgb, var(--stop-red) 48%, transparent);
+	box-shadow: none;
 }
 .send-btn.stop:hover {
 	background: var(--stop-red-hover);
-	box-shadow:
-		0 0 0 5px color-mix(in srgb, var(--stop-red) 22%, transparent),
-		0 0 18px color-mix(in srgb, var(--stop-red) 58%, transparent);
+	box-shadow: none;
 }
 .send-btn.stop:active {
 	transform: scale(0.95);

@@ -14,11 +14,11 @@ export interface SkillContent extends SkillSummary {
 
 export interface SkillToolOptions {
 	readonly list: () => Promise<readonly SkillSummary[]>;
-	/** Returns the full skill body, or null when no enabled skill has this name. */
+	/** Returns the full skill body, or null when no known skill has this name. */
 	readonly read: (name: string) => Promise<SkillContent | null>;
 }
 
-/** `skill` 工具：按名字按需加载已启用技能的完整说明（系统提示里只有名称与简介）。 */
+/** `skill` 工具：按名字按需加载技能的完整说明（系统提示里只有名称与简介；停用的技能不在提示词里，但这里仍可加载）。 */
 export function createSkillToolPlugin(options: SkillToolOptions): PluginDef {
 	return {
 		id: "plugin-skill-tool",
@@ -43,14 +43,14 @@ export function createSkillToolPlugin(options: SkillToolOptions): PluginDef {
 						const name = String(args.name ?? "").trim();
 						if (!name) {
 							const skills = await options.list();
-							if (skills.length === 0) return textResult("No enabled skills are available in this workspace.");
+							if (skills.length === 0) return textResult("No skills are available in this workspace.");
 							return textResult(skills.map((s) => `- ${s.name}: ${s.description}`).join("\n"));
 						}
 						const found = await options.read(name);
 						if (!found) {
 							const skills = await options.list();
 							const names = skills.map((s) => s.name).join(", ") || "(none)";
-							return textResult(`Skill "${name}" was not found or is disabled. Available skills: ${names}`, true);
+							return textResult(`Skill "${name}" was not found. Available skills: ${names}`, true);
 						}
 						return textResult(`# ${found.name}\n${found.description ? `${found.description}\n` : ""}File: ${found.filePath}\n\n${found.content}`, false, {
 							name: found.name,

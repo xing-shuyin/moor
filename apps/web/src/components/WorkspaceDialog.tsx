@@ -46,6 +46,240 @@ interface PickerListing {
 	path: string;
 	parent: string | null;
 	directories: { name: string; path: string }[];
+	files?: { name: string; path: string }[];
+}
+
+/** Private-key path input: auto-drops ~/.ssh candidates on focus and offers a local file picker modal. */
+function SshKeyInput({ value, onChange }: { value: string; onChange: (path: string) => void }) {
+	const [open, setOpen] = useState(false);
+	const [candidates, setCandidates] = useState<{ name: string; path: string }[] | null>(null);
+	const [sshDir, setSshDir] = useState<string>("");
+	const [loadingKeys, setLoadingKeys] = useState(false);
+	const [pickerOpen, setPickerOpen] = useState(false);
+	const [pickerListing, setPickerListing] = useState<LocalDirectoryListing | null>(null);
+	const [pickerInputPath, setPickerInputPath] = useState("");
+	const [pickerLoading, setPickerLoading] = useState(false);
+	const [pickerError, setPickerError] = useState<string | null>(null);
+	const wrapRef = useRef<HTMLDivElement>(null);
+
+	const loadKeys = async () => {
+		setLoadingKeys(true);
+		try {
+			const res = await api.get<{ directory: string; keys: { name: string; path: string }[] }>("/api/workspaces/local/ssh-keys");
+			setCandidates(res.keys);
+			setSshDir(res.directory);
+		} catch {
+			setCandidates([]);
+		} finally {
+			setLoadingKeys(false);
+		}
+	};
+
+	useEffect(() => {
+		if (!open) return;
+		const onDown = (e: MouseEvent) => {
+			if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+		};
+		document.addEventListener("mousedown", onDown);
+		return () => document.removeEventListener("mousedown", onDown);
+	}, [open]);
+
+	const fetchFiles = async (path?: string) => {
+		setPickerLoading(true);
+		setPickerError(null);
+		try {
+			const res = await api.post<LocalDirectoryListing>("/api/workspaces/local/browse", path !== undefined ? { path } : {});
+			setPickerListing(res);
+			setPickerInputPath(toDisplayPath(res.path));
+		} catch (err) {
+			setPickerError(errorText(err));
+		} finally {
+			setPickerLoading(false);
+		}
+	};
+
+	const openPicker = () => {
+		setOpen(false);
+		setPickerOpen(true);
+		const normalized = value.trim().replace(/\\/g, "/");
+		const initial = normalized ? (normalized.includes("/") ? normalized.slice(0, normalized.lastIndexOf("/")) || "/" : undefined) : sshDir || undefined;
+		void fetchFiles(initial);
+	};
+
+	return (
+		<div className="ssh-key-input-wrap" ref={wrapRef}>
+			<div className="ssh-key-input-group">
+				<input
+					id="ssh-key"
+					className="input mono project-grow"
+					placeholder="C:\Users\you\.ssh\id_ed25519"
+					value={value}
+					spellCheck={false}
+					autoComplete="off"
+					onFocus={() => {
+						setOpen(true);
+						void loadKeys();
+					}}
+					onChange={(e) => {
+						onChange(e.target.value);
+						setOpen(true);
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Escape") {
+							e.preventDefault();
+							e.stopPropagation();
+							setOpen(false);
+						}
+					}}
+				/>
+				<button
+					type="button"
+					className="project-tool-btn ssh-key-toggle"
+					aria-label="本机密钥列表"
+					data-tip="本机密钥列表（~/.ssh）"
+					data-tip-pos="down"
+					onClick={() => {
+						if (!open) void loadKeys();
+						setOpen(!open);
+					}}
+				>
+					<Icon name={open ? "chevron-up" : "chevron-down"} size={14} />
+				</button>
+				<button type="button" className="btn sm ssh-key-browse-btn" onClick={openPicker}>
+					<Icon name="folder" size={13} />
+					<span>选择文件</span>
+				</button>
+			</div>
+			{open && (
+				<div className="ssh-key-menu" role="listbox" aria-label="本机密钥列表">
+					{loadingKeys && <div className="ssh-key-menu-empty">正在读取 ~/.ssh…</div>}
+					{!loadingKeys && candidates && candidates.length === 0 && (
+						<div className="ssh-key-menu-empty">未在 ~/.ssh 发现候选密钥，可点击「选择文件」浏览</div>
+					)}
+					{!loadingKeys &&
+						candidates
+							?.filter((item) => !value.trim() || item.name.toLowerCase().includes(value.trim().toLowerCase()) || item.path.toLowerCase().includes(value.trim().toLowerCase()))
+							.map((item) => (
+								<button
+									type="button"
+									key={item.path}
+									className={`ssh-key-option${value.trim() === item.path ? " active" : ""}`}
+									onClick={() => {
+										onChange(item.path);
+										setOpen(false);
+									}}
+								>
+									<Icon name="file-text" size={14} />
+									<span className="ssh-key-option-text">
+										<span className="ssh-key-option-name">{item.name}</span>
+										<span className="ssh-key-option-path mono">{toDisplayPath(item.path)}</span>
+									</span>
+								</button>
+							))}
+				</div>
+			)}
+			{pickerOpen && (
+				<Modal
+					title="选择私钥文件"
+					narrow
+					className="ssh-key-picker-modal"
+					onClose={() => setPickerOpen(false)}
+					footer={
+						<div className="modal-actions">
+							<button type="button" className="btn" onClick={() => setPickerOpen(false)}>
+								取消
+							</button>
+						</div>
+					}
+				>
+					<div className="project-toolbar">
+						<button
+							type="button"
+							className="project-tool-btn"
+							aria-label="主目录"
+							data-tip="主目录"
+							data-tip-pos="down"
+							onClick={() => void fetchFiles("")}
+						>
+							<Icon name="home" size={14} />
+						</button>
+						<button
+							type="button"
+							className="project-tool-btn"
+							aria-label="上一级目录"
+							data-tip="上一级目录"
+							data-tip-pos="down"
+							onClick={() => pickerListing?.parent != null && void fetchFiles(pickerListing.parent)}
+							disabled={pickerListing?.parent == null || pickerLoading}
+						>
+							<Icon name="arrow-up" size={14} />
+						</button>
+					</div>
+					<input
+						className="input mono project-path-input"
+						value={pickerInputPath}
+						onChange={(e) => setPickerInputPath(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") {
+								e.preventDefault();
+								void fetchFiles(pickerInputPath.trim());
+							}
+						}}
+						placeholder="输入目录路径后按 Enter 跳转"
+						spellCheck={false}
+						aria-label="私钥所在目录"
+					/>
+					{pickerError && (
+						<div className="project-error">
+							<Icon name="x" size={12} />
+							<span>{pickerError}</span>
+						</div>
+					)}
+					<div className="project-dir-list ssh-key-file-list">
+						{pickerLoading && <div className="project-dir-empty">正在读取目录…</div>}
+						{!pickerLoading && pickerListing && (
+							<>
+								{pickerListing.parent !== null && (
+									<div className="project-dir-row parent">
+										<button type="button" className="project-dir-main" onClick={() => void fetchFiles(pickerListing.parent!)}>
+											<Icon name="folder" size={15} className="project-folder-icon" />
+											<span className="project-dir-name">..</span>
+										</button>
+									</div>
+								)}
+								{pickerListing.directories.map((dir) => (
+									<div className="project-dir-row" key={dir.path}>
+										<button type="button" className="project-dir-main" onClick={() => void fetchFiles(dir.path)}>
+											<Icon name="folder" size={15} className="project-folder-icon" />
+											<span className="project-dir-name">{dir.name}</span>
+										</button>
+									</div>
+								))}
+								{(pickerListing.files ?? []).map((file) => (
+									<div className="project-dir-row ssh-key-file-row" key={file.path}>
+										<button
+											type="button"
+											className="project-dir-main"
+											onClick={() => {
+												onChange(file.path);
+												setPickerOpen(false);
+											}}
+										>
+											<Icon name="file-text" size={15} className="project-folder-icon" />
+											<span className="project-dir-name mono">{file.name}</span>
+										</button>
+									</div>
+								))}
+								{pickerListing.directories.length === 0 && (pickerListing.files ?? []).length === 0 && pickerListing.path !== "" && (
+									<div className="project-dir-empty">此目录为空</div>
+								)}
+							</>
+						)}
+					</div>
+				</Modal>
+			)}
+		</div>
+	);
 }
 
 interface DirPickerBodyProps {
@@ -842,14 +1076,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 									<label className="project-label" htmlFor="ssh-key">
 										私钥文件
 									</label>
-									<input
-										id="ssh-key"
-										className="input mono project-grow"
-										placeholder="C:\Users\you\.ssh\id_ed25519"
-										value={ssh.privateKeyPath}
-										spellCheck={false}
-										onChange={(e) => updateSsh({ privateKeyPath: e.target.value })}
-									/>
+									<SshKeyInput value={ssh.privateKeyPath} onChange={(privateKeyPath) => updateSsh({ privateKeyPath })} />
 								</div>
 								<div className="project-form-row">
 									<label className="project-label" htmlFor="ssh-keypass">

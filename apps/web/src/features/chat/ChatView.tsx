@@ -41,7 +41,7 @@ import { AssistantFlow, DISABLED_NOCOPY_ACTIONS, LiveBlock, LiveElapsed, LiveThi
 import { LiveThinkingText } from "./ThinkingMarkdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SmoothPacer, takeDeltaSlice } from "../../stream-smoothing";
-import { buildCapsuleRenderItems, finalAssistantEntryIds } from "./capsule-blocks";
+import { buildCapsuleRenderItems, finalAssistantEntryIds, placeLiveCapsules } from "./capsule-blocks";
 import { ApprovalCard, QuestionCard } from "./QuestionCard";
 import { TodoStrip } from "./TodoStrip";
 import { MessageText } from "./text-refs";
@@ -61,6 +61,7 @@ import { CompactionDivider } from "./CompactionDivider";
 import { ScrollJumpButton } from "./ScrollJumpButton";
 import { ComposerMenu, type ComposerMenuRow } from "./ComposerMenu";
 import { ensureBuiltinComposerExtensions } from "./composer-builtins";
+import { fetchWorkspaceSkills, registerSkillCommands } from "./skill-commands";
 import {
 	getSlashCommand,
 	listSlashCommands,
@@ -590,6 +591,25 @@ export function ChatView({
 			});
 		return () => {
 			cancelled = true;
+		};
+	}, [workspace?.id]);
+
+	// 把当前工作区的技能注册成 `/技能名` 斜杠命令；停用的技能也在内（停用只是不进提示词清单）。
+	useEffect(() => {
+		const workspaceId = workspace?.id;
+		let cancelled = false;
+		let dispose: (() => void) | undefined;
+		void fetchWorkspaceSkills(workspaceId)
+			.then((skills) => {
+				if (cancelled) return;
+				dispose = registerSkillCommands(skills);
+			})
+			.catch(() => {
+				// Skills are optional; an unreachable server just leaves the `/` menu without them.
+			});
+		return () => {
+			cancelled = true;
+			dispose?.();
 		};
 	}, [workspace?.id]);
 
@@ -1621,16 +1641,21 @@ export function ChatView({
 		}
 	};
 
-	const send = async (delivery: "steer" | "queue" = "steer") => {
+	/**
+	 * `overrideText` 让斜杠命令（技能命令）直接发一轮输入，而不是读输入框；
+	 * 历史里记的是原始命令，所以这种输入不再重复记进输入历史。
+	 * 返回 false 表示这一轮没发出去（输入框内容保留）。
+	 */
+	const send = async (delivery: "steer" | "queue" = "steer", overrideText?: string): Promise<boolean> => {
 		const editor = editorRef.current;
-		const text = (editor ? serializeEditor(editor) : "").trim();
-		if (!text || sending || sendingModel) return;
+		const text = (overrideText ?? (editor ? serializeEditor(editor) : "")).trim();
+		if (!text || sending || sendingModel) return false;
 		const invocation = text.startsWith("/") ? parseSlashInvocation(text) : null;
 		if (invocation) {
 			const command = getSlashCommand(invocation.name);
 			if (!command) {
 				notify(`未知命令 /${invocation.name}，输入 / 查看可用命令`, "error");
-				return;
+				return false;
 			}
 			const refsSnapshot = cloneComposerRefs(refsRef.current);
 			const actions: SlashCommandContext["actions"] = {
@@ -1647,6 +1672,7 @@ export function ChatView({
 					await changePermission(next, true);
 				},
 				showHelp: () => setCommandHelpOpen(true),
+				sendPrompt: (prompt: string) => send("steer", prompt),
 				copyLastAssistant: async () => {
 					const last = [...entries].reverse().find((entry) => entry.message.role === "assistant");
 					if (!last) {
@@ -1678,10 +1704,10 @@ export function ChatView({
 			};
 			try {
 				const handled = await command.run(ctx);
-				if (handled === false) return;
+				if (handled === false) return false;
 			} catch (err) {
 				notify(`命令执行失败：${errorText(err)}`, "error");
-				return;
+				return false;
 			}
 			if (editor) clearEditor(editor);
 			refsRef.current = [];
@@ -1692,22 +1718,22 @@ export function ChatView({
 			historyDraftRef.current = { text: "", refs: [] };
 			recordHistory(invocation.raw, refsSnapshot);
 			if (editor) focusEditorEnd(editor);
-			return;
+			return true;
 		}
 		if (!models.length) {
 			notify("还没有可用模型，请先在「模型供应商」中添加 magpie 提供商", "error");
 			onOpenMagpie();
-			return;
+			return false;
 		}
 		if (!workspace) {
 			notify("请先打开一个工作区", "error");
 			onOpenWorkspaces();
-			return;
+			return false;
 		}
 		jumpToBottom();
 		// While a turn is running: steer (inject into the current turn) or queue (run as the next turn).
 		if (streaming) {
-			if (!conversationId) return;
+			if (!conversationId) return false;
 			const pendingRefs = refsRef.current;
 			const historyRefs = cloneComposerRefs(pendingRefs);
 			if (editor) clearEditor(editor);
@@ -1724,21 +1750,22 @@ export function ChatView({
 					permission,
 					delivery,
 				});
-				recordHistory(text, historyRefs);
+				if (!overrideText) recordHistory(text, historyRefs);
 				historyIndexRef.current = -1;
 				historyDraftRef.current = { text: "", refs: [] };
+				return true;
 			} catch (err) {
 				if (editor) restoreEditor(editor, text, pendingRefs);
 				setRefs(pendingRefs);
 				setPlainText(text);
 				notify(`发送失败：${errorText(err)}`, "error");
+				return false;
 			} finally {
 				setSending(false);
 			}
-			return;
 		}
 		const cid = await ensureConversation();
-		if (!cid) return;
+		if (!cid) return false;
 		const refsSnapshot = refsRef.current;
 		const historyRefs = cloneComposerRefs(refsSnapshot);
 		if (editor) clearEditor(editor);
@@ -1775,9 +1802,10 @@ export function ChatView({
 				thinkingLevel: thinking,
 				permission,
 			});
-			recordHistory(text, historyRefs);
+			if (!overrideText) recordHistory(text, historyRefs);
 			historyIndexRef.current = -1;
 			historyDraftRef.current = { text: "", refs: [] };
+			return true;
 		} catch (err) {
 			setStreaming(false);
 			setTurnError(errorText(err));
@@ -1785,6 +1813,7 @@ export function ChatView({
 			setRefs(refsSnapshot);
 			setPlainText(text);
 			void refreshDetail(cid, true, true);
+			return false;
 		} finally {
 			setSending(false);
 		}
@@ -1974,17 +2003,20 @@ export function ChatView({
 	const standaloneLiveTools = useMemo(() => live.tools.filter((tool) => !callIds.has(tool.callId)), [live.tools, callIds]);
 	const showLive = streaming || Boolean(live.text) || Boolean(live.thinking) || standaloneLiveTools.length > 0;
 	// 极简胶囊模式：进行中这一步的胶囊（思考 / 尚未写入 assistant entry 的工具调用）直接接到上一条胶囊流末尾，
-	// 与持久化后的位置一致，避免先单独换行显示、随后又跳回流里。一旦本步正文开始流式输出，按「正文在前、胶囊在后」
-	// 的落盘顺序把胶囊放到正文下方。
-	const capsuleLiveTail = useMemo<AssistantLiveTail | undefined>(() => {
-		if (mode !== "capsule") return undefined;
-		const thinking = live.thinking
-			? {
-					...(live.thinkingStartedAt !== undefined ? { startedAt: live.thinkingStartedAt } : {}),
-					...(live.thinkingMs !== undefined ? { durationMs: live.thinkingMs } : {}),
-				}
-			: undefined;
-		const tools: LiveCapsuleTool[] = standaloneLiveTools.map((tool) => {
+	// 与持久化后的位置一致，避免先单独换行显示、随后又跳回流里。
+	// 落盘顺序是「胶囊流 → 正文」（thinking 在正文之前就结算进同一条胶囊流，见 capsule-blocks），所以本步正文开始
+	// 流式输出后，思考胶囊仍留在胶囊流末尾；只有本步正文之后才发起的工具调用（参数尚在流式输出）单独成行显示在
+	// 正文下方。否则思考胶囊会在「正文开始 → 落盘」之间来回跳一次，整段对话跟着上下抖动。
+	const capsuleThinkingLive = useMemo<AssistantLiveTail["thinking"]>(() => {
+		if (mode !== "capsule" || !live.thinking) return undefined;
+		return {
+			...(live.thinkingStartedAt !== undefined ? { startedAt: live.thinkingStartedAt } : {}),
+			...(live.thinkingMs !== undefined ? { durationMs: live.thinkingMs } : {}),
+		};
+	}, [mode, live.thinking, live.thinkingStartedAt, live.thinkingMs]);
+	const capsuleToolsLive = useMemo<LiveCapsuleTool[]>(() => {
+		if (mode !== "capsule") return [];
+		return standaloneLiveTools.map((tool) => {
 			const state: LiveCapsuleTool["state"] = tool.status === "done" ? (tool.isError ? "err" : "done") : "running";
 			return {
 				callId: tool.callId,
@@ -1994,15 +2026,25 @@ export function ChatView({
 				...(tool.durationMs !== undefined ? { durationMs: tool.durationMs } : {}),
 			};
 		});
-		if (!thinking && tools.length === 0) return undefined;
-		return { ...(thinking ? { thinking } : {}), tools };
-	}, [mode, live.thinking, live.thinkingStartedAt, live.thinkingMs, standaloneLiveTools]);
-	const capsuleLiveTailTarget =
-		capsuleLiveTail && !live.text && capsuleRenderItems.length > 0
-			? capsuleRenderItems[capsuleRenderItems.length - 1]
-			: undefined;
+	}, [mode, standaloneLiveTools]);
+	// 跟随胶囊流末尾的部分：思考胶囊始终跟随；工具胶囊只在正文还没开始输出时跟随。
+	const capsuleLive = useMemo(
+		() =>
+			placeLiveCapsules({
+				thinking: capsuleThinkingLive,
+				tools: capsuleToolsLive,
+				hasText: Boolean(live.text),
+				flowAvailable: capsuleRenderItems[capsuleRenderItems.length - 1]?.kind === "assistant-flow",
+			}),
+		[capsuleThinkingLive, capsuleToolsLive, live.text, capsuleRenderItems],
+	);
+	const capsuleFlowLive = capsuleLive.flow;
+	const capsuleLiveTailTarget = capsuleFlowLive ? capsuleRenderItems[capsuleRenderItems.length - 1] : undefined;
 	const liveCapsulesAttached = capsuleLiveTailTarget?.kind === "assistant-flow";
-	const showLiveCapsuleRow = mode === "capsule" && !liveCapsulesAttached && (Boolean(live.thinking) || standaloneLiveTools.length > 0);
+	// 正文下方单独成行的部分：正文开始输出后的工具胶囊；没有可跟随的胶囊流时（首条消息等）则是全部胶囊。
+	const capsuleRowThinking = capsuleLive.rowThinking;
+	const capsuleRowTools = capsuleLive.rowTools;
+	const showLiveCapsuleRow = mode === "capsule" && (capsuleRowThinking !== undefined || capsuleRowTools);
 	const composerMenuRows = useMemo<ComposerMenuRow[]>(() => {
 		if (!composerMenu) return [];
 		if (composerMenu.kind === "slash") {
@@ -2123,7 +2165,7 @@ export function ChatView({
 												key={item.id}
 												entryId={item.entry.id}
 												blocks={item.blocks}
-												live={item === capsuleLiveTailTarget ? capsuleLiveTail : undefined}
+												live={item === capsuleLiveTailTarget ? capsuleFlowLive : undefined}
 												copyMarkdown={item.copyMarkdown}
 												toolResults={toolResults}
 												toolDurations={toolDurations}
@@ -2233,8 +2275,8 @@ export function ChatView({
 									{/* ---- capsule mode live: inline auto-width pills (fallback when no preceding capsule flow, or below this step's streaming text) ---- */}
 									{showLiveCapsuleRow && (
 										<div className="capsule-row">
-											{live.thinking && <LiveThinkingCapsule startedAt={live.thinkingStartedAt} durationMs={live.thinkingMs} />}
-											{standaloneLiveTools.map((tool) => (
+											{capsuleRowThinking && <LiveThinkingCapsule startedAt={live.thinkingStartedAt} durationMs={live.thinkingMs} />}
+											{capsuleRowTools && standaloneLiveTools.map((tool) => (
 												<LiveToolCapsule
 													key={tool.callId}
 													name={tool.name}

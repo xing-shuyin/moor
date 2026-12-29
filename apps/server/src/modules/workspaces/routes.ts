@@ -66,6 +66,8 @@ export function registerWorkspaceRoutes(app: Express, workspaces: WorkspaceServi
 		return workspaces.browseLocalDirectories(input);
 	}));
 
+	app.get("/api/workspaces/local/ssh-keys", handle(async () => workspaces.listSshPrivateKeys()));
+
 	app.post("/api/workspaces/local/mkdir", handle(async (req) => {
 		const input = LocalMkdirInput.parse(req.body);
 		return workspaces.createLocalDirectory(input);

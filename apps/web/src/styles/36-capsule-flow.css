@@ -19,6 +19,14 @@
 	   text axis, exactly where prose starts. */
 	margin: 0 0 6px var(--chat-optical);
 }
+/* A pill with its side action (e.g. "关闭 bash") wraps as one unit: the button must never be pushed to a
+   row of its own, otherwise it collapses a whole line the moment the tool call finishes. */
+.capsule-unit {
+	display: inline-flex;
+	align-items: center;
+	max-width: 100%;
+	min-width: 0;
+}
 
 /* Expanded detail panels (tool / error / thinking / subagent): elevated surface (no left stripe), so an
    opened capsule reads as a distinct focused panel instead of plain prose, while the panel's left border

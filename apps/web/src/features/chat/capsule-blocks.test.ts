@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@app/protocol";
 import type { MessageEntryRef } from "../../quiet";
-import { buildCapsuleRenderItems } from "./capsule-blocks";
+import { buildCapsuleRenderItems, placeLiveCapsules } from "./capsule-blocks";
 
 function entry(id: string, message: ChatMessage, stableKey?: string): MessageEntryRef {
 	return { id, message, ...(stableKey ? { stableKey } : {}) };
@@ -59,5 +59,46 @@ describe("capsule flow key stability", () => {
 		const capsAfter = flowAfter.blocks[0]!;
 		if (capsAfter.kind !== "capsules") throw new Error("expected capsules");
 		expect(capsAfter.sources.map((s) => s.id)).toEqual(capsDuring.sources.map((s) => s.id));
+	});
+});
+
+describe("placeLiveCapsules", () => {
+	const thinking = { startedAt: 1 };
+	const tool = { callId: "call_1", name: "bash", state: "running" as const };
+
+	it("keeps the live thinking capsule in the flow once the step text starts streaming", () => {
+		// 落盘后 thinking 胶囊和前面的胶囊在同一条流里、正文在流之后，
+		// 所以正文流式输出期间不能把它挪到正文下面，否则落盘瞬间会再跳回去。
+		const placed = placeLiveCapsules({ thinking, tools: [], hasText: true, flowAvailable: true });
+		expect(placed.flow).toEqual({ thinking, tools: [] });
+		expect(placed.rowThinking).toBeUndefined();
+		expect(placed.rowTools).toBe(false);
+	});
+
+	it("keeps live tool capsules inline while the step has no text yet", () => {
+		const placed = placeLiveCapsules({ thinking, tools: [tool], hasText: false, flowAvailable: true });
+		expect(placed.flow).toEqual({ thinking, tools: [tool] });
+		expect(placed.rowTools).toBe(false);
+	});
+
+	it("drops tool capsules started after the text into their own row", () => {
+		const placed = placeLiveCapsules({ thinking, tools: [tool], hasText: true, flowAvailable: true });
+		expect(placed.flow).toEqual({ thinking, tools: [] });
+		expect(placed.rowThinking).toBeUndefined();
+		expect(placed.rowTools).toBe(true);
+	});
+
+	it("falls back to the separate row when there is no capsule flow to follow", () => {
+		const placed = placeLiveCapsules({ thinking, tools: [tool], hasText: false, flowAvailable: false });
+		expect(placed.flow).toBeUndefined();
+		expect(placed.rowThinking).toBe(thinking);
+		expect(placed.rowTools).toBe(true);
+	});
+
+	it("returns nothing to render when nothing is live", () => {
+		const placed = placeLiveCapsules<unknown, typeof tool>({ tools: [], hasText: false, flowAvailable: true });
+		expect(placed.flow).toBeUndefined();
+		expect(placed.rowThinking).toBeUndefined();
+		expect(placed.rowTools).toBe(false);
 	});
 });

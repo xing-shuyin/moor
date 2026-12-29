@@ -34,7 +34,7 @@ Usage: install.sh [options]
   --host <addr>        Listen host (default: 127.0.0.1)
   --workspace <dir>    Default workspace directory (default: $HOME)
   --from <binary>      Install from a local binary instead of downloading
-  --no-pty             Skip pre-installing node-pty into runtime (local PTY disabled)
+  --no-pty             Accepted for compatibility (node-pty is bundled in the binary)
   --no-magpie          Skip magpie detection / automatic installation prompt
   --no-service         Install binary and config without starting a system service
   -h, --help           Show this help
@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
 		--host) HOST="$2"; shift 2 ;;
 		--workspace) WORKSPACE="$2"; shift 2 ;;
 		--from) FROM_BINARY="$2"; shift 2 ;;
-		--no-pty) INSTALL_PTY=0; shift ;;
+		--no-pty) INSTALL_PTY=0; shift ;;  # legacy flag: node-pty now ships inside the binary
 		--no-magpie) INSTALL_MAGPIE=0; shift ;;
 		--no-service) SKIP_SERVICE=1; shift ;;
 		-h|--help) usage; exit 0 ;;
@@ -201,11 +201,9 @@ SMOKE_OUT=$(APP_DATA_DIR="$BASE_DIR/.smoke-data" APP_PORT=0 "$TARGET" --version 
 }
 rm -rf "$BASE_DIR/.smoke-data"
 
-if [ "$INSTALL_PTY" = "1" ] && command -v npm >/dev/null 2>&1; then
-	echo "[install] Installing optional local terminal module (node-pty)..."
-	(cd "$RUNTIME_DIR" && npm install --no-save --omit=dev --no-audit --no-fund node-pty >/dev/null 2>&1) || \
-		echo "[install] Warning: node-pty install skipped/failed (local PTY may be unavailable)."
-fi
+# Local terminal (node-pty) is embedded in the binary and extracted to
+# $DATA_DIR/runtime/pty at first run — no npm or Xcode CLT needed here. If an older
+# runtime dir already carries a node-pty install, the bundled copy still takes priority.
 
 ENV_FILE="$BASE_DIR/env"
 cat > "$ENV_FILE" <<EOF

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -15,6 +15,7 @@ function loadNodePty(): PtyModule {
 	try {
 		const require = createRequire(import.meta.url);
 		const candidates = [
+			process.env.MOOR_PTY_ROOT,
 			process.env.MOOR_RUNTIME_DIR,
 			join(dirname(process.execPath), "runtime"),
 			join(process.cwd(), "runtime"),
@@ -71,7 +72,16 @@ function chooseLocalShell(): { file: string; args: string[] } {
 		if (pwsh) return { file: pwsh, args: ["-NoLogo"] };
 		return { file: env.ComSpec || "cmd.exe", args: [] };
 	}
-	const shell = env.SHELL?.trim() || (existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh");
+	// launchd (macOS installed app) does not export SHELL, so fall back to the passwd login shell.
+	const loginShell = (() => {
+		try {
+			return userInfo().shell?.trim() || "";
+		} catch {
+			return "";
+		}
+	})();
+	const shell =
+		env.SHELL?.trim() || (loginShell && existsSync(loginShell) ? loginShell : "") || (existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh");
 	return { file: shell, args: ["-l"] };
 }
 

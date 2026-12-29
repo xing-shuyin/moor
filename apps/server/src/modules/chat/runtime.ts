@@ -816,7 +816,8 @@ export class ChatRuntime {
 				memory: this.deps.memory,
 			});
 
-			const enabledSkills = prompt.enabledSkills;
+			// 停用的技能只是不进提示词清单；`skill` 工具仍可加载（斜杠命令也照常可用）。
+			const skills = prompt.skills;
 			// Live task-plan state for this turn: mirrored from the stored checklist, updated whenever
 			// todo_write runs (including inside codemode) so the model gets a throttled stale-plan
 			// reminder and the UI receives an immediate todos_updated event.
@@ -852,7 +853,7 @@ export class ChatRuntime {
 							...prompt.promptSections,
 						]
 					: prompt.promptSections,
-				skills: enabledSkills,
+				skills,
 				linkHop: prepared.link ? prepared.link.hop + 1 : 0,
 				acp: this.deps.acp ?? null,
 				mcp: this.deps.mcp,

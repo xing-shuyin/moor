@@ -735,12 +735,13 @@ export class SubagentManager implements SubagentFacade {
 
 		let sessionRef: AgentSession | null = null;
 		const deferred = resolveDeferredPolicy(settings, { exclude: SUBAGENT_UNAVAILABLE_TOOLS });
-		const enabledSkills = prompt.enabledSkills;
+		// 停用的技能只是不进提示词清单；子代理的 `skill` 工具仍可加载。
+		const skills = prompt.skills;
 		const hostTools: SessionHostToolOptions = {
 			skill: {
-				list: async () => enabledSkills.map((s) => ({ name: s.name, description: s.description })),
+				list: async () => skills.map((s) => ({ name: s.name, description: s.description })),
 				read: async (name) => {
-					const skill = enabledSkills.find((s) => s.name === name);
+					const skill = skills.find((s) => s.name === name);
 					if (!skill) return null;
 					return {
 						name: skill.name,

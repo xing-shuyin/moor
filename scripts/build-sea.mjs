@@ -20,7 +20,9 @@
  * Cross-building notes:
  *   postject is pure JS/WASM and injects blobs into ELF/Mach-O/PE regardless of host OS.
  *   Business code is pure JS + built-in node:sqlite (no native addons inside the SEA blob).
- *   node-pty is loaded externally on the target machine (see scripts/install.sh).
+ *   node-pty (local terminal PTY) is loaded externally, so its JS + the platform prebuild
+ *   (pty.node / spawn-helper / conpty) is embedded per target and extracted at runtime
+ *   (see apps/server/src/runtime-sea.ts). One blob per platform-arch, because prebuilds differ.
  *   macOS binaries built on non-mac hosts are ad-hoc re-signed by install.sh after download.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -81,6 +83,38 @@ function collectFiles(dir, base = dir) {
 		else out.push(path.relative(base, full).split(path.sep).join("/"));
 	}
 	return out.sort();
+}
+
+/**
+ * Collect node-pty package files for a target: the pure-JS loader (lib/*.js) plus the
+ * matching prebuild (pty.node / spawn-helper / conpty) — extracted at runtime so the
+ * installed binary has a working local terminal without npm or build tools.
+ */
+function collectPtyAssets(entry) {
+	const pkgDir = path.join(ROOT, "node_modules", "node-pty");
+	const assets = {};
+	if (!fs.existsSync(path.join(pkgDir, "package.json"))) {
+		console.warn("[sea] node-pty not installed — local terminal will be unavailable in the built binary.");
+		return assets;
+	}
+	assets["pty/package.json"] = path.join(pkgDir, "package.json");
+	const libDir = path.join(pkgDir, "lib");
+	for (const rel of collectFiles(libDir)) {
+		// *.test.js pulls dev-only deps (ps-list), *.map/*.d.ts are dead weight in the blob.
+		if (!rel.endsWith(".js") || rel.endsWith(".test.js")) continue;
+		assets[`pty/lib/${rel}`] = path.join(libDir, rel);
+	}
+	const prebuildKey = `${entry.platform}-${entry.arch}`;
+	const prebuildDir = path.join(pkgDir, "prebuilds", prebuildKey);
+	const prebuilds = collectFiles(prebuildDir);
+	if (!prebuilds.length) {
+		console.warn(`[sea] node-pty has no prebuild for ${prebuildKey} — local terminal will need a system build.`);
+	}
+	for (const rel of prebuilds) {
+		if (rel.endsWith(".pdb") || rel.endsWith(".map")) continue;
+		assets[`pty/prebuilds/${prebuildKey}/${rel}`] = path.join(prebuildDir, rel);
+	}
+	return assets;
 }
 
 function postjectCliPath() {
@@ -226,23 +260,34 @@ async function main() {
 		assets[`web/${rel}`] = path.join(webDist, rel);
 	}
 
-	const seaConfig = {
-		main: bundlePath,
-		output: path.join(stageDir, "sea-prep.blob"),
-		assets,
-		disableExperimentalSEAWarning: true,
-		useCodeCache: false,
+	// One blob per platform-arch: the embedded node-pty prebuild differs per target.
+	const blobCache = new Map();
+	const ensureBlob = (entry) => {
+		const key = `${entry.platform}-${entry.arch}`;
+		const cached = blobCache.get(key);
+		if (cached) return cached;
+		const targetAssets = { ...assets, ...collectPtyAssets(entry) };
+		const blobPath = path.join(stageDir, `sea-prep-${key}.blob`);
+		const seaConfig = {
+			main: bundlePath,
+			output: blobPath,
+			assets: targetAssets,
+			disableExperimentalSEAWarning: true,
+			useCodeCache: false,
+		};
+		const seaConfigPath = path.join(stageDir, `sea-config-${key}.json`);
+		fs.writeFileSync(seaConfigPath, JSON.stringify(seaConfig, null, 2));
+		console.log(`[sea] Generating SEA blob for ${key}...`);
+		run(process.execPath, ["--experimental-sea-config", seaConfigPath]);
+		blobCache.set(key, blobPath);
+		return blobPath;
 	};
-	const seaConfigPath = path.join(stageDir, "sea-config.json");
-	fs.writeFileSync(seaConfigPath, JSON.stringify(seaConfig, null, 2));
-
-	console.log("[sea] Generating SEA blob...");
-	run(process.execPath, ["--experimental-sea-config", seaConfigPath]);
 
 	const sums = [];
 	const pjCli = postjectCliPath();
 
 	for (const entry of targets) {
+		const seaBlobPath = ensureBlob(entry);
 		const isCurrent = entry.platform === process.platform && entry.arch === process.arch;
 		const ext = entry.platform === "win32" ? ".exe" : "";
 		const outName = `moor-${entry.platform}-${entry.arch}${ext}`;
@@ -262,7 +307,7 @@ async function main() {
 		const pjArgs = [
 			outPath,
 			"NODE_SEA_BLOB",
-			seaConfig.output,
+			seaBlobPath,
 			"--sentinel-fuse",
 			"NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
 		];

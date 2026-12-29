@@ -38,7 +38,7 @@ export const BUILTIN_TOOL_DESCRIPTIONS = {
 	start_conversation:
 		"Create a new visible conversation in a workspace with an initial message. Optionally wait for its first reply.",
 	skill:
-		"Load the full instructions of an enabled skill by name (or list available skills when called without a name).",
+		"Load the full instructions of a skill by name (or list available skills when called without a name).",
 	todo_write:
 		"Replace the conversation's task checklist with the given items (pending / in_progress / completed). Use it for multi-step work and keep it current as you go: send the full updated list whenever an item starts or finishes, keep at most one item in_progress, and clear it with an empty list when the work is done or abandoned. The user sees the list above the composer.",
 	claim_files:

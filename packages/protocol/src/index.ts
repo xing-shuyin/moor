@@ -229,7 +229,19 @@ export interface LocalDirectoryListing {
 	/** Parent directory; "" (the Windows drives view) for a drive root, null only in the drives view or POSIX "/". */
 	parent: string | null;
 	directories: BrowseDirectoryEntry[];
+	files: BrowseDirectoryEntry[];
 	roots: { name: string; path: string }[];
+}
+
+/** Candidate local SSH private keys discovered under ~/.ssh. */
+export interface SshPrivateKeyCandidate {
+	name: string;
+	path: string;
+}
+
+export interface SshPrivateKeyList {
+	directory: string;
+	keys: SshPrivateKeyCandidate[];
 }
 
 export interface FileEntry {

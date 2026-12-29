@@ -33,8 +33,10 @@ export interface PreparedSessionPrompt {
 	readonly promptContext: WorkspacePromptContext;
 	/** Final prompt sections in display order: prefix → profile/workspace/context/skills → memory. */
 	readonly promptSections: readonly PromptSection[];
-	/** Skills enabled for this session (disabled skills removed); used by the `skill` tool. */
+	/** Skills listed in the prompt's skill section (disabled skills removed). */
 	readonly enabledSkills: readonly DiscoveredSkill[];
+	/** 全部已发现技能（含被停用的）：`disabledSkills` 只影响提示词里的技能清单，`skill` 工具与技能斜杠命令仍可加载。 */
+	readonly skills: readonly DiscoveredSkill[];
 }
 
 /**
@@ -65,5 +67,6 @@ export async function prepareSessionPrompt(input: SessionPromptInput): Promise<P
 		promptContext,
 		promptSections: [...(input.prefixSections ?? []), ...baseSections, ...memorySections],
 		enabledSkills: promptContext.skills.filter((s) => !settings.disabledSkills.includes(s.name)),
+		skills: promptContext.skills,
 	};
 }

@@ -106,6 +106,8 @@ describe("prepareSessionPrompt", () => {
 		expect(skills.content).not.toContain("beta");
 
 		expect(prepared.enabledSkills.map((skill) => skill.name)).toEqual(["alpha"]);
+		// 停用的技能只是不进提示词清单：`skill` 工具（和技能斜杠命令）仍拿到全部技能。
+		expect(prepared.skills.map((skill) => skill.name).sort()).toEqual(["alpha", "beta"]);
 		expect(prepared.promptContext.skills.map((skill) => skill.name).sort()).toEqual(["alpha", "beta"]);
 	});
 

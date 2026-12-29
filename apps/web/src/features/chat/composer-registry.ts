@@ -12,6 +12,8 @@ export interface SlashCommandActions {
 	setPermission?: (permission: ConversationPermission) => Promise<void> | void;
 	/** Returns false when there was nothing to copy (input stays editable). */
 	copyLastAssistant?: () => Promise<boolean | void> | boolean | void;
+	/** Sends `text` as the next turn (used by skill commands); returns false when it cannot be sent. */
+	sendPrompt?: (text: string) => Promise<boolean | void> | boolean | void;
 	showHelp?: () => void;
 }
 
