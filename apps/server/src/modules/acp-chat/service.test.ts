@@ -175,7 +175,7 @@ describe("AcpChatService", () => {
 			supported: true,
 			agent: "claude",
 			currentModel: "auto/deepseek-v4.1-flash",
-			models: [{ id: "auto/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", provider: "auto" }],
+			models: [{ id: "auto/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", provider: "auto", free: false }],
 		});
 		expect((await service.magpieAgent("agy")).supported).toBe(false);
 

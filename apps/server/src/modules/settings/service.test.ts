@@ -24,6 +24,7 @@ describe("SettingsService prompt profiles", () => {
 			"builtin:explanatory",
 			"builtin:learning",
 			"builtin:proactive",
+			"builtin:dsh-purge",
 		]);
 		expect(settings.promptProfiles.every((p) => p.context.autoCompact)).toBe(true);
 	});
@@ -40,6 +41,7 @@ describe("SettingsService prompt profiles", () => {
 	it("switches active profile, keeps built-ins and saves custom profiles + context strategy", async () => {
 		const service = new SettingsService(await tempDirWithSettings(undefined));
 		const initial = await service.get();
+		const builtinConcisePrompt = initial.promptProfiles.find((p) => p.id === "builtin:concise")!.systemPrompt;
 		const customProfiles = [
 			...initial.promptProfiles.map((p) =>
 				p.id === "builtin:concise"
@@ -62,8 +64,9 @@ describe("SettingsService prompt profiles", () => {
 		const reloaded = await service.get();
 		expect(reloaded.activePromptProfileId).toBe("pf_mine");
 		expect(reloaded.promptProfiles.find((p) => p.id === "pf_mine")?.systemPrompt).toBe("My prompt.");
+		// Built-in profiles keep their source systemPrompt; only context overrides are applied.
 		const concise = reloaded.promptProfiles.find((p) => p.id === "builtin:concise")!;
-		expect(concise.systemPrompt).toBe("Edited concise.");
+		expect(concise.systemPrompt).toBe(builtinConcisePrompt);
 		expect(concise.context.autoCompact).toBe(false);
 		expect(concise.context.compactThreshold).toBe(0.65);
 		expect(concise.context.keepRecentMessages).toBe(10);
