@@ -135,7 +135,7 @@ else
 	DOWNLOAD_FILE="$BASE_DIR/download.pkg.tmp"
 	echo "[install] Downloading $URL ..."
 	if command -v curl >/dev/null 2>&1; then
-		if ! curl -fSL --retry 3 -o "$DOWNLOAD_FILE" "$URL"; then
+		if ! curl -fSL --retry 5 --retry-all-errors --retry-delay 2 -o "$DOWNLOAD_FILE" "$URL"; then
 			echo "[install] Archive not found, falling back to uncompressed binary $BARE_NAME ..."
 			ARCHIVE_NAME="$BARE_NAME"
 			URL="$REPO_URL/$ARCHIVE_NAME"
