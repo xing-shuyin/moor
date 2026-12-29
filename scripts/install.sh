@@ -107,10 +107,21 @@ if [ "$PLATFORM" = "linux" ] && ldd --version 2>&1 | grep -qi musl; then
 fi
 
 TARGET="$BIN_DIR/moor"
-# Stop old instance before overwriting the binary / restarting service so updates apply cleanly.
+# Stop old instance AND unload launchd service BEFORE overwriting/signing the binary.
+# (Must not rely on $BIN_DIR/moorctl: older releases did not ship it, and codesigning a running
+# binary on macOS causes the kernel to SIGKILL it on launch.)
+if [ "$PLATFORM" = "darwin" ]; then
+	UID_NUM=$(id -u)
+	launchctl bootout "gui/$UID_NUM/com.moor.server" >/dev/null 2>&1 || true
+	[ -f "$HOME/Library/LaunchAgents/com.moor.server.plist" ] && \
+		launchctl unload "$HOME/Library/LaunchAgents/com.moor.server.plist" >/dev/null 2>&1 || true
+elif command -v systemctl >/dev/null 2>&1 && [ -f "$HOME/.config/systemd/user/moor.service" ]; then
+	systemctl --user stop moor >/dev/null 2>&1 || true
+fi
 if [ -f "$BIN_DIR/moorctl" ]; then
 	"$BIN_DIR/moorctl" stop >/dev/null 2>&1 || true
 fi
+pkill -f "$TARGET start" >/dev/null 2>&1 || true
 
 if [ -n "$FROM_BINARY" ]; then
 	echo "[install] Copying local binary: $FROM_BINARY -> $TARGET"
@@ -180,11 +191,15 @@ else
 	fi
 fi
 
-# Smoke-test the binary before registering a service.
-if ! "$TARGET" --version >/dev/null 2>&1; then
-	echo "[install] ERROR: installed binary cannot run on this machine: $TARGET" >&2
+# Smoke-test the binary before registering a service (use isolated data dir, surface real errors).
+SMOKE_OUT=$(APP_DATA_DIR="$BASE_DIR/.smoke-data" APP_PORT=0 "$TARGET" --version 2>&1) || {
+	RC=$?
+	echo "[install] ERROR: installed binary failed smoke test (exit $RC): $TARGET" >&2
+	echo "$SMOKE_OUT" >&2
+	echo "[install] Try running manually: codesign --sign - --force $TARGET && $TARGET --version" >&2
 	exit 1
-fi
+}
+rm -rf "$BASE_DIR/.smoke-data"
 
 if [ "$INSTALL_PTY" = "1" ] && command -v npm >/dev/null 2>&1; then
 	echo "[install] Installing optional local terminal module (node-pty)..."
