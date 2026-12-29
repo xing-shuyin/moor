@@ -4,7 +4,7 @@ import { DEFAULT_APP_NAME, LEGACY_APP_NAMES, normalizeAppName } from "@app/proto
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.1";
 
 export interface AppConfig {
 	readonly appName: string;

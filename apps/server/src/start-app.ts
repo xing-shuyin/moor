@@ -38,6 +38,8 @@ import { TodoService, registerTodoRoutes } from "./modules/todos/index.js";
 import { WorkspaceService, registerWorkspaceRoutes } from "./modules/workspaces/index.js";
 import { registerTerminalRoutes } from "./modules/terminal/routes.js";
 import { ServiceRestartManager } from "./modules/terminal/restart.js";
+import { UpdateService } from "./modules/update/service.js";
+import { registerUpdateRoutes } from "./modules/update/routes.js";
 
 
 export interface StartAppOptions {
@@ -244,6 +246,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		registerBgTaskRoutes(app, bgTasks);
 		registerSettingsRoutes(app, { settings, workspaces, mcp, acp, memory, auth: accessAuth });
 		registerTerminalRoutes(app, { settings, workspaces, restart: restartManager, dataDir: config.dataDir });
+		registerUpdateRoutes(app, { update });
 	};
 	const rootHere = dirname(fileURLToPath(import.meta.url));
 	const restartManager = new ServiceRestartManager({
@@ -252,6 +255,8 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		taskName: process.env.APP_SERVICE_TASK || "MoorServer",
 		port: config.port,
 	});
+	// 安装版自更新：每 15 分钟检查一次，检测到新版本后由前端「更新」按钮触发后台安装并自动重启。
+	const update = new UpdateService({ dataDir: config.dataDir, events, restart: restartManager });
 	const app = createHttpApp({
 		webDist: config.webDist,
 		appName: config.appName,
@@ -301,6 +306,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		void magpie.init();
 		void magpieWeb.start();
 		void acp.init().catch((error) => console.warn(`[app] ACP component unavailable: ${error instanceof Error ? error.message : String(error)}`));
+		update.start();
 	}
 
 	let closePromise: Promise<void> | null = null;
@@ -316,6 +322,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 			closeServer?.call(server);
 			// 插件回收必须在 MCP/WS/会话关闭之前执行
 			await plugins.disposeAll().catch(() => {});
+			update.stop();
 			hub.close();
 			terminals.shutdown();
 			mcp.shutdown();

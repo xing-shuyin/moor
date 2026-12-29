@@ -53,6 +53,7 @@ tail -f ~/.moor/logs/server.log ~/.moor/logs/server-error.log
 ```
 
 - **Linux 补充**：若使用 `systemctl --user`，退出登录后仍需常驻则执行一次 `sudo loginctl enable-linger $USER`。
+- **自动更新**：安装版服务每 15 分钟检查一次 GitHub Release（`GET /api/system/update` 可查状态）。检测到新版本后，顶栏会出现「更新」按钮；点击后服务在后台下载对应平台的压缩包、校验 `SHA256SUMS`、解包替换 `~/.moor/bin/moor`（macOS 自动重新 ad-hoc 签名）、用隔离数据目录做 `--version` 自检，成功后自动重启服务，页面在 pid 变化后自动刷新。源码模式（非 SEA 二进制）只提示有新版本，不会自动替换。相关环境变量：`MOOR_UPDATE_REPO`（默认 `xing-shuyin/moor`）、`MOOR_RELEASE_URL`（默认 `https://github.com/<repo>/releases/latest/download`）。
 - **magpie 检测**：安装脚本会检查 `MAGPIE_BIN`、`~/.local/bin/magpie`、`/opt/homebrew/bin/magpie`、`/usr/local/bin/magpie` 及 `PATH`；未找到时，交互式终端会询问是否自动运行官方脚本（`curl -fsSL https://usemagpie.ai/install.sh | sh`）。管道非交互安装默认只提示、不静默下载；可用 `MOOR_INSTALL_MAGPIE=1 curl ... | sh -s -- --port 6767` 显式自动安装，或用 `--no-magpie` 跳过。Moor 本体不依赖 magpie 也能启动，之后可在设置页或 API `POST /api/magpie/install` 安装。
 
 ### 方式二：从源码运行（开发）

@@ -46,6 +46,7 @@ describe("WebSocket event delivery scopes", () => {
 			"plugin",
 			"schedules",
 			"subagent",
+			"update",
 		]);
 	});
 });

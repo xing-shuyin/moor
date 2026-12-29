@@ -1,4 +1,5 @@
 import type { SlotEntry } from "../../slots";
+import { UpdateButton } from "../../features/update/UpdateButton";
 import { Icon } from "../Icon";
 
 export interface TopBarSlotParams {
@@ -58,6 +59,13 @@ export function topBarSlotEntries(params: TopBarSlotParams): SlotEntry[] {
 					},
 				]
 			: []),
+		{
+			id: "topbar.update",
+			slot: "topbar.primary",
+			align: "end",
+			order: 4,
+			render: () => <UpdateButton />,
+		},
 		{
 			id: "topbar.bg-tasks",
 			slot: "topbar.primary",

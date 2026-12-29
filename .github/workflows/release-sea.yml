@@ -38,6 +38,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # 安装版自更新按 release tag 与二进制内的 APP_VERSION 比较，二者必须一致，否则会反复提示更新。
+      - name: Verify release tag matches package.json version
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$PKG_VERSION" ]; then
+            echo "::error::Release tag '$TAG' does not match package.json version 'v$PKG_VERSION'"
+            exit 1
+          fi
+
       # Cross-compile all 5 targets on a single Linux runner:
       # SEA business bundle is pure JS + node:sqlite (built into Node), and postject
       # can inject blobs into ELF / Mach-O / PE binaries from any host OS.

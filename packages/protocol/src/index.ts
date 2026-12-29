@@ -856,6 +856,7 @@ export type ServerEvent =
 	| ({ channel: "chat" } & ChatEvent)
 	| { channel: "magpie"; type: "status_changed" }
 	| { channel: "schedules"; type: "changed" }
+	| { channel: "update"; type: "status_changed" }
 	| { channel: "interaction"; conversationId: string; interaction: InteractionView }
 	| { channel: "subagent"; parentConversationId: string; subagent: SubagentRun }
 	| { channel: "links"; conversationId: string; type: "changed"; peerConversationId?: string }

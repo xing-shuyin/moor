@@ -1,0 +1,67 @@
+/* ------------------------------ Top bar 更新按钮 + 更新弹窗 ------------------------------ */
+.update-btn { gap: 4px; }
+.update-btn.active { color: var(--accent); }
+.update-btn-label {
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.update-body { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.update-versions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-dim);
+	font-size: 12.5px;
+}
+.update-versions strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.update-step {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--surface-2, rgba(255, 255, 255, 0.04));
+	color: var(--text-dim);
+}
+.update-step.error { color: var(--danger, #e5534b); }
+.update-error { margin-top: 4px; word-break: break-word; }
+.update-progress {
+	height: 4px;
+	border-radius: 999px;
+	background: var(--surface-2, rgba(255, 255, 255, 0.08));
+	overflow: hidden;
+}
+.update-progress-bar {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--accent);
+	transition: width 0.3s ease;
+}
+.update-notes-title { margin-bottom: 4px; color: var(--text-dim); font-weight: 600; }
+.update-notes pre {
+	max-height: 190px;
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--surface-2, rgba(255, 255, 255, 0.04));
+	color: var(--text-dim);
+	font-family: inherit;
+	font-size: 12px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	word-break: break-word;
+	overflow-y: auto;
+}
+.update-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	color: var(--text-faint);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+.update-hint { color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
+.update-link a { color: var(--accent); font-size: 11.5px; text-decoration: none; }
+.update-link a:hover { text-decoration: underline; }
+.update-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.update-foot-right { display: flex; align-items: center; gap: 8px; }
