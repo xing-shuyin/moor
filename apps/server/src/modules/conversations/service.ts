@@ -12,7 +12,7 @@ import type {
 } from "@app/protocol";
 import type { TranscriptEntry } from "@app/engine";
 import { newId } from "../../infra/ids.js";
-import { badRequest, notFound } from "../../infra/errors.js";
+import { badRequest, HttpError, notFound } from "../../infra/errors.js";
 import type { AppDatabase } from "../../infra/db/database.js";
 import {
 	TranscriptRepository,
@@ -42,7 +42,7 @@ export class ConversationsService {
 		this.deleteListeners.add(listener);
 	}
 
-	async list(options: { workspaceId?: string; limit?: number; excludeArchived?: boolean } = {}): Promise<ConversationSummary[]> {
+	async list(options: { workspaceId?: string; limit?: number; excludeArchived?: boolean; kind?: "main" | "acp" | "all" } = {}): Promise<ConversationSummary[]> {
 		return this.transcripts.listConversationSummaries(new Set(), options);
 	}
 
@@ -121,7 +121,7 @@ export class ConversationsService {
 
 	/** Metadata only (no transcript reads): used by import de-duplication and similar lookups. */
 	async listMeta(): Promise<Conversation[]> {
-		const rows = this.db.prepare("SELECT * FROM conversations").all() as Array<Record<string, unknown>>;
+		const rows = this.db.prepare("SELECT * FROM conversations WHERE kind = 'main' OR kind IS NULL").all() as Array<Record<string, unknown>>;
 		return rows.map((row) => rowToConversation(row));
 	}
 
@@ -189,6 +189,7 @@ export class ConversationsService {
 	async update(id: string, input: UpdateConversationInput): Promise<Conversation> {
 		return this.db.transaction(() => {
 			const existing = this.requireSync(id);
+			const isAcp = existing.kind === "acp";
 			const next: Conversation = { ...existing };
 			if (input.title !== undefined) next.title = input.title;
 			if (input.model !== undefined) next.model = input.model;
@@ -199,7 +200,7 @@ export class ConversationsService {
 			}
 			if (input.archived === true) next.archivedAt = existing.archivedAt ?? Date.now();
 			else if (input.archived === false) delete next.archivedAt;
-			if (input.title !== undefined || input.model !== undefined || input.permission !== undefined) next.updatedAt = Date.now();
+			if (input.title !== undefined || (!isAcp && (input.model !== undefined || input.permission !== undefined))) next.updatedAt = Date.now();
 			this.db
 				.prepare("UPDATE conversations SET title = ?, model = ?, permission = ?, archived_at = ?, updated_at = ?, extra_system_prompt = ? WHERE id = ?")
 				.run(next.title, next.model, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.archivedAt ?? null, next.updatedAt, next.extraSystemPrompt ?? null, id);
@@ -230,7 +231,7 @@ export class ConversationsService {
 	}
 
 	async fork(id: string, input: ForkConversationInput): Promise<Conversation> {
-		const source = await this.require(id);
+		const source = await this.requireMain(id);
 		const hasEntries = this.transcripts.getBranchMessageEntries(id).length > 0 || this.transcripts.getTranscriptRow(id)?.entry_count;
 		if (!hasEntries) throw badRequest("Nothing to fork yet");
 		const now = Date.now();
@@ -263,6 +264,18 @@ export class ConversationsService {
 
 	async require(id: string): Promise<Conversation> {
 		return this.requireSync(id);
+	}
+
+	/** Require an engine ("main") conversation; rejects ACP rows so engine paths never run on them. */
+	async requireMain(id: string): Promise<Conversation> {
+		const meta = this.requireSync(id);
+		if (meta.kind === "acp") throw new HttpError(400, "ACP conversations cannot run on the main engine", "not_main_conversation");
+		return meta;
+	}
+
+	isMainSync(id: string): boolean {
+		const row = this.db.prepare("SELECT kind FROM conversations WHERE id = ?").get(id) as { kind?: string } | undefined;
+		return Boolean(row && row.kind !== "acp");
 	}
 
 	private requireSync(id: string): Conversation {

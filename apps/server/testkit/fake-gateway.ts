@@ -80,6 +80,8 @@ export function toProtocolModel(raw: Partial<MagpieModel> & { id: string }): Mag
 		reasoning: raw.reasoning ?? true,
 		reasoningLevels: raw.reasoningLevels ?? ["off", "low", "medium", "high"],
 		inputModalities: raw.inputModalities ?? ["text", "image"],
+		...(raw.free !== undefined ? { free: raw.free } : {}),
+		...(raw.pricing !== undefined ? { pricing: raw.pricing } : {}),
 	};
 }
 
@@ -154,6 +156,18 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}): Promis
 					reasoning: m.reasoning,
 					reasoning_levels: m.reasoningLevels,
 					modalities: { input: m.inputModalities, output: ["text"] },
+					...(m.free !== undefined ? { free: m.free } : {}),
+					// magpie publishes per-token USD prices as strings under snake_case keys
+					...(m.pricing
+						? {
+								pricing: {
+									...(m.pricing.prompt !== undefined ? { prompt: String(m.pricing.prompt) } : {}),
+									...(m.pricing.completion !== undefined ? { completion: String(m.pricing.completion) } : {}),
+									...(m.pricing.cacheRead !== undefined ? { input_cache_read: String(m.pricing.cacheRead) } : {}),
+									...(m.pricing.cacheWrite !== undefined ? { input_cache_write: String(m.pricing.cacheWrite) } : {}),
+								},
+							}
+						: {}),
 				})),
 			}));
 			return;

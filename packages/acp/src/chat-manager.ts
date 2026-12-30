@@ -10,6 +10,7 @@ import { GatewayError, errorMessage } from "./errors.js";
 import type { RunOutcome } from "./runner.js";
 import { normalizeChatConfigOptions } from "./session-config.js";
 import { JsonStore } from "./store.js";
+import type { ChatPersistence } from "./chat-persistence.js";
 import type {
 	AcpChatRecord,
 	ApprovalOption,
@@ -30,6 +31,8 @@ export interface CreateChatInput {
 	/** Omit to pre-create the session (start worker + session/new) without running a first turn. */
 	prompt?: string;
 	cwd?: string;
+	/** Optional host project (workspace) id for unified sidebar grouping. */
+	workspaceId?: string;
 	/** Optional per-chat turn timeout override (ms); defaults to config.limits.taskTimeoutMs. */
 	timeoutMs?: number;
 	/** Optional permission policy override for this chat; defaults to the profile's permissionPolicy. */
@@ -51,6 +54,8 @@ export interface ChatManagerOptions {
 	chatBridge?: { baseUrl: () => string | null; registerToken: (chatId: string) => string };
 	/** Invoked when a turn with a replyTo target completes successfully (or errors). */
 	onTurnReply?: (chat: AcpChatRecord, turn: ChatTurnRecord, target: ChatReplyTarget) => void | Promise<void>;
+	/** Optional host persistence (e.g. SQLite). When set, chats.json is not read or written. */
+	persistence?: ChatPersistence;
 }
 
 interface ActiveTurnState {
@@ -128,12 +133,15 @@ export class ChatManager {
 	private readonly activeTurns = new Map<string, ActiveTurnState>();
 	private readonly steeringTurns = new Set<string>();
 	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
-	private readonly store: JsonStore<AcpChatRecord[]>;
-	private readonly home: string;
+	private readonly store: JsonStore<AcpChatRecord[]> | null;
+	private readonly persistence?: ChatPersistence;
+	private readonly dirtyIds = new Set<string>();
+	private readonly deletedIds = new Set<string>();
 	private readonly workerFactory: (options: StartChatWorkerOptions) => ChatWorkerHandle;
 	private readonly chatBridge?: ChatManagerOptions["chatBridge"];
 	private readonly onTurnReply?: ChatManagerOptions["onTurnReply"];
 	private saveTimer: NodeJS.Timeout | null = null;
+	private saveChain: Promise<void> = Promise.resolve();
 	private initialized = false;
 	private shuttingDown = false;
 
@@ -142,15 +150,15 @@ export class ChatManager {
 		home = defaultHome(),
 		options: ChatManagerOptions = {},
 	) {
-		this.home = home;
 		this.workerFactory = options.workerFactory ?? startAcpChatWorker;
 		this.chatBridge = options.chatBridge;
 		this.onTurnReply = options.onTurnReply;
-		this.store = new JsonStore<AcpChatRecord[]>(resolve(home, "chats.json"), () => []);
+		this.persistence = options.persistence;
+		this.store = options.persistence ? null : new JsonStore<AcpChatRecord[]>(resolve(home, "chats.json"), () => []);
 	}
 
 	async init(): Promise<void> {
-		const saved = await this.store.read().catch((error) => {
+		const saved = await (this.persistence ? this.persistence.load() : this.store!.read()).catch((error) => {
 			console.warn(`[acp-gateway] failed to read chat ledger: ${errorMessage(error)}`);
 			return [] as AcpChatRecord[];
 		});
@@ -161,6 +169,8 @@ export class ChatManager {
 				const chat = this.normalizeStoredChat(raw, now);
 				if (!chat || this.chats.has(chat.id)) continue;
 				this.chats.set(chat.id, chat);
+				if (chat.permissionPolicy) this.chatPolicies.set(chat.id, chat.permissionPolicy);
+				if (chat.timeoutMs !== undefined) this.chatTimeouts.set(chat.id, chat.timeoutMs);
 				for (const turn of chat.turns) {
 					if (isTerminal(turn.status)) continue;
 					turn.status = "error";
@@ -187,6 +197,7 @@ export class ChatManager {
 		const status: TaskStatus = raw.status === "queued" || raw.status === "running" || raw.status === "done" || raw.status === "error" || raw.status === "cancelled" ? raw.status : "error";
 		const turn: ChatTurnRecord = {
 			id: raw.id,
+			...(asNumber(raw.seq) !== undefined && asNumber(raw.seq)! > 0 ? { seq: Math.floor(asNumber(raw.seq)!) } : {}),
 			prompt: asString(raw.prompt) ?? "",
 			status,
 			createdAt: asNumber(raw.createdAt) ?? now,
@@ -251,6 +262,10 @@ export class ChatManager {
 					.map((approval) => this.normalizeApproval(approval, raw.id as string))
 					.filter((approval): approval is ChatApprovalRecord => Boolean(approval))
 			: [];
+		// Ensure monotonic 1-based seq for paging (legacy records lack it).
+		turns.forEach((turn, index) => {
+			if (typeof turn.seq !== "number" || !Number.isFinite(turn.seq)) turn.seq = index + 1;
+		});
 		const chat: AcpChatRecord = {
 			id: raw.id,
 			agent: raw.agent,
@@ -261,6 +276,17 @@ export class ChatManager {
 			turns,
 			approvals,
 		};
+		const workspaceId = asString(raw.workspaceId);
+		if (workspaceId) chat.workspaceId = workspaceId;
+		if (raw.permissionPolicy === "ask" || raw.permissionPolicy === "allow" || raw.permissionPolicy === "deny") {
+			chat.permissionPolicy = raw.permissionPolicy;
+		}
+		const timeoutMs = asNumber(raw.timeoutMs);
+		if (timeoutMs !== undefined && timeoutMs > 0) chat.timeoutMs = timeoutMs;
+		const model = asString(raw.model);
+		if (model) chat.model = model;
+		const originConversationId = asString(raw.originConversationId);
+		if (originConversationId) chat.originConversationId = originConversationId;
 		const sessionId = asString(raw.sessionId);
 		const protocolVersion = asNumber(raw.protocolVersion);
 		const configOptions = normalizeChatConfigOptions(raw.configOptions);
@@ -278,6 +304,19 @@ export class ChatManager {
 		const chat = this.chats.get(chatId);
 		if (!chat) throw new GatewayError(404, `chat not found: ${chatId}`);
 		return chat;
+	}
+
+	private assignMissingSeqs(chat: AcpChatRecord): void {
+		let maxSeq = 0;
+		for (const turn of chat.turns) {
+			if (typeof turn.seq === "number" && turn.seq > maxSeq) maxSeq = turn.seq;
+		}
+		for (const turn of chat.turns) {
+			if (typeof turn.seq !== "number" || turn.seq <= 0) {
+				maxSeq += 1;
+				turn.seq = maxSeq;
+			}
+		}
 	}
 
 	private isBusy(chat: AcpChatRecord): boolean {
@@ -345,6 +384,10 @@ export class ChatManager {
 			cwd,
 			createdAt: now,
 			updatedAt: now,
+			...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+			...(policy !== undefined ? { permissionPolicy: policy } : {}),
+			...(timeoutMs !== undefined ? { timeoutMs } : {}),
+			...(input.model ? { model: input.model } : {}),
 			...(input.originConversationId ? { originConversationId: input.originConversationId } : {}),
 			turns: [],
 			approvals: [],
@@ -500,8 +543,56 @@ export class ChatManager {
 		this.chats.delete(chatId);
 		this.chatPolicies.delete(chatId);
 		this.chatTimeouts.delete(chatId);
+		this.dirtyIds.delete(chatId);
+		this.deletedIds.add(chatId);
 		this.scheduleSave();
 		return true;
+	}
+
+	/**
+	 * Drop an in-memory chat and close its worker WITHOUT writing to persistence.
+	 * Used when the host store has already cascade-deleted the rows (avoids re-upserting deleted rows).
+	 */
+	forgetChat(chatId: string): void {
+		const chat = this.chats.get(chatId);
+		if (chat) {
+			for (const turn of chat.turns) this.cancelPendingApprovalsForTurn(chat, turn);
+		}
+		const worker = this.workers.get(chatId);
+		if (worker) {
+			this.workers.delete(chatId);
+			worker.close();
+		}
+		for (const [id, state] of this.activeTurns) {
+			if (state.chatId === chatId) {
+				if (state.timeout) clearTimeout(state.timeout);
+				this.activeTurns.delete(id);
+			}
+		}
+		this.chats.delete(chatId);
+		this.chatPolicies.delete(chatId);
+		this.chatTimeouts.delete(chatId);
+		this.dirtyIds.delete(chatId);
+	}
+
+	/** Update display title from host metadata rename (without touching turns or starting a worker). */
+	renameChat(chatId: string, title: string): AcpChatRecord | null {
+		const chat = this.chats.get(chatId);
+		if (!chat) return null;
+		chat.title = title.trim().slice(0, 200) || chat.title;
+		chat.updatedAt = Date.now();
+		this.dirtyIds.add(chatId);
+		this.scheduleSave();
+		return chat;
+	}
+
+	/** Update workspace binding (host metadata move). */
+	setChatWorkspace(chatId: string, workspaceId: string): void {
+		const chat = this.chats.get(chatId);
+		if (!chat) return;
+		chat.workspaceId = workspaceId;
+		this.dirtyIds.add(chatId);
+		this.scheduleSave();
 	}
 
 	respondApproval(chatId: string, approvalId: string, input: RespondChatApprovalInput): AcpChatRecord {
@@ -563,6 +654,9 @@ export class ChatManager {
 			...(options.hops !== undefined ? { hops: options.hops } : {}),
 			...(options.mode ? { deliveryMode: options.mode } : {}),
 		};
+		this.assignMissingSeqs(chat);
+		const maxSeq = chat.turns.reduce((max, item) => Math.max(max, item.seq ?? 0), 0);
+		turn.seq = maxSeq + 1;
 		chat.turns.push(turn);
 		if (front) {
 			// Place before any other queued turns (but after completed/running ones).
@@ -751,6 +845,7 @@ export class ChatManager {
 		const maxEvents = Math.max(1, this.config.limits.maxEvents);
 		if (turn.events.length > maxEvents) turn.events.splice(0, turn.events.length - maxEvents);
 		chat.updatedAt = Date.now();
+		if (this.persistence) this.scheduleSave();
 		return next;
 	}
 
@@ -947,6 +1042,7 @@ export class ChatManager {
 
 	private scheduleSave(): void {
 		if (!this.initialized) return;
+		this.markAllDirty();
 		if (this.saveTimer) return;
 		this.saveTimer = setTimeout(() => {
 			this.saveTimer = null;
@@ -955,7 +1051,21 @@ export class ChatManager {
 		this.saveTimer.unref?.();
 	}
 
+	private markAllDirty(): void {
+		// ChatManager mutates turn objects in place; track dirty chat ids at every scheduleSave call site.
+		// Only chats present in the map and touched since the last flush are upserted.
+		for (const chat of this.chats.values()) {
+			if (this.activeTurns.has(chat.turns[chat.turns.length - 1]?.id ?? "") || chat.updatedAt >= (this.lastSaveAt || 0) - 250) {
+				this.dirtyIds.add(chat.id);
+			}
+		}
+	}
+
+	private lastSaveAt = 0;
+
 	private pruneLocked(): void {
+		// With host persistence, conversations are user-owned rows in `conversations`: never auto-evict them.
+		if (this.persistence) return;
 		const limit = Math.max(50, this.config.limits.retainTasks);
 		if (this.chats.size <= limit) return;
 		const candidates = [...this.chats.values()]
@@ -972,16 +1082,42 @@ export class ChatManager {
 		}
 	}
 
-	private async saveNow(): Promise<void> {
+	private saveNow(): Promise<void> {
+		const run = this.saveChain.then(() => this.saveBatch());
+		this.saveChain = run.catch(() => undefined);
+		return run;
+	}
+
+	private async saveBatch(): Promise<void> {
 		if (!this.initialized) return;
+		if (this.persistence) {
+			const deleted = [...this.deletedIds];
+			const ids = [...this.dirtyIds];
+			this.deletedIds.clear();
+			this.dirtyIds.clear();
+			try {
+				const chats = ids.map((id) => this.chats.get(id)).filter((c): c is AcpChatRecord => Boolean(c));
+				if (deleted.length > 0) await this.persistence.deleteChats(deleted);
+				if (chats.length > 0) await this.persistence.saveChats(chats);
+				this.lastSaveAt = Date.now();
+			} catch (error) {
+				for (const id of ids) this.dirtyIds.add(id);
+				for (const id of deleted) this.deletedIds.add(id);
+				throw error;
+			}
+			return;
+		}
 		this.pruneLocked();
-		await this.store.write([...this.chats.values()]);
+		await this.store!.write([...this.chats.values()]);
 	}
 
 	async flushSave(): Promise<void> {
 		if (this.saveTimer) {
 			clearTimeout(this.saveTimer);
 			this.saveTimer = null;
+		}
+		if (this.persistence) {
+			for (const chat of this.chats.values()) this.dirtyIds.add(chat.id);
 		}
 		await this.saveNow();
 	}

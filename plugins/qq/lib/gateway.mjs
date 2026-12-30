@@ -116,9 +116,6 @@ export function stripBotMention(content, mentions = []) {
 	return text.replace(/\s+/g, " ").trim();
 }
 
-const GROUP_CMDS = new Set(["GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE"]);
-const C2C_TYPES = new Set(["C2C_MESSAGE_CREATE"]);
-
 export class QqGateway {
 	constructor({ client, getConfig, onMessage, onStatus, log = () => {}, WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch }) {
 		this.client = client;
@@ -455,14 +452,14 @@ export class QqGateway {
 		if (!this.rememberEvent(msgId)) return;
 		const target = targetFromEvent(type, d);
 		if (!target) return;
+		// 消息转发服务：只剔除 <@id> mention 标记，不改写正文（原文见 event.raw）
 		const text = stripBotMention(d.content ?? "", d.mentions);
-		const content = type === "GROUP_MESSAGE_CREATE" ? stripBotMention(text.replace(/^@?[^\s]*\s+/, (m) => m.startsWith("<") ? "" : ""), d.mentions) : text;
 		const event = {
 			type,
 			id: msgId,
 			raw: d,
 			content: text,
-			text: (content || text || "").trim(),
+			text: text.trim(),
 			author: {
 				userOpenid: target.userOpenid || "",
 				isBot: Boolean(d.author?.bot),

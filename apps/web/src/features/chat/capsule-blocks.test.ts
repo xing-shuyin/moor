@@ -66,12 +66,12 @@ describe("placeLiveCapsules", () => {
 	const thinking = { startedAt: 1 };
 	const tool = { callId: "call_1", name: "bash", state: "running" as const };
 
-	it("keeps the live thinking capsule in the flow once the step text starts streaming", () => {
-		// 落盘后 thinking 胶囊和前面的胶囊在同一条流里、正文在流之后，
-		// 所以正文流式输出期间不能把它挪到正文下面，否则落盘瞬间会再跳回去。
+	it("moves the live thinking capsule below the text once the step text starts streaming", () => {
+		// 落盘后同一条 assistant entry 是「正文在前、胶囊在后」，所以正文开始流式输出后思考胶囊也要排到正文下面，
+		// 否则落盘瞬间它会从正文上方跳到正文下方（整行随之抖动）。
 		const placed = placeLiveCapsules({ thinking, tools: [], hasText: true, flowAvailable: true });
-		expect(placed.flow).toEqual({ thinking, tools: [] });
-		expect(placed.rowThinking).toBeUndefined();
+		expect(placed.flow).toBeUndefined();
+		expect(placed.rowThinking).toBe(thinking);
 		expect(placed.rowTools).toBe(false);
 	});
 
@@ -81,10 +81,10 @@ describe("placeLiveCapsules", () => {
 		expect(placed.rowTools).toBe(false);
 	});
 
-	it("drops tool capsules started after the text into their own row", () => {
+	it("puts both thinking and tool capsules below the text, thinking first", () => {
 		const placed = placeLiveCapsules({ thinking, tools: [tool], hasText: true, flowAvailable: true });
-		expect(placed.flow).toEqual({ thinking, tools: [] });
-		expect(placed.rowThinking).toBeUndefined();
+		expect(placed.flow).toBeUndefined();
+		expect(placed.rowThinking).toBe(thinking);
 		expect(placed.rowTools).toBe(true);
 	});
 

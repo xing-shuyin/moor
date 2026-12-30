@@ -57,14 +57,14 @@ jobs:
       - name: Build all 5 SEA targets
         run: |
           MOOR_NODE_DIST_URL=https://nodejs.org/dist node scripts/build-sea.mjs --all-platforms
-          ls -lh dist-sea
+          ls -lh dist
 
       - name: Smoke check Linux binary on native OS
         shell: bash
         run: |
-          chmod +x dist-sea/moor-linux-x64
-          dist-sea/moor-linux-x64 --version
-          ./dist-sea/moor-linux-x64 start --port 18789 --data-dir .tmp-smoke/data --plugins-dir .tmp-smoke/plugins &
+          chmod +x dist/moor-linux-x64
+          dist/moor-linux-x64 --version
+          ./dist/moor-linux-x64 start --port 18789 --data-dir .tmp-smoke/data --plugins-dir .tmp-smoke/plugins &
           PID=$!
           trap "kill $PID 2>/dev/null || true" EXIT
           for i in $(seq 1 40); do
@@ -83,7 +83,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import struct
-          for f in ["dist-sea/moor-darwin-arm64", "dist-sea/moor-darwin-x64"]:
+          for f in ["dist/moor-darwin-arm64", "dist/moor-darwin-x64"]:
               data = open(f, "rb").read(4 * 1024 * 1024)
               magic = struct.unpack("<I", data[:4])[0]
               assert magic == 0xFEEDFACF, f"{f}: not a 64-bit Mach-O ({magic:#x})"
@@ -113,9 +113,9 @@ jobs:
         run: |
           mkdir -p release-assets
           for t in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
-            tar -czf release-assets/moor-$t.tar.gz -C dist-sea moor-$t
+            tar -czf release-assets/moor-$t.tar.gz -C dist moor-$t
           done
-          cd dist-sea
+          cd dist
           zip -j ../release-assets/moor-win32-x64.zip moor-win32-x64.exe
           cd ../release-assets
           sha256sum moor-*.tar.gz moor-*.zip > SHA256SUMS

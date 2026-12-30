@@ -1062,6 +1062,11 @@
 	font-size: 11.5px;
 	line-height: 1.55;
 }
+.live-detail-pending {
+	font-family: var(--sans);
+	font-size: 11.5px;
+	color: var(--text-faint);
+}
 
 /* bash 非零退出码（如 grep 未匹配退出码 1）的弱化警示态：区别于真正的工具失败（红色） */
 .capsule.warn {

@@ -47,6 +47,7 @@ import {
 	List,
 	LoaderCircle,
 	Lock,
+	Ellipsis,
 	Maximize2,
 	MessageSquare,
 	MessageSquareQuote,
@@ -140,6 +141,7 @@ const ICONS: Record<string, LucideIcon> = {
 	spinner: LoaderCircle,
 	git: GitBranch,
 	minus: Minus,
+	more: Ellipsis,
 	maximize: Maximize2,
 	"rotate-ccw": RotateCcw,
 	camera: Camera,
@@ -184,13 +186,51 @@ const ICONS: Record<string, LucideIcon> = {
 
 export type IconName = keyof typeof ICONS;
 
-export function Icon({ name, size = 15, className, style }: { name: string; size?: number; className?: string; style?: CSSProperties }) {
+/**
+ * Optical normalisation: lucide glyphs leave wildly different amounts of the 24px grid empty, so at
+ * the same px size some tools read twice as big as others. Ink bounds measured from lucide's own
+ * path data (24px grid, before stroke width):
+ *   object glyphs — folder/file/pencil/clock/cpu/triangle 20×20 (0.83) · terminal 16×14 (0.67)
+ *                   search/list/link/bookmark/square 18×18 (0.75) · code 20×12
+ *   marks         — check 16×11 (0.67) · x 12×12 (0.50) · plus/arrow-up 14×14 (0.58) · minus 14×0
+ * Target ink extent: 0.82 for object glyphs, 0.72 for state marks (they read heavier than their bounds).
+ * Nothing dense is scaled down; linear marks (minus, chevrons) keep their native size.
+ */
+const OPTICAL_SCALE: Record<string, number> = {
+	// object glyphs → 0.82
+	terminal: 1.23,
+	search: 1.09,
+	list: 1.09,
+	bookmark: 1.09,
+	link: 1.1,
+	// state marks → 0.72
+	check: 1.08,
+	x: 1.44,
+};
+
+export function Icon({
+	name,
+	size = 15,
+	className,
+	style,
+	optical = false,
+}: {
+	name: string;
+	size?: number;
+	className?: string;
+	style?: CSSProperties;
+	/** Normalise optical size for glyphs that under-fill the 24px grid (chat tool / thinking icons). */
+	optical?: boolean;
+}) {
 	const Glyph = ICONS[name] ?? FileText;
 	const solid = name === "stop";
+	const scale = optical ? OPTICAL_SCALE[name] : undefined;
 	return (
 		<Glyph
 			className={className}
-			style={style}
+			style={
+				scale ? { transform: `scale(${scale})`, transformOrigin: "center center", ...style } : style
+			}
 			size={size}
 			strokeWidth={solid ? 1.5 : 1.9}
 			fill={solid ? "currentColor" : "none"}

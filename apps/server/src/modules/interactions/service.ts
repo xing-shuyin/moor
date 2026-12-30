@@ -55,10 +55,7 @@ function cloneQuestions(questions: readonly QuestionItem[]): QuestionItem[] {
 	return questions.map((q) => ({
 		id: q.id,
 		question: q.question,
-		...(q.header ? { header: q.header } : {}),
-		...(q.options
-			? { options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })) }
-			: {}),
+		...(q.options ? { options: q.options.map((o) => ({ label: o.label })) } : {}),
 		...(q.multiSelect ? { multiSelect: true } : {}),
 		...(q.allowCustom !== undefined ? { allowCustom: q.allowCustom } : {}),
 	}));
@@ -73,15 +70,23 @@ function cloneView(view: InteractionView): InteractionView {
 	};
 }
 
-function sanitizeAnswers(questions: readonly QuestionItem[], raw: QuestionAnswers): QuestionAnswers {
+/** Keep only non-empty answers that belong to one of `ids` (unknown / blank keys are dropped). */
+export function sanitizeQuestionAnswers(ids: readonly string[], raw: QuestionAnswers): QuestionAnswers {
 	const out: QuestionAnswers = {};
-	for (const q of questions) {
-		if (!(q.id in raw)) continue;
-		const value = raw[q.id];
-		if (Array.isArray(value)) out[q.id] = value.map((v) => String(v)).filter((v) => v.length > 0);
-		else if (typeof value === "string" && value.trim().length > 0) out[q.id] = value;
+	for (const id of ids) {
+		if (!(id in raw)) continue;
+		const value = raw[id];
+		if (Array.isArray(value)) out[id] = value.map((v) => String(v)).filter((v) => v.length > 0);
+		else if (typeof value === "string" && value.trim().length > 0) out[id] = value;
 	}
 	return out;
+}
+
+function sanitizeAnswers(questions: readonly QuestionItem[], raw: QuestionAnswers): QuestionAnswers {
+	return sanitizeQuestionAnswers(
+		questions.map((q) => q.id),
+		raw,
+	);
 }
 
 /**

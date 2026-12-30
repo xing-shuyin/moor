@@ -122,15 +122,7 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 					questions: questions.map((q) => ({
 						id: q.id,
 						question: q.question,
-						...(q.header ? { header: q.header } : {}),
-						...(q.options
-							? {
-									options: q.options.map((o) => ({
-										label: o.label,
-										...(o.description ? { description: o.description } : {}),
-									})),
-								}
-							: {}),
+						...(q.options ? { options: q.options.map((o) => ({ label: o.label })) } : {}),
 						...(q.multiSelect !== undefined ? { multiSelect: q.multiSelect } : {}),
 						...(q.allowCustom !== undefined ? { allowCustom: q.allowCustom } : {}),
 					})),

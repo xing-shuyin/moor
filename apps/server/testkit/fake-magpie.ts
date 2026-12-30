@@ -18,7 +18,7 @@ import type { EventBus } from "../src/infra/events.js";
 
 export class FakeMagpieService extends MagpieService {
 	constructor(private readonly fake: FakeGateway, events?: EventBus) {
-		super(events ?? ({ publish() {} } as EventBus));
+		super(events ?? ({ publish() {} } as unknown as EventBus));
 	}
 
 	override async init(): Promise<void> {

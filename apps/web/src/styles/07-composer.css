@@ -277,6 +277,13 @@
 	background: var(--glow-05);
 	color: var(--text);
 }
+.dropdown-item.disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+.dropdown-item.disabled:hover {
+	background: transparent;
+}
 .dropdown-item.selected {
 	background: var(--accent-soft);
 	color: var(--text);
@@ -305,7 +312,7 @@
 	color: var(--accent);
 	display: inline-flex;
 }
-/* Quota hint: percent of the provider's tightest window already used. */
+/* Quota hint: combined remaining percent across accounts (or tightest window used percent). */
 .dropdown-item .di-quota {
 	flex-shrink: 0;
 	font-family: var(--mono);

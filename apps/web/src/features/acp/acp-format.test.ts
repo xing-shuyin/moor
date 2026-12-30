@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	agentProvider,
 	agentTone,
 	buildTimeline,
 	eventLabel,
@@ -28,6 +29,20 @@ describe("ACP viewer formatting helpers", () => {
 		expect(agentTone("codex")).toBe("green");
 		expect(agentTone("agy")).toBe("blue");
 		expect(agentTone("unknown-profile-x")).toBe(agentTone("unknown-profile-x"));
+	});
+
+	it("resolves the vendor logo for an agent profile id", () => {
+		expect(agentProvider("claude")).toBe("claude");
+		expect(agentProvider("claude-code")).toBe("claude");
+		expect(agentProvider("codex")).toBe("openai");
+		expect(agentProvider("CODEX-ACP")).toBe("openai");
+		expect(agentProvider("agy")).toBe("google");
+		expect(agentProvider("antigravity")).toBe("google");
+		expect(agentProvider("kimi")).toBe("kimi");
+		expect(agentProvider("opencode")).toBe("opencode");
+		expect(agentProvider("dsh")).toBe("generic");
+		expect(agentProvider("")).toBe("generic");
+		expect(agentProvider(undefined)).toBe("generic");
 	});
 
 	it("formats durations, relative times and task durations", () => {

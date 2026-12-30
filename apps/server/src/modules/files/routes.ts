@@ -1,5 +1,5 @@
 import express, { type Express } from "express";
-import { CopyPathInput, MkdirInput, RenamePathInput, WriteFileInput } from "@app/protocol";
+import { CopyPathInput, FsPathInput, MkdirInput, RenamePathInput, WriteFileInput } from "@app/protocol";
 import { handle, param } from "../../http/handle.js";
 import { badRequest } from "../../infra/errors.js";
 import type { FilesService } from "./service.js";
@@ -103,6 +103,35 @@ export function registerFileRoutes(app: Express, files: FilesService): void {
 	app.post("/api/workspaces/:wid/fs/copy", handle(async (req) => {
 		const input = CopyPathInput.parse(req.body);
 		return files.copyHost(param(req, "wid"), input.from, input.to);
+	}));
+
+	app.post("/api/workspaces/:wid/fs/compress", handle(async (req) => {
+		const input = FsPathInput.parse(req.body);
+		return files.compressHost(param(req, "wid"), input.path);
+	}));
+
+	app.get("/api/workspaces/:wid/fs/archive", handle(async (req, res) => {
+		const archive = await files.downloadArchiveHost(param(req, "wid"), queryPath(req.query.path));
+		res.setHeader("Content-Type", "application/gzip");
+		res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(archive.name)}`);
+		res.setHeader("Content-Length", String(archive.size));
+		try {
+			await new Promise<void>((ok, fail) => {
+				archive.stream.on("error", fail);
+				res.on("close", ok);
+				res.on("finish", ok);
+				archive.stream.pipe(res);
+			});
+		} catch {
+			res.destroy();
+		} finally {
+			await archive.cleanup();
+		}
+	}));
+
+	app.post("/api/workspaces/:wid/fs/reveal", handle(async (req) => {
+		const input = FsPathInput.parse(req.body);
+		return files.revealHost(param(req, "wid"), input.path);
 	}));
 
 	app.delete("/api/workspaces/:wid/fs/entry", handle(async (req) =>

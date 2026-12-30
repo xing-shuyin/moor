@@ -585,8 +585,8 @@ export class TranscriptRepository {
 
 	/** Recompute preview/message_count/stats_json for a conversation from its current transcript entries. */
 	refreshConversationDerived(conversationId: string): void {
-		const row = this.db.prepare("SELECT 1 AS ok FROM conversations WHERE id = ?").get(conversationId);
-		if (!row) return;
+		const row = this.db.prepare("SELECT kind FROM conversations WHERE id = ?").get(conversationId) as { kind?: string } | undefined;
+		if (!row || row.kind === "acp") return;
 		const rows = this.db
 			.prepare("SELECT role, text_content, message_json FROM transcript_entries WHERE transcript_id = ? AND type = 'message' ORDER BY seq ASC")
 			.all(conversationId) as Array<Record<string, unknown>>;
@@ -897,6 +897,19 @@ export class TranscriptRepository {
 
 	/** Delete the target entry and all entries after it (re-ask rewind); recompute summary/stats. */
 	rewindBefore(transcriptId: string, entryId: string): void {
+		this.dropFrom(transcriptId, entryId, "user");
+	}
+
+	/**
+	 * Delete the target message entry and all entries after it, whatever role it has
+	 * (used by question re-answer: the `question` tool result is replaced by the new answers).
+	 */
+	rewindFromMessage(transcriptId: string, entryId: string): void {
+		this.dropFrom(transcriptId, entryId, null);
+	}
+
+	/** Shared rewind: `requiredRole` null = any message role is acceptable. */
+	private dropFrom(transcriptId: string, entryId: string, requiredRole: "user" | null): void {
 		this.db.transaction(() => {
 			const transcript = this.getTranscriptRow(transcriptId);
 			if (!transcript) throw notFound("Conversation");
@@ -906,7 +919,10 @@ export class TranscriptRepository {
 			if (!target) throw new HttpError(404, "Message is not on the current conversation branch", "message_not_found");
 			const leafSeq = this.getTranscriptLeafSeq(transcriptId);
 			if (Number(target.seq) > leafSeq) throw new HttpError(404, "Message is not on the current conversation branch", "message_not_found");
-			if (target.type !== "message" || target.role !== "user") {
+			if (target.type !== "message") {
+				throw new HttpError(400, "Only messages can be re-asked", "not_user_message");
+			}
+			if (requiredRole && target.role !== requiredRole) {
 				throw new HttpError(400, "Only user messages can be re-asked", "not_user_message");
 			}
 			this.db.prepare("DELETE FROM transcript_entries WHERE transcript_id = ? AND seq >= ?").run(transcriptId, target.seq);
@@ -1093,10 +1109,15 @@ export class TranscriptRepository {
 
 	listConversationSummaries(
 		busyIds: ReadonlySet<string>,
-		options: { workspaceId?: string; limit?: number; excludeArchived?: boolean } = {},
+		options: { workspaceId?: string; limit?: number; excludeArchived?: boolean; kind?: "main" | "acp" | "all" } = {},
 	): ConversationSummary[] {
 		const clauses: string[] = [];
 		const params: Array<string | number> = [];
+		const kind = options.kind ?? "main";
+		if (kind !== "all") {
+			clauses.push("kind = ?");
+			params.push(kind);
+		}
 		if (options.workspaceId) {
 			clauses.push("workspace_id = ?");
 			params.push(options.workspaceId);
@@ -1165,10 +1186,21 @@ export function rowToConversation(row: Record<string, unknown>): Conversation {
 			importedFrom = JSON.parse(row.imported_from_json) as ConversationImportOrigin;
 		} catch {}
 	}
+	const kind = row.kind === "acp" ? "acp" : "main";
+	let agent: string | undefined;
+	if (kind === "acp" && typeof row.acp_json === "string" && row.acp_json) {
+		try {
+			const meta = JSON.parse(row.acp_json) as { agent?: unknown };
+			// `agent` lives in acp_json or dedicated column; fallback below
+			if (typeof meta.agent === "string") agent = meta.agent;
+		} catch {}
+	}
 	return {
 		id: String(row.id),
 		title: String(row.title ?? ""),
 		workspaceId: String(row.workspace_id ?? ""),
+		kind,
+		...(agent ? { agent } : {}),
 		model: (row.model as string | null) ?? null,
 		permission: (row.permission as ConversationPermission | null) ?? "workspace",
 		...(typeof row.extra_system_prompt === "string" && row.extra_system_prompt ? { extraSystemPrompt: row.extra_system_prompt } : {}),

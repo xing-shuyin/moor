@@ -241,9 +241,9 @@ export class AgentSession {
 		const userMsg: CoreMessage = { role: "user", content: input, timestamp: this.clock.now() };
 
 		if (verdict === "steer") {
-			this.steerQueue.push(userMsg);
+			const steered = this.enqueueSteer(input) ?? userMsg;
 			return Promise.resolve({
-				addedMessages: [userMsg],
+				addedMessages: [steered],
 				steps: 0,
 				aborted: false,
 				overflow: false,
@@ -258,6 +258,25 @@ export class AgentSession {
 		}
 
 		return this.startTurn(userMsg);
+	}
+
+	/**
+	 * 投递一条 steer 到当前正在运行的轮次：仅当投递门判定为 `steer`（phase === "running"）时入队并返回该消息对象；
+	 * 若相位已变化（如当前轮刚好结束进入 idle/compacting/retiring），返回 `null` 由宿主改走排队，避免误开并发轮或丢消息。
+	 */
+	enqueueSteer(input: string | readonly CoreContentBlock[]): CoreMessage | null {
+		if (deliveryMode(this.phase, "steer") !== "steer") return null;
+		const userMsg: CoreMessage = { role: "user", content: input, timestamp: this.clock.now() };
+		this.steerQueue.push(userMsg);
+		return userMsg;
+	}
+
+	/** 撤回一条尚未被回合循环排空的 steer（按消息对象引用精确匹配）。已排空则返回 false。 */
+	removeSteer(message: CoreMessage): boolean {
+		const index = this.steerQueue.indexOf(message);
+		if (index < 0) return false;
+		this.steerQueue.splice(index, 1);
+		return true;
 	}
 
 	/** 压缩门禁：进入 compacting 相位期间新入站意图自动排队，压缩结束后单一排空点放行。 */
@@ -669,7 +688,13 @@ export class AgentSession {
 					getThinkingLevel: () => this.thinkingLevel,
 					getPolicy: () => this.policy,
 					messages: this.messages,
-					drainSteer: () => this.steerQueue.splice(0, this.steerQueue.length),
+					drainSteer: () => {
+					const drained = this.steerQueue.splice(0, this.steerQueue.length);
+					if (drained.length > 0) {
+						this.ctx.emit("session:steer_drained", { sessionId: this.id, messages: drained });
+					}
+					return drained;
+				},
 					onStepBoundary: () => this.handleStepBoundary(abort.signal),
 					getEphemeralMessages: (step) => this.buildEphemeralMessages(step),
 					onEvent: (ev) => {

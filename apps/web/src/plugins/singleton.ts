@@ -21,10 +21,26 @@ export function startPluginHost(notify?: NotifyFn): () => void {
 		}
 		clientPluginLoader.scheduleReconcile();
 	});
+	// 兜底收敛：WS 重连、页面回到前台与低频轮询都重新对账插件快照。
+	// 移动端标签页在后台/弱网时可能错过 lifecycle 广播（或 WS 根本不可用），
+	// 只靠事件驱动会永远看不到已启用的插件。
+	const offStatus = socket.onStatus((connected) => {
+		if (connected) clientPluginLoader.scheduleReconcile();
+	});
+	const onVisible = (): void => {
+		if (document.visibilityState === "visible") clientPluginLoader.scheduleReconcile();
+	};
+	document.addEventListener("visibilitychange", onVisible);
+	const pollTimer = window.setInterval(() => {
+		if (document.visibilityState === "visible") clientPluginLoader.scheduleReconcile();
+	}, 30_000);
 	void clientPluginLoader.reconcileNow().catch((err) => console.warn("[plugins] initial reconcile failed", err));
 	const stop = () => {
 		if (stopCurrent !== stop) return;
 		offEvent();
+		offStatus();
+		document.removeEventListener("visibilitychange", onVisible);
+		window.clearInterval(pollTimer);
 		clientPluginLoader.stop();
 		stopCurrent = null;
 		started = false;

@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpComponent } from "@app/acp";
 import type { Express, Request } from "express";
@@ -11,13 +11,14 @@ import { createHttpApp } from "./http/app.js";
 import { PluginManager, registerPluginRoutes } from "./modules/plugins/index.js";
 import { createPluginStudioPluginDef } from "./modules/plugins/studio.tool.js";
 import { attachWsHub, type WsClientHandle } from "./ws/hub.js";
-import { registerAcpChatRoutes } from "./modules/acp-chat/index.js";
+import { registerAcpChatRoutes, SqliteAcpChatStore } from "./modules/acp-chat/index.js";
 import { registerAcpViewerRoutes } from "./modules/acp-viewer/index.js";
 import { BgTaskService, registerBgTaskRoutes } from "./modules/bgtasks/index.js";
 import { ChatRuntime, registerChatRoutes } from "./modules/chat/index.js";
 import { recoverInterruptedToolCalls } from "./modules/chat/recovery.js";
 import { ConversationsService, registerConversationRoutes } from "./modules/conversations/index.js";
 import { FilesService, registerFileRoutes } from "./modules/files/index.js";
+import { MediaService, registerMediaRoutes } from "./modules/media/index.js";
 import { InboxService, registerInboxRoutes } from "./modules/inbox/index.js";
 import { ImportService, registerImportRoutes } from "./modules/import/index.js";
 import { AttachmentsService, registerAttachmentRoutes } from "./modules/attachments/index.js";
@@ -100,15 +101,22 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const workspaces = new WorkspaceService({ dataDir: config.dataDir, db: database, defaultWorkspace: config.defaultWorkspace });
 	await workspaces.init();
 	const files = new FilesService(workspaces);
+	const media = new MediaService(workspaces);
 	const scm = new ScmService(workspaces);
 	const terminals = new TerminalService(workspaces);
 	const bgTasks = new BgTaskService(workspaces);
 	const conversations = new ConversationsService(database, workspaces);
+	const acpStore = new SqliteAcpChatStore(database);
+	const acpHome = resolve(config.dataDir, "acp");
+	// Import legacy chats.json before AcpComponent (re)loads chats so shared `conversations` is complete.
+	// For existing DBs where chats were already imported, `load()` hydrates from SQLite directly.
+	acpStore.migrateLegacyChatsJson(acpHome);
 	const importService = new ImportService({ dataDir: config.dataDir, db: database, conversations, workspaces });
 	const magpie = options.magpie ?? new MagpieService(events);
 	const attachments = new AttachmentsService({ workspaces, magpie });
 	const acp = new AcpComponent({
-		dataDir: resolve(config.dataDir, "acp"),
+		dataDir: acpHome,
+		chatPersistence: acpStore,
 		notifyConversation: async (conversationId, message) => {
 			await chat.notifyConversation(conversationId, { kind: "link", title: message.title, body: message.body });
 		},
@@ -165,10 +173,13 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 
 	conversations.onDeleted(async (id) => {
 		chat.release(id);
+		// ACP rows are already cascade-deleted by SQLite FK: just close the live worker and forget in memory.
+		acp.forgetChat(id);
 		// Permanent delete: stop live subagents and remove their runs/transcripts first, then drop dependent data.
 		await subagents.removeForConversation(id);
 		await Promise.allSettled([inbox.removeForConversation(id), todos.removeForConversation(id)]);
 	});
+
 	const schedules = new SchedulesService({ dataDir: config.dataDir, db: database, conversations, workspaces, chat, events });
 	await schedules.init();
 	chat.attachSchedules(schedules);
@@ -222,19 +233,40 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		// Standalone ACP conversation UI/API (read-only task viewer + independent multi-turn chats):
 		// both depend only on the ACP component, not on ChatRuntime/conversations/engine/WS.
 		registerAcpViewerRoutes(app, acp);
-		registerAcpChatRoutes(app, acp, {
+		registerAcpChatRoutes(app, {
+			listProfiles: () => acp.listProfiles(),
+			listChats: (limit?: number) => acp.listChats(limit),
+			getChat: (id: string) => acp.getChat(id),
+			createChat: (input: Parameters<AcpComponent["createChat"]>[0]) => acp.createChat(input),
+			prepareChat: (id: string) => acp.prepareChat(id),
+			sendChatPrompt: (id: string, prompt: string) => acp.sendChatPrompt(id, prompt),
+			cancelChat: (id: string) => acp.cancelChat(id),
+			respondChatApproval: (id: string, aid: string, input: Parameters<AcpComponent["respondChatApproval"]>[2]) => acp.respondChatApproval(id, aid, input),
+			setChatConfigOption: (id: string, configId: string, value: string | boolean) => acp.setChatConfigOption(id, configId, value),
+			restartChatWorker: (id: string, options?: { model?: string }) => acp.restartChatWorker(id, options),
+			getCachedChat: (id: string) => acp.getCachedChat(id),
+			renameChat: (id: string, title: string) => acp.renameChat(id, title),
+		}, {
 			supportsAgent: (agent) => magpie.supportsAgent(agent),
 			listModels: () => magpie.listModels(false),
 			getAgentModel: (agent) => magpie.getAgentModel(agent),
 			setAgentModel: (agent, model) => magpie.setAgentModel(agent, model),
-		});
+		}, acpStore);
 		registerWorkspaceRoutes(app, workspaces);
 		registerFileRoutes(app, files);
+		registerMediaRoutes(app, media);
 		registerScmRoutes(app, scm);
-		registerConversationRoutes(app, conversations, { isBusy: (id) => chat.isBusy(id), wasInterrupted: (id) => chat.wasInterrupted(id) });
+		registerConversationRoutes(app, conversations, {
+			isBusy: (id) => chat.isBusy(id) || Boolean(acp.getCachedChat(id)?.turns.some((t) => t.status === "queued" || t.status === "running")),
+			wasInterrupted: (id) => chat.wasInterrupted(id),
+			onRenamed: (id, title) => {
+				acpStore.setManualTitle(id, title);
+				void acp.renameChat(id, title).catch(() => {});
+			},
+		});
 		registerImportRoutes(app, importService);
 		registerAttachmentRoutes(app, attachments);
-		registerChatRoutes(app, chat);
+		registerChatRoutes(app, chat, (id) => !conversations.isMainSync(id));
 		registerInteractionRoutes(app, chat.interactions);
 		registerSubagentRoutes(app, subagents);
 		registerInboxRoutes(app, inbox, chat);

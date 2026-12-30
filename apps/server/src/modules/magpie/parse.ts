@@ -1,4 +1,11 @@
-import type { MagpieModel, MagpiePreset, MagpieProvider, MagpieQuotaCard, MagpieQuotaWindow } from "@app/protocol";
+import type {
+	MagpieModel,
+	MagpieModelPricing,
+	MagpiePreset,
+	MagpieProvider,
+	MagpieQuotaCard,
+	MagpieQuotaWindow,
+} from "@app/protocol";
 
 /** Parse `magpie providers` table output into structured rows. */
 export function parseProvidersOutput(text: string): MagpieProvider[] {
@@ -63,6 +70,7 @@ interface RawModel {
 	supported_reasoning_levels?: Array<{ effort?: string } | string>;
 	modalities?: { input?: string[] };
 	free?: unknown;
+	pricing?: unknown;
 }
 
 /** Convert the magpie gateway `/v1/models` catalog into protocol models. */
@@ -77,6 +85,7 @@ export function parseGatewayModels(payload: { data?: RawModel[] } | null | undef
 			if (typeof l === "string") levels.add(l);
 			else if (l && typeof l.effort === "string") levels.add(l.effort);
 		}
+		const pricing = parseModelPricing(raw.pricing);
 		models.push({
 			id: raw.id,
 			provider: typeof raw.owned_by === "string" && raw.owned_by ? raw.owned_by : (raw.id.split("/")[0] ?? "magpie"),
@@ -87,9 +96,31 @@ export function parseGatewayModels(payload: { data?: RawModel[] } | null | undef
 			reasoningLevels: [...levels],
 			inputModalities: Array.isArray(raw.modalities?.input) ? raw.modalities!.input! : ["text"],
 			free: raw.free === true,
+			...(pricing ? { pricing } : {}),
 		});
 	}
 	return models;
+}
+
+/** `pricing` block of a gateway model: `{ prompt, completion, input_cache_read?, input_cache_write? }` per token. */
+function parseModelPricing(raw: unknown): MagpieModelPricing | undefined {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+	const src = raw as Record<string, unknown>;
+	const rate = (v: unknown): number | undefined => {
+		const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+		return Number.isFinite(n) && n >= 0 ? n : undefined;
+	};
+	const pricing: MagpieModelPricing = {};
+	const prompt = rate(src.prompt);
+	const completion = rate(src.completion);
+	const cacheRead = rate(src.input_cache_read);
+	const cacheWrite = rate(src.input_cache_write);
+	if (prompt !== undefined) pricing.prompt = prompt;
+	if (completion !== undefined) pricing.completion = completion;
+	if (cacheRead !== undefined) pricing.cacheRead = cacheRead;
+	if (cacheWrite !== undefined) pricing.cacheWrite = cacheWrite;
+	// An empty block means magpie published no prices — treat it as unpriced instead of "free".
+	return Object.keys(pricing).length > 0 ? pricing : undefined;
 }
 
 function positive(v: unknown): number | undefined {
@@ -117,6 +148,7 @@ interface RawQuotaCard {
 	pin?: unknown;
 	error?: unknown;
 	windows?: unknown;
+	balance?: unknown;
 }
 
 /** Convert a magpie quota payload (`/v1/magpie/quotas` or `magpie quota --json`) into protocol cards. */
@@ -156,6 +188,7 @@ export function parseQuotaCards(payload: unknown): MagpieQuotaCard[] {
 			pin: str(raw.pin) ?? (user ? `${raw.provider}/${user}` : raw.provider),
 			windows,
 			error: str(raw.error) ?? null,
+			balance: str(raw.balance) ?? null,
 		});
 	}
 	return cards;

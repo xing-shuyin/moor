@@ -156,6 +156,20 @@ export class AttachmentsService {
 		});
 	}
 
+	/** Metadata for upload attachments referenced in a text message (best effort: unreadable paths skipped). */
+	async metaForText(workspaceId: string, text: string): Promise<AttachmentMeta[]> {
+		const refs = extractUploadRefs(text).slice(0, MAX_ATTACHMENTS_PER_MESSAGE);
+		const out: AttachmentMeta[] = [];
+		for (const path of refs) {
+			try {
+				out.push(await this.meta(workspaceId, path));
+			} catch {
+				// Missing attachment: `@path` text token is still kept verbatim.
+			}
+		}
+		return out;
+	}
+
 	/** Attachment metadata for one uploaded file. */
 	async meta(workspaceId: string, rawPath: string): Promise<AttachmentMeta> {
 		const path = normalizeUploadPath(rawPath);

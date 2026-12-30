@@ -686,16 +686,16 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 11px;
-	height: 11px;
+	width: 12px;
+	height: 12px;
 	flex: none;
 	margin: 0;
 	padding: 0;
 	color: var(--icon-muted);
 }
 .capsule-status svg {
-	width: 10px;
-	height: 10px;
+	width: 12px;
+	height: 12px;
 }
 /* tone colors (flow theme): exec=blue, read/search=green, edit=amber, code=purple, agent=red */
 .tone-exec .capsule-icon {
@@ -854,9 +854,19 @@
 	background: var(--glow-05);
 	color: var(--text);
 }
-.block-card.live .block-head {
-	cursor: default;
+/* The head is a flex row whose `.block-preview` sibling has a max-content flex basis (up to 480 chars,
+   single line, never wrapping). Without `flex: none` here every other child gets shrunk by that huge
+   basis — on a narrow (mobile) header the 12px leading icon collapses into an invisible dot.
+   Same guard for the other chat rows whose icon sits next to a long, shrinkable text sibling. */
+.block-head > svg,
+.block-head > .tool-duration,
+.quiet-fold-toggle > svg,
+.tool-duration > svg,
+.capsule-icon > svg,
+.capsule-status > svg {
+	flex: none;
 }
+/* Live cards are clickable too now (collapsed by default, like the persisted ones). */
 .block-label {
 	font-weight: 650;
 	color: var(--text);
@@ -870,6 +880,35 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	min-width: 0;
+	flex: none;
+}
+/* Collapsed-header content preview: single line of the card's actual content (thinking prose / tool
+   arguments). Live cards follow the tail (rolling); finished cards just clip the head — no hover roll. */
+.block-preview {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	scrollbar-width: none;
+	font-size: 11.5px;
+	color: var(--text-faint);
+	-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+	mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+.block-preview::-webkit-scrollbar {
+	display: none;
+}
+.block-preview.mono {
+	font-family: var(--mono);
+	font-size: 11px;
+}
+.block-preview.rolling {
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
+	mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.block-preview-track {
+	display: inline-block;
+	white-space: pre;
 }
 .block-chevron {
 	flex: none;

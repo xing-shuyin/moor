@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { storageKey } from "../../app-identity";
 import { Icon } from "../../components/Icon";
 import { basenamePosix, formatBytes } from "../../format";
+import { ImageLightbox } from "../attachments/ImageLightbox";
 import { localFilePathFromHref } from "./file-links";
+import { currentWorkspaceId, mediaKindOfPath, workspaceMediaUrl, type MediaKind } from "./media";
 
 function cleanRelPath(path: string): string {
 	return (localFilePathFromHref(path) ?? path)
 		.replace(/\\/g, "/")
 		.replace(/^(\.\.\/|\.\/)+/, "");
 }
+
+const MEDIA_LABEL: Record<MediaKind, string> = { image: "图片", video: "视频", audio: "音频" };
+const MEDIA_ICON: Record<MediaKind, string> = { image: "image", video: "play", audio: "volume" };
 
 function FileCardRow({
 	path,
@@ -24,9 +28,12 @@ function FileCardRow({
 	const name = basenamePosix(rel) || path;
 	const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
 	const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toUpperCase() : "FILE";
-	const downloadUrl = workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}/download?path=${encodeURIComponent(rel)}` : undefined;
+	const downloadUrl = workspaceId
+		? `/api/workspaces/${encodeURIComponent(workspaceId)}/file/download?path=${encodeURIComponent(rel)}`
+		: undefined;
 	const [size, setSize] = useState<number | null>(null);
 	const [status, setStatus] = useState<string | null>(null);
+	const [mediaFailed, setMediaFailed] = useState(false);
 
 	useEffect(() => {
 		if (!workspaceId || !rel) return;
@@ -54,6 +61,69 @@ function FileCardRow({
 			if (downloadUrl) window.open(downloadUrl, "_blank", "noopener");
 		}
 	};
+
+	// Media (image / video / audio) renders inline: seeing it must not require opening a preview first.
+	// A load failure (missing file, codec the browser cannot decode) falls back to the plain file card.
+	const mediaKind = mediaFailed ? null : mediaKindOfPath(rel);
+	if (mediaKind && workspaceId) {
+		const src = workspaceMediaUrl(workspaceId, rel);
+		return (
+			<div className={`md-media-card md-media-${mediaKind}`} title={path}>
+				<div className="md-media-head">
+					<span className="md-media-icon">
+						<Icon name={MEDIA_ICON[mediaKind]} size={13} />
+					</span>
+					<span className="md-media-name" title={name}>
+						{name}
+					</span>
+					<span className="md-media-sub">{status ?? (dir || MEDIA_LABEL[mediaKind])}</span>
+					{size !== null && <span className="md-media-size">{formatBytes(size)}</span>}
+					<div className="md-media-actions">
+						{mediaKind === "image" && onPreviewFile && (
+							<button
+								type="button"
+								className="md-file-btn icon"
+								title="在文件面板中预览"
+								aria-label="在文件面板中预览"
+								onClick={() => onPreviewFile(path)}
+							>
+								<Icon name="eye" size={14} />
+							</button>
+						)}
+						{downloadUrl && (
+							<a className="md-file-btn icon" href={downloadUrl} download title="下载" aria-label="下载">
+								<Icon name="download" size={14} />
+							</a>
+						)}
+					</div>
+				</div>
+				<div className="md-media-body">
+					{mediaKind === "image" && (
+						<ImageLightbox src={src} alt={name} className="md-media-image" />
+					)}
+					{mediaKind === "video" && (
+						<video
+							className="md-media-video"
+							src={src}
+							controls
+							playsInline
+							preload="metadata"
+							onError={() => setMediaFailed(true)}
+						/>
+					)}
+					{mediaKind === "audio" && (
+						<audio
+							className="md-media-audio"
+							src={src}
+							controls
+							preload="metadata"
+							onError={() => setMediaFailed(true)}
+						/>
+					)}
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="md-file-card" title={path} onClick={() => onPreviewFile?.(path)}>
@@ -90,7 +160,7 @@ export function FileBlockCard({
 	paths: string[];
 	onPreviewFile?: (path: string) => void;
 }) {
-	const [workspaceId] = useState<string | null>(() => localStorage.getItem(storageKey("workspace")));
+	const [workspaceId] = useState<string | null>(() => currentWorkspaceId());
 	return (
 		<div className="md-file-block">
 			{paths.map((p) => (

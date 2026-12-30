@@ -221,6 +221,7 @@ describe("AcpComponent embedded tools", () => {
 				agent: "echo",
 				prompt: "hello from tool",
 				timeoutSec: 20,
+				wait: true,
 			},
 			{ defaultCwd: workspace },
 		);
@@ -237,6 +238,7 @@ describe("AcpComponent embedded tools", () => {
 			chatId: first.ref,
 			prompt: "second turn",
 			timeoutSec: 20,
+			wait: true,
 		});
 		const second = parseTool<ChatToolReply>(followUp.text);
 		expect(second.id).toBe(first.id);
@@ -291,6 +293,7 @@ describe("AcpComponent embedded tools", () => {
 					approvalId: waiting.pendingApprovals[0]!.approvalId,
 					optionId: "allow",
 					timeoutSec: 20,
+					wait: true,
 				})
 			).text,
 		);
@@ -598,7 +601,7 @@ describe("AcpComponent embedded tools", () => {
 		expect(c?.turns.at(-1)?.status).toBe("queued");
 
 		// steer mode: interrupts running turn and runs new prompt next
-		const steerRes = await component.execute("acp_chat", { action: "send", chatId: chat.id, prompt: "steer-now", mode: "steer", timeoutSec: 20 }, { defaultCwd: workspace });
+		const steerRes = await component.execute("acp_chat", { action: "send", chatId: chat.id, prompt: "steer-now", mode: "steer", timeoutSec: 20, wait: true }, { defaultCwd: workspace });
 		expect(steerRes.isError).toBeUndefined();
 		c = await component.getChat(chat.id);
 		const steerTurn = c?.turns.find((t) => t.prompt === "steer-now");
@@ -638,11 +641,33 @@ describe("AcpComponent embedded tools", () => {
 		const callerRes = await component.execute("acp_chat", { action: "start", agent: "echo", prompt: "caller init", wait: true, timeoutSec: 20 });
 		const callerId = parseTool<{ id: string }>(callerRes.text).id;
 
-		await bridgeFn(callerId, { action: "send", chatId: peerId, prompt: "from-caller", mode: "queue" });
+		// Default bridge peer send is non-interrupting queue + async push.
+		await bridgeFn(callerId, { action: "send", chatId: peerId, prompt: "from-caller" });
+		const peerQueued = await component.getChat(peerId);
+		expect(peerQueued?.turns.some((t) => t.prompt === "from-caller" && t.deliveryMode === "queue")).toBe(true);
 		await waitFor(async () => {
 			const full = await component.getChat(callerId);
 			return full?.turns.some((t) => t.prompt.includes("来自 ACP 会话") && (t.result || "").includes("echo:from-caller"));
 		}, 15_000);
+
+		// Synchronous wait=true returns peer reply inline without pushing a duplicate reply turn.
+		const callerBefore = await component.getChat(callerId);
+		const syncRes = parseTool<{ reply: string; replyStatus: string }>((await bridgeFn(callerId, { action: "send", chatId: peerId, prompt: "sync-hello", wait: true, timeoutSec: 15 })).text);
+		expect(syncRes.reply).toContain("echo:sync-hello");
+		expect(syncRes.replyStatus).toBe("done");
+		const peerAfterSync = await component.getChat(peerId);
+		expect(peerAfterSync?.turns.some((t) => t.prompt === "sync-hello" && !t.replyTo)).toBe(true);
+		// action=wait via bridge is available and returns current status without error.
+		const bridgeWait = parseTool<{ id: string }>((await bridgeFn(callerId, { action: "wait", chatId: peerId, timeoutSec: 5 })).text);
+		expect(bridgeWait.id).toBe(peerId);
+
+		// noReply=true async send delivers to peer without pushing a reply back to caller.
+		const callerBeforeNoReply = callerBefore?.turns.length ?? 0;
+		await bridgeFn(callerId, { action: "send", chatId: peerId, prompt: "closing-note", noReply: true });
+		await new Promise((r) => setTimeout(r, 800));
+		const callerAfter = await component.getChat(callerId);
+		expect(callerAfter?.turns.some((t) => t.prompt.includes("closing-note"))).toBe(false);
+		expect((callerBeforeNoReply ?? 0) >= 0).toBe(true);
 	}, 40_000);
 
 	it("lets a bridge caller deliver a message to its origin main conversation via targetConversation or chatId=main", async () => {
@@ -693,12 +718,74 @@ describe("chat-bridge MCP stdio script", () => {
 			call(2, "tools/list");
 			await waitFor(() => replies.has(1) && replies.has(2), 10_000);
 			expect(String(replies.get(1)?.instructions)).toContain("tool_search");
-			const tools = (replies.get(2)?.tools as Array<{ name: string; description: string }>).filter((t) => t.name === "acp_chat");
+			const tools = (replies.get(2)?.tools as Array<{ name: string; description: string; inputSchema?: { properties?: Record<string, unknown> } }>).filter((t) => t.name === "acp_chat");
 			expect(tools).toHaveLength(1);
 			expect(tools[0].description).toContain("peer-to-peer");
 			expect(tools[0].description).toContain("targetConversation=true");
+			expect(tools[0].description).toContain('wait=true');
+			const props = tools[0].inputSchema?.properties ?? {};
+			for (const key of ["wait", "noReply", "timeoutSec", "mode", "model"]) {
+				expect(props).toHaveProperty(key);
+			}
+			const actionSchema = props.action as { enum?: string[] };
+			expect(actionSchema.enum).toContain("wait");
+
+			// Keep guide.ts constants in sync with the standalone MCP script strings.
+			const { ACP_BRIDGE_TOOL_DESCRIPTION } = await import("./chat-bridge-guide.js");
+			expect(tools[0].description).toBe(ACP_BRIDGE_TOOL_DESCRIPTION);
 		} finally {
 			child.kill();
 		}
 	});
+
+	it("forwards wait=true and default queue mode through the stdio bridge HTTP callback", async () => {
+		const http = await import("node:http");
+		const { spawn } = await import("node:child_process");
+		const received: Array<Record<string, unknown>> = [];
+		const server = http.createServer((req, res) => {
+			let body = "";
+			req.on("data", (c) => (body += c));
+			req.on("end", () => {
+				received.push(JSON.parse(body || "{}") as Record<string, unknown>);
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ text: JSON.stringify({ reply: "pong", replyStatus: "done" }) }));
+			});
+		});
+		await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", () => resolvePromise()));
+		const addr = server.address();
+		const port = typeof addr === "object" && addr ? addr.port : 0;
+		const script = join(import.meta.dirname, "chat-bridge-mcp.mjs");
+		const child = spawn(process.execPath, [script], {
+			env: { ...process.env, ACP_CHAT_BRIDGE_URL: `http://127.0.0.1:${port}`, ACP_CHAT_BRIDGE_TOKEN: "tok" },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		try {
+			const replies = new Map<number, { result?: { content?: Array<{ text: string }> } }>();
+			let buf = "";
+			child.stdout.setEncoding("utf8");
+			child.stdout.on("data", (chunk: string) => {
+				buf += chunk;
+				let idx;
+				while ((idx = buf.indexOf(String.fromCharCode(10))) >= 0) {
+					const line = buf.slice(0, idx).trim();
+					buf = buf.slice(idx + 1);
+					if (line) {
+						const msg = JSON.parse(line);
+						if (msg.id) replies.set(msg.id, msg);
+					}
+				}
+			});
+			const call = (id: number, method: string, params?: unknown) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) }) + String.fromCharCode(10));
+			call(10, "tools/call", { name: "acp_chat", arguments: { action: "send", chatId: "peer_x", prompt: "hi", wait: true, timeoutSec: 30 } });
+			call(11, "tools/call", { name: "acp_chat", arguments: { action: "wait", chatId: "peer_x", timeoutSec: 5 } });
+			await waitFor(() => replies.has(10) && replies.has(11), 10_000);
+			expect(received).toHaveLength(2);
+			expect(received[0]).toMatchObject({ action: "send", chatId: "peer_x", wait: true, mode: "queue", timeoutSec: 30 });
+			expect(received[1]).toMatchObject({ action: "wait", chatId: "peer_x" });
+			expect(replies.get(10)?.result?.content?.[0]?.text).toContain("pong");
+		} finally {
+			child.kill();
+			await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+		}
+	}, 20_000);
 });

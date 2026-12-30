@@ -1,6 +1,6 @@
 {
 	"name": "app",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"private": true,
 	"description": "App workspace — chat, conversations, files and scheduled tasks on the app engine, with magpie as the model gateway.",
 	"type": "module",
@@ -22,6 +22,11 @@
 		"test": "vitest run --project unit --project web-components",
 		"test:watch": "vitest",
 		"test:scroll": "tsx scripts/scroll-stability-e2e.ts",
+		"test:e2e": "tsx scripts/e2e-kit/run-all.ts",
+		"test:e2e:chat": "tsx scripts/chat-ui-e2e.ts",
+		"test:e2e:acp": "tsx scripts/acp-conversations-e2e.ts",
+		"test:e2e:mobile": "tsx scripts/mobile-ui-e2e.ts",
+		"test:e2e:plugins": "tsx scripts/plugins-e2e.ts",
 		"test:it": "vitest run --project integration",
 		"test:all": "npm run test && npm run test:it",
 		"build:sea": "node scripts/build-sea.mjs"

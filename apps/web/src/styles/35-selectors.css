@@ -40,7 +40,13 @@
 }
 .model-menu-head {
 	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
 }
+.model-menu-head .dropdown-label { padding: 5px 0 3px 8px; }
+.model-menu-close { flex: none; margin-right: 2px; }
 .model-menu-list {
 	flex: 0 1 auto;
 	min-height: 0;

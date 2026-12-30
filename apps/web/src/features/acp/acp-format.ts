@@ -67,6 +67,30 @@ export function agentTone(agent: string): AgentTone {
 }
 
 // ---------------------------------------------------------------------------
+// Provider logos
+
+export type AgentProvider = "claude" | "openai" | "google" | "kimi" | "opencode" | "generic";
+
+/** Profile id → vendor logo. Substring match so `claude-code`, `codex-acp`, … resolve too. */
+const PROVIDER_PATTERNS: ReadonlyArray<readonly [AgentProvider, RegExp]> = [
+	["claude", /claude|anthropic/],
+	["openai", /codex|openai|chatgpt|\bgpt\b|gpt-|^o[134]\b/],
+	["google", /agy|antigravity|gemini|google/],
+	["kimi", /kimi|moonshot/],
+	["opencode", /opencode/],
+];
+
+/** Which vendor logo represents an ACP agent profile (`generic` when nothing matches). */
+export function agentProvider(agent: string | null | undefined): AgentProvider {
+	const key = (agent ?? "").trim().toLowerCase();
+	if (!key) return "generic";
+	for (const [provider, pattern] of PROVIDER_PATTERNS) {
+		if (pattern.test(key)) return provider;
+	}
+	return "generic";
+}
+
+// ---------------------------------------------------------------------------
 // Time formatting
 
 function pad2(value: number): string {

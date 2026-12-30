@@ -3,6 +3,7 @@ import type http from "node:http";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ChatManager, type CreateChatInput, type RespondChatApprovalInput } from "./chat-manager.js";
+import type { ChatPersistence } from "./chat-persistence.js";
 import { loadConfig } from "./config.js";
 import { GatewayError, errorMessage } from "./errors.js";
 import { GatewayManager, type SanitizedProfile } from "./manager.js";
@@ -12,7 +13,7 @@ import { createGatewayServer, stopGatewayServer } from "./server.js";
 import { ACP_TOOL_DEFINITIONS, ACP_TOOL_NAMES, booleanArg, numberArg, stringArg, summarizeTask, type AcpToolContext, type AcpToolDefinition, type AcpToolResult } from "./tools.js";
 import type { AcpChatRecord, ApprovalRecord, ChatTurnRecord, GatewayConfig, PublicTask } from "./types.js";
 
-const CHAT_WAIT_POLL_MS = 1000;
+const CHAT_WAIT_POLL_MS = 200;
 
 export interface AcpComponentOptions {
 	/** Directory holding config.json / tasks.json / approvals.json (App passes <dataDir>/acp). */
@@ -28,6 +29,8 @@ export interface AcpComponentOptions {
 	resolveWorkspaceId?: (root: string) => Promise<string | undefined>;
 	/** Host callback for claim_files originating from an ACP worker. */
 	claimFiles?: (input: { action: "claim" | "release" | "list"; paths?: string[]; note?: string }, actor: { id: string; title: string; root: string; workspaceId?: string }) => Promise<{ text: string }>;
+	/** Optional host persistence for ACP chats (e.g. server SQLite store sharing `conversations`). */
+	chatPersistence?: ChatPersistence;
 }
 
 const DEFAULT_PRESETS = ["claude", "codex", "agy", "kimi", "opencode"] as const;
@@ -114,6 +117,7 @@ export class AcpComponent {
 		await manager.init();
 		const component = this;
 		const chatManager = new ChatManager(config, this.dataDir, {
+			...(this.options.chatPersistence ? { persistence: this.options.chatPersistence } : {}),
 			chatBridge: {
 				baseUrl: () => (component.callbackPort ? `http://${component.options.callbackHost || "127.0.0.1"}:${component.callbackPort}` : null),
 				registerToken: (chatId: string) => {
@@ -273,6 +277,11 @@ ${preview}
 		return chats.getChat(chatId);
 	}
 
+	/** Synchronous read from already-initialized memory only (returns null when ACP is not initialized yet). */
+	getCachedChat(chatId: string): AcpChatRecord | null {
+		return this.chatManager?.getChat(chatId) ?? null;
+	}
+
 	/** Create a new independent ACP chat and start its first turn. */
 	async createChat(input: CreateChatInput & { replyTo?: import("./types.js").ChatReplyTarget; mode?: "steer" | "queue"; hops?: number }): Promise<AcpChatRecord> {
 		const chats = await this.readyChatManager();
@@ -306,6 +315,16 @@ ${preview}
 	async deleteChat(chatId: string): Promise<boolean> {
 		const chats = await this.readyChatManager();
 		return chats.deleteChat(chatId);
+	}
+
+	/** Close a chat's worker and drop it from memory after the host DB already deleted its rows. */
+	forgetChat(chatId: string): void {
+		this.chatManager?.forgetChat(chatId);
+	}
+
+	/** Sync a host-side title rename into the in-memory chat ledger. */
+	renameChat(chatId: string, title: string): Promise<AcpChatRecord | null> {
+		return this.readyChatManager().then((chats) => chats.renameChat(chatId, title));
 	}
 
 	/** Change one ACP session config option (model / effort / mode ...) on a live session. */
@@ -352,7 +371,11 @@ ${preview}
 		const senderChat = await this.getChat(senderChatId);
 		const context: AcpToolContext & { conversationId?: string } = { defaultCwd: senderChat?.cwd, ...(senderChat?.originConversationId ? { conversationId: senderChat.originConversationId } : {}) };
 		const bridgeArgs: Record<string, unknown> = { ...args, _fromChatId: senderChatId, ...(senderChat?.originConversationId ? { _originConversationId: senderChat.originConversationId } : {}), _hops: numberArg(args, "hops") ?? 1 };
-		if (action === "start" || action === "send") bridgeArgs.wait = false;
+		// Peer-to-peer bridge sends default to non-interrupting queue delivery.
+		if (action === "send" && !args.targetConversation && args.chatId !== "main" && bridgeArgs.mode === undefined) {
+			bridgeArgs.mode = "queue";
+		}
+		if (action === "start" || action === "send") bridgeArgs.wait = booleanArg(args, "wait") ?? false;
 		// Always route replies back to the sending chat when no explicit target was passed and it's a send/start.
 		if ((action === "send" || action === "start") && bridgeArgs.replyTo === undefined && !args.noReply) {
 			bridgeArgs.replyTo = { kind: "chat", chatId: senderChatId };
@@ -693,7 +716,9 @@ ${preview}
 						...(stillRunning && shouldWait ? { timedOut: true } : {}),
 					};
 				} else {
-					const wantWait = booleanArg(args, "wait") ?? true;
+					// Default: do NOT block the calling conversation. With wait=false the reply is delivered
+					// back to the caller (conversation inbox -> steered into its running turn, or auto-continue).
+					const wantWait = booleanArg(args, "wait") ?? false;
 					const replyTo = wantWait ? (args.replyTo as import("./types.js").ChatReplyTarget | undefined) : ((args.replyTo as import("./types.js").ChatReplyTarget | undefined) ?? this.defaultReplyTo(context));
 					const mode = (stringArg(args, "mode", false) as "steer" | "queue" | undefined) ?? undefined;
 					const hops = numberArg(args, "_hops");
@@ -708,7 +733,7 @@ ${preview}
 						}
 						const chats = await this.readyChatManager();
 						chats.sendPrompt(created.id, prompt, { mode: mode ?? "queue", ...(replyTo ? { replyTo } : {}), ...(hops !== undefined ? { hops } : {}) });
-						payload = (booleanArg(args, "wait") ?? true) ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
+						payload = wantWait ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
 					} else {
 						const created = await this.createChat({
 							agent,
@@ -719,7 +744,7 @@ ${preview}
 							mode,
 							hops,
 						});
-						payload = (booleanArg(args, "wait") ?? true) ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
+						payload = wantWait ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
 					}
 				}
 				break;
@@ -731,7 +756,7 @@ ${preview}
 				if (senderId && (chatId === senderId || (args.targetConversation && args._conversationId === senderId))) {
 					throw new GatewayError(400, "cannot send a message to yourself");
 				}
-				const sendWait = booleanArg(args, "wait") ?? true;
+				const sendWait = booleanArg(args, "wait") ?? false;
 				const replyTo = args.noReply || sendWait ? undefined : ((args.replyTo as import("./types.js").ChatReplyTarget | undefined) ?? (senderId ? { kind: "chat" as const, chatId: senderId } : this.defaultReplyTo(context)));
 				const mode = (stringArg(args, "mode", false) as "steer" | "queue" | undefined) ?? undefined;
 				// targetConversation=true sends straight into a main conversation inbox (like a parallel task message injection).
@@ -749,7 +774,7 @@ ${preview}
 				}
 				const chats = await this.readyChatManager();
 				const updated = chats.sendPrompt(chatId, prompt, { mode, ...(replyTo ? { replyTo } : {}), hops: numberArg(args, "_hops") });
-				const shouldWait = booleanArg(args, "wait") ?? true;
+				const shouldWait = sendWait;
 				if (shouldWait) payload = await this.waitForChatTurn(updated.id, this.chatWaitTimeoutMs(args));
 				else payload = { ...this.compactChatDetail(updated, 5), replyTo: replyTo ?? null, note: replyTo ? "Reply will be delivered automatically when peer finishes. Continue working meanwhile." : null };
 				break;
@@ -833,7 +858,7 @@ ${preview}
 					(() => {
 						throw new GatewayError(404, `approval not found: ${approvalId}`);
 					})();
-				const shouldWait = booleanArg(args, "wait") ?? true;
+				const shouldWait = booleanArg(args, "wait") ?? false;
 				if (kind === "task") {
 					manager.respondApproval(approvalId, cancel ? { outcome: "cancelled" } : { outcome: "selected", optionId });
 					const taskId = target.task!.id;

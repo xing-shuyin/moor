@@ -18,6 +18,7 @@ export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
 export const SUPPORTED_PLUGIN_SLOTS = [
 	"topbar.primary",
+	"topbar.menu",
 	"bottombar",
 	"composer.actions",
 	"rightpanel.tabs",

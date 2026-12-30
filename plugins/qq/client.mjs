@@ -1,4 +1,5 @@
 // Pure JavaScript QQ plugin client entry — plain browser ESM, NO build step required.
+// 定位：QQ 消息转发服务工作台（连接状态、Webhook 转发目标管理、最近收到的消息与快捷回复、发送与连接设置）。
 var HOOKS = "/api/plugins/qq/hooks";
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -61,14 +62,13 @@ var CSS = `
 }
 .qq-root { font-family: inherit; color: var(--qq-text); }
 
-/* 底栏徽标：与参考插件一致的胶囊图标按钮 */
-.qq-badge { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 18px; line-height: 18px; margin: 0; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: inherit; vertical-align: middle; box-sizing: border-box; transition: background .12s ease, color .12s ease; }
-.qq-badge:hover { background: var(--qq-bg-sunken); color: var(--text, var(--qq-text)); }
-.qq-badge.on { color: var(--green, var(--qq-accent)); }
-.qq-badge svg { width: 13px; height: 13px; display: block; flex: none; }
-.qq-badge .qq-dot { width: 5px; height: 5px; box-shadow: none; }
-.qq-badge .qq-dot.ok { background: var(--green, var(--qq-accent)); }
-.qq-badge .qq-dot.warn { background: var(--amber, #fbbf24); }
+/* 顶栏「更多」菜单里的一行（复用宿主的 .dropdown-item 布局） */
+.qq-menu-row { width: 100%; }
+.qq-menu-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.qq-menu-row svg { width: 14px; height: 14px; display: block; flex: none; }
+.qq-menu-row .qq-dot { width: 6px; height: 6px; box-shadow: none; }
+.qq-menu-row .qq-dot.ok { background: var(--green, var(--qq-accent)); }
+.qq-menu-row .qq-dot.warn { background: var(--amber, #fbbf24); }
 
 /* 工作台遮罩与主面板 */
 .qq-workbench-backdrop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.58); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
@@ -93,7 +93,7 @@ var CSS = `
 .qq-stat-value.qq-status-offline { color: var(--qq-text-muted); font-size: 15px; }
 .qq-stat-label { font-size: 11px; color: var(--qq-text-faint); }
 
-.qq-connection-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 11px 14px; border-radius: 10px; background: var(--qq-accent-soft); }
+.qq-connection-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 0; padding: 11px 14px; border-radius: 10px; background: var(--qq-accent-soft); }
 .qq-connection-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .qq-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--qq-text-faint); flex-shrink: 0; }
 .qq-dot.ok { background: var(--qq-accent); box-shadow: 0 0 0 4px rgba(52,211,153,.12); }
@@ -116,28 +116,30 @@ var CSS = `
 .qq-btn.small { padding: 4px 9px; font-size: 11px; }
 .qq-btn:disabled { opacity: .45; cursor: default; }
 
-/* 最近会话卡片列表 */
+/* 卡片列表（Webhook 与消息共用） */
 .qq-recent-list { display: flex; flex-direction: column; gap: 8px; }
-.qq-recent-card { padding: 12px 14px; border-radius: 12px; background: var(--qq-bg-sunken); border: 1px solid transparent; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
-.qq-recent-card:hover { background: var(--qq-bg-surface); border-color: var(--qq-border-subtle); }
+.qq-recent-card { padding: 12px 14px; border-radius: 12px; background: var(--qq-bg-sunken); border: 1px solid transparent; transition: background .15s ease, border-color .15s ease; }
+.qq-recent-card[role="button"] { cursor: pointer; }
+.qq-recent-card[role="button"]:hover { background: var(--qq-bg-surface); border-color: var(--qq-border-subtle); }
 .qq-recent-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .qq-recent-card-title { font-size: 13px; font-weight: 600; color: var(--qq-text); display: flex; align-items: center; gap: 7px; min-width: 0; }
-.qq-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 500; background: var(--qq-accent-soft); color: var(--qq-accent); }
+.qq-card-url { font-size: 12px; font-weight: 500; color: var(--qq-text); word-break: break-all; }
+.qq-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 500; background: var(--qq-accent-soft); color: var(--qq-accent); flex-shrink: 0; }
 .qq-tag.muted { background: var(--qq-bg-sunken); color: var(--qq-text-muted); }
 .qq-tag.blue { background: rgba(96,165,250,.14); color: var(--info-blue, #60a5fa); }
 .qq-recent-time { font-size: 11px; color: var(--qq-text-faint); flex-shrink: 0; }
 .qq-recent-msg { margin-top: 6px; font-size: 12px; color: var(--qq-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qq-recent-msg .who { color: var(--qq-text-faint); margin-right: 6px; }
-.qq-empty { padding: 32px 16px; text-align: center; border-radius: 12px; background: var(--qq-bg-sunken); color: var(--qq-text-muted); font-size: 12px; line-height: 1.8; }
+.qq-empty { padding: 26px 16px; text-align: center; border-radius: 12px; background: var(--qq-bg-sunken); color: var(--qq-text-muted); font-size: 12px; line-height: 1.8; }
 
-/* 会话详情 */
-.qq-detail-box { border-radius: 12px; background: var(--qq-bg-sunken); padding: 14px; margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+/* 详情 */
+.qq-detail-box { border-radius: 12px; background: var(--qq-bg-sunken); padding: 14px; margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .qq-kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; font-size: 12px; }
 .qq-kv .k { color: var(--qq-text-faint); }
 .qq-kv .v { color: var(--qq-text); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 .qq-bubble { border-radius: 10px; background: var(--qq-bg-surface); padding: 10px 12px; font-size: 12px; line-height: 1.6; color: var(--qq-text); white-space: pre-wrap; word-break: break-word; }
 
-/* 底部设置抽屉（参考原版 sheet：底部滑入、内部独立滚动） */
+/* 底部设置抽屉 */
 .qq-sheet { width: min(680px, calc(100vw - 24px)); max-height: min(86vh, 780px); border-radius: 18px 18px 0 0; align-self: flex-end; margin-bottom: 0; }
 .qq-sheet-form { display: flex; flex-direction: column; gap: 4px; }
 .qq-field { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; }
@@ -153,13 +155,26 @@ var CSS = `
 .qq-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
 .qq-switch[aria-checked="true"] { background: var(--qq-accent); }
 .qq-switch[aria-checked="true"]::after { transform: translateX(16px); }
-.qq-divider { height: 1px; background: var(--qq-border-subtle); margin: 10px 0 6px; }
 .qq-note { border-radius: 10px; background: var(--qq-accent-soft); color: var(--qq-text-muted); padding: 11px 13px; font-size: 12px; line-height: 1.6; margin-top: 12px; }
 .qq-link-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
 .qq-link-row a { color: var(--qq-accent); text-decoration: none; font-size: 12px; }
 .qq-link-row a:hover { text-decoration: underline; }
 .qq-toast { position: fixed; bottom: 54px; left: 50%; transform: translateX(-50%); z-index: 10020; padding: 9px 16px; border-radius: 999px; background: var(--bg-elev2, #242830); color: var(--qq-text); font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35), 0 0 0 1px var(--qq-border-subtle); }
 .qq-toast.err { color: var(--qq-red); }
+
+/* 顶栏直显入口（仅移动端 ≤820px；桌面端插件入口在 ⋯ 菜单里） */
+.qq-topbar-btn { position: relative; }
+.qq-topbar-btn.on { color: var(--qq-accent); }
+.qq-topbar-btn svg { width: 15px; height: 15px; display: block; flex: none; }
+.qq-topbar-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--qq-text-faint); }
+.qq-topbar-dot.ok { background: var(--qq-accent); }
+.qq-topbar-dot.warn { background: var(--qq-amber); }
+@media (min-width: 821px) {
+  .qq-topbar-btn { display: none !important; }
+}
+@media (max-width: 820px) {
+  .qq-menu-row { display: none !important; }
+}
 
 @media (max-width: 640px) {
   .qq-workbench-head, .qq-workbench-body, .qq-workbench-footer { padding-left: 16px; padding-right: 16px; }
@@ -168,6 +183,7 @@ var CSS = `
 }
 `;
 var QQ_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c-3.9 0-6.6 2.7-6.6 6.7 0 1.9.6 3.6 1.5 4.9L5 19.5c-.3.7.2 1.4.9 1.2l2.8-.9c1 .4 2.1.6 3.3.6s2.3-.2 3.3-.6l2.8.9c.7.2 1.2-.5.9-1.2l-1.9-4.9c.9-1.3 1.5-3 1.5-4.9C18.6 5.7 15.9 3 12 3Z"/><circle cx="9.5" cy="10.5" r=".7" fill="currentColor"/><circle cx="14.5" cy="10.5" r=".7" fill="currentColor"/></svg>`;
+var KIND_LABELS = { group: "群聊", c2c: "私聊", channel: "频道", "dm-guild": "频道私信" };
 function fmtTime(ts) {
   if (!ts) return "";
   const d = new Date(ts);
@@ -179,15 +195,37 @@ function shortId(s) {
   if (!s) return "-";
   return s.length > 14 ? `${s.slice(0, 6)}…${s.slice(-4)}` : s;
 }
+function kindsLabel(kinds) {
+  if (!Array.isArray(kinds) || !kinds.length) return "全部消息";
+  return kinds.map((k) => KIND_LABELS[k] || k).join("、");
+}
+function mkToggle(title, desc, initial) {
+  let value = Boolean(initial);
+  const btn = el("button", { class: "qq-switch", type: "button", role: "switch", "aria-checked": String(value) });
+  btn.addEventListener("click", () => {
+    value = !value;
+    btn.setAttribute("aria-checked", String(value));
+  });
+  return {
+    get: () => value,
+    set: (v) => {
+      value = Boolean(v);
+      btn.setAttribute("aria-checked", String(value));
+    },
+    wrap: el("div", { class: "qq-toggle-row" }, el("div", { class: "qq-toggle-copy" }, el("div", { class: "qq-toggle-title", text: title }), el("div", { class: "qq-toggle-desc", text: desc })), btn)
+  };
+}
 
 export default {
   activate(host) {
     const styleDispose = host.ui?.injectStyle(CSS);
-    host.effect(() => {
-      styleDispose?.();
-    });
     let workbenchOpen = false;
     let sheetOpen = false;
+    let closeWorkbench = null;
+    host.effect(() => {
+      styleDispose?.();
+      closeWorkbench?.();
+    });
     function toast(msg, isErr = false) {
       const node = el("div", { class: `qq-toast${isErr ? " err" : ""}`, text: msg });
       document.body.appendChild(node);
@@ -197,30 +235,26 @@ export default {
       if (workbenchOpen) return;
       workbenchOpen = true;
       let sheetClose = null;
+      let selectedMessageId = null;
+      let addingWebhook = false;
       const backdrop = el("div", { class: "qq-workbench-backdrop qq-root" });
       const panel = el("div", { class: "qq-workbench", role: "dialog", "aria-modal": "true" });
       backdrop.appendChild(panel);
-      const subtitle = el("p", { class: "qq-workbench-subtitle", text: "QQ 机器人已连接 Moor 会话 · 群聊 / 私聊收发桥接" });
+      const subtitle = el("p", { class: "qq-workbench-subtitle", text: "QQ 消息服务 · 接收全部消息并转发到 Webhook · 其他程序可经 HTTP 接口收发" });
       const closeBtn = el("button", { class: "qq-workbench-close", type: "button", title: "关闭 (Esc)", text: "×" });
       const head = el(
         "div",
         { class: "qq-workbench-head" },
-        el(
-          "div",
-          {},
-          el("h2", { class: "qq-workbench-title", text: "QQ 机器人工作台" }),
-          subtitle
-        ),
+        el("div", {}, el("h2", { class: "qq-workbench-title", text: "QQ 消息服务" }), subtitle),
         closeBtn
       );
       const body = el("div", { class: "qq-workbench-body" });
       const footerStatus = el("span", { class: "qq-muted", text: "" });
-      const settingsBtn = el("button", { class: "qq-btn", type: "button", text: "⚙ 设置" });
       const footerActions = el(
         "div",
         { class: "qq-workbench-footer-actions" },
-        el("button", { class: "qq-btn small", type: "button", text: "刷新", onclick: () => void refresh() }),
-        settingsBtn
+        el("button", { class: "qq-btn small", type: "button", text: "刷新", onclick: () => void refresh(true) }),
+        el("button", { class: "qq-btn", type: "button", text: "⚙ 设置", onclick: () => openSettingsSheet() })
       );
       const footer = el("div", { class: "qq-workbench-footer" }, footerStatus, footerActions);
       panel.append(head, body, footer);
@@ -236,33 +270,51 @@ export default {
         sheetClose?.();
         window.removeEventListener("keydown", onKey);
         backdrop.remove();
+        if (closeWorkbench === close) closeWorkbench = null;
       };
+      closeWorkbench = close;
       closeBtn.addEventListener("click", close);
       backdrop.addEventListener("click", (e) => {
         if (e.target === backdrop) close();
       });
       window.addEventListener("keydown", onKey);
       document.body.appendChild(backdrop);
-      let selectedScope = null;
-      async function refresh() {
+
+      async function refresh(force = false) {
         if (!workbenchOpen) return;
+        // 轮询刷新时不要打断正在输入的表单
+        if (!force && panel.querySelector("input:focus, select:focus, textarea:focus")) return;
         try {
           const data = await api("GET", "/status");
-          renderWorkbench(data);
+          render(data);
         } catch (err) {
           footerStatus.textContent = `状态获取失败：${err.message}`;
         }
       }
-      function renderWorkbench(data) {
+      async function run(fn, okMsg) {
+        try {
+          await fn();
+          if (okMsg) toast(okMsg);
+          await refresh(true);
+        } catch (e) {
+          toast(e.message, true);
+        }
+      }
+      function render(data) {
         const g = data.gateway || {};
         const st = data.stats || {};
         const c = data.config || {};
-        const recent = Array.isArray(data.recentChats) ? data.recentChats : [];
-        const mappings = data.bridge?.mappings || {};
-        footerStatus.textContent = g.bot?.username ? `当前机器人：${g.bot.username}` : "未连接机器人";
-        if (selectedScope) {
-          renderDetail(selectedScope, data);
-          return;
+        const wh = st.webhooks || {};
+        const webhooks = Array.isArray(data.webhooks) ? data.webhooks : [];
+        const recent = Array.isArray(data.recentMessages) ? data.recentMessages : [];
+        footerStatus.textContent = g.bot?.username ? `机器人：${g.bot.username}` : g.running ? "正在连接网关…" : "未连接机器人";
+        if (selectedMessageId) {
+          const message = recent.find((m) => m.id === selectedMessageId);
+          if (message) {
+            renderMessageDetail(message);
+            return;
+          }
+          selectedMessageId = null;
         }
         const connTitle = g.ready ? `已连接 · ${g.bot?.username || "QQ 机器人"}` : g.running ? "正在连接网关…" : "未连接";
         const connStrip = el(
@@ -273,20 +325,15 @@ export default {
             { class: "qq-connection-main" },
             el("span", { class: `qq-dot ${g.ready ? "ok" : g.running ? "warn" : ""}` }),
             el("span", { class: "qq-conn-title", text: connTitle }),
-            el("span", { class: "qq-conn-meta", text: `累计回复 ${st.sentCount || 0} · 接收 ${st.recvCount || 0}` })
+            el("span", { class: "qq-conn-meta", text: `接收 ${st.receivedCount || 0} · 转发成功 ${wh.delivered || 0} · 失败 ${wh.failed || 0}` })
           ),
           el(
             "div",
             { class: "qq-inline-actions" },
-            g.running ? el("button", { class: "qq-btn small", type: "button", text: "断开", onclick: async () => {
-              await run(() => api("POST", "/disconnect"), "已断开连接");
-            } }) : el("button", { class: "qq-btn small primary", type: "button", text: "连接机器人", onclick: async () => {
-              await run(() => api("POST", "/connect", {}), "已发起连接");
-            } }),
-            el("button", { class: "qq-btn small", type: "button", text: "重连", onclick: async () => {
-              await run(() => api("POST", "/reconnect"), "正在重连");
-            } }),
-            el("button", { class: "qq-btn small", type: "button", text: "设置", onclick: openSettingsSheet })
+            g.running ? el("button", { class: "qq-btn small", type: "button", text: "断开", onclick: () => run(() => api("POST", "/disconnect"), "已断开连接") })
+              : el("button", { class: "qq-btn small primary", type: "button", text: "连接机器人", onclick: () => run(() => api("POST", "/connect", {}), "已发起连接") }),
+            el("button", { class: "qq-btn small", type: "button", text: "重连", onclick: () => run(() => api("POST", "/reconnect"), "正在重连") }),
+            el("button", { class: "qq-btn small", type: "button", text: "设置", onclick: () => openSettingsSheet() })
           )
         );
         const statRow = el(
@@ -295,14 +342,14 @@ export default {
           el(
             "div",
             { class: "qq-stat-cell" },
-            el("span", { class: "qq-stat-value", text: String(Object.keys(mappings).length) }),
-            el("span", { class: "qq-stat-label", text: "绑定会话" })
+            el("span", { class: "qq-stat-value", text: String(st.receivedCount || 0) }),
+            el("span", { class: "qq-stat-label", text: "累计接收消息" })
           ),
           el(
             "div",
             { class: "qq-stat-cell" },
-            el("span", { class: "qq-stat-value", text: String(st.sentCount || 0) }),
-            el("span", { class: "qq-stat-label", text: "累计回复" })
+            el("span", { class: "qq-stat-value", text: `${wh.enabled || 0}/${wh.total || 0}` }),
+            el("span", { class: "qq-stat-label", text: "启用 Webhook" })
           ),
           el(
             "div",
@@ -311,30 +358,32 @@ export default {
             el("span", { class: "qq-stat-label", text: "网关状态" })
           )
         );
-        const items = [];
-        if (!recent.length) {
-          const mapKeys = Object.keys(mappings);
-          if (mapKeys.length) {
-            for (const k of mapKeys) {
-              items.push(buildRecentCard({
-                scopeKey: k,
-                authorLabel: k.startsWith("c2c:") ? "QQ 单聊" : "QQ 群聊",
-                lastUserText: `已绑定 Moor 会话 ${shortId(mappings[k])}`,
-                lastAssistantText: "",
-                updatedAt: 0
-              }));
-            }
-          } else {
-            items.push(el(
-              "div",
-              { class: "qq-empty" },
-              el("div", { text: "暂无最近对话" }),
-              el("div", { class: "qq-muted", text: "去 QQ 给机器人发条私聊消息，或在群里 @ 它，对话就会出现在这里" })
-            ));
-          }
+
+        const whNodes = [];
+        if (addingWebhook) whNodes.push(buildWebhookForm());
+        if (!webhooks.length) {
+          whNodes.push(el(
+            "div",
+            { class: "qq-empty" },
+            el("div", { text: "尚未配置 Webhook 转发目标" }),
+            el("div", { class: "qq-muted", text: "点右上角「新增 Webhook」填入接收地址；QQ 收到任何消息后会 POST JSON 到该地址" })
+          ));
         } else {
-          for (const item of recent) items.push(buildRecentCard(item));
+          for (const w of webhooks) whNodes.push(buildWebhookCard(w));
         }
+
+        const msgNodes = [];
+        if (!recent.length) {
+          msgNodes.push(el(
+            "div",
+            { class: "qq-empty" },
+            el("div", { text: "还没有收到 QQ 消息" }),
+            el("div", { class: "qq-muted", text: "在 QQ 给机器人发私聊或在群里 @ 它，消息会出现在这里并转发给 Webhook" })
+          ));
+        } else {
+          for (const m of recent.slice().reverse()) msgNodes.push(buildMessageCard(m));
+        }
+
         mountChildren(
           body,
           connStrip,
@@ -343,14 +392,22 @@ export default {
           el(
             "div",
             { class: "qq-section-head" },
-            el("h3", { text: "最近对话" }),
-            el("span", { class: "qq-muted", text: `${recent.length} 个对话 · 点击查看详情` })
+            el("h3", { text: "Webhook 转发" }),
+            el("button", { class: "qq-btn small primary", type: "button", text: addingWebhook ? "收起" : "＋ 新增 Webhook", onclick: () => { addingWebhook = !addingWebhook; void refresh(true); } })
           ),
-          el("div", { class: "qq-recent-list" }, ...items),
+          el("div", { class: "qq-recent-list" }, ...whNodes),
+          el(
+            "div",
+            { class: "qq-section-head" },
+            el("h3", { text: "最近收到的消息" }),
+            el("span", { class: "qq-muted", text: `最近 ${recent.length} 条 · 收件箱容量 ${c.maxInbox || 200} · 点击看详情/回复` })
+          ),
+          el("div", { class: "qq-recent-list" }, ...msgNodes),
           el(
             "div",
             { class: "qq-note" },
-            el("div", { text: `运行环境：${c.sandbox ? "沙箱" : "正式"} · 会话映射：${c.sessionScope || "chat"} · 群策略：${c.groupPolicy || "open"} · 私聊策略：${c.dmPolicy || "open"}` }),
+            el("div", { text: `运行环境：${c.sandbox ? "沙箱" : "正式"} · 转发超时 ${Math.round((c.webhookTimeoutMs || 10000) / 1000)}s · 重试 ${c.webhookRetries || 0} 次` }),
+            el("div", { class: "qq-muted", text: "对外接口：POST /api/plugins/qq/hooks/send（text + targetKey/target 发送）、POST /api/plugins/qq/hooks/send-media（富媒体）、GET /api/plugins/qq/hooks/webhooks（转发目标列表）" }),
             el(
               "div",
               { class: "qq-link-row" },
@@ -360,23 +417,128 @@ export default {
           )
         );
       }
-      function buildRecentCard(item) {
-        const tagText = item.scopeKey.startsWith("c2c:") || item.authorLabel?.includes("单聊") ? "私聊" : "群聊";
+      function buildWebhookForm() {
+        const urlInput = el("input", { type: "text", placeholder: "https://example.com/qq-webhook" });
+        const secretInput = el("input", { type: "password", placeholder: "可选：签名密钥，用于 X-QQ-Signature（HMAC-SHA256）" });
+        const kindsSelect = el(
+          "select",
+          {},
+          el("option", { value: "", text: "全部消息类型" }),
+          el("option", { value: "group", text: "仅群聊" }),
+          el("option", { value: "c2c", text: "仅私聊（C2C）" }),
+          el("option", { value: "channel", text: "仅频道" }),
+          el("option", { value: "dm-guild", text: "仅频道私信" })
+        );
+        const includeRawF = mkToggle("载荷包含 QQ 原始事件 raw", "打开后转发体里的 message.raw 携带 QQ 网关原始 dispatch 数据", false);
+        const saveBtn = el("button", {
+          class: "qq-btn small primary",
+          type: "button",
+          text: "保存 Webhook",
+          onclick: async () => {
+            try {
+              const url = urlInput.value.trim();
+              if (!url) {
+                toast("请填写 Webhook 地址", true);
+                return;
+              }
+              const kinds = kindsSelect.value ? [kindsSelect.value] : [];
+              const secret = secretInput.value.trim();
+              await api("POST", "/webhooks", {
+                url,
+                kinds,
+                includeRaw: includeRawF.get(),
+                ...secret ? { secret } : {}
+              });
+              addingWebhook = false;
+              toast("Webhook 已保存");
+              await refresh(true);
+            } catch (e) {
+              toast(e.message, true);
+            }
+          }
+        });
+        return el(
+          "div",
+          { class: "qq-recent-card" },
+          el("div", { class: "qq-field" }, el("label", { text: "Webhook 地址（收到 QQ 消息时 POST JSON）" }), urlInput),
+          el("div", { class: "qq-field" }, el("label", { text: "签名密钥（可选）" }), secretInput),
+          el("div", { class: "qq-field" }, el("label", { text: "转发范围" }), kindsSelect),
+          includeRawF.wrap,
+          el("div", { class: "qq-inline-actions" }, saveBtn)
+        );
+      }
+      function buildWebhookCard(w) {
+        const stats = w.stats || {};
+        return el(
+          "div",
+          { class: "qq-recent-card" },
+          el(
+            "div",
+            { class: "qq-recent-card-top" },
+            el(
+              "div",
+              { class: "qq-recent-card-title" },
+              el("span", { class: `qq-tag${w.enabled ? "" : " muted"}`, text: w.enabled ? "启用" : "停用" }),
+              el("span", { class: "qq-card-url", text: w.url })
+            ),
+            el("span", { class: "qq-recent-time", text: w.hasSecret ? "已签名" : "无签名" })
+          ),
+          el("div", { class: "qq-recent-msg" }, el("span", { class: "who", text: "范围：" }), `${kindsLabel(w.kinds)}${w.includeRaw ? " · 含 raw" : ""}`),
+          el(
+            "div",
+            { class: "qq-recent-msg" },
+            el("span", { class: "who", text: "投递：" }),
+            `成功 ${stats.delivered || 0} · 失败 ${stats.failed || 0}${stats.lastDeliveryAt ? ` · 最近 ${fmtTime(stats.lastDeliveryAt)}` : ""}`
+          ),
+          stats.lastError ? el("div", { class: "qq-recent-msg", style: "color: var(--qq-red)", text: `最近错误：${stats.lastError}` }) : null,
+          el(
+            "div",
+            { class: "qq-inline-actions", style: "margin-top:8px" },
+            el("button", {
+              class: "qq-btn small",
+              type: "button",
+              text: "发测试",
+              onclick: async () => {
+                try {
+                  const res = await api("POST", "/webhook/test", { id: w.id });
+                  if (res.delivered) toast(`测试已送达（HTTP ${res.httpStatus || 200}）`);
+                  else toast(`测试投递失败：${res.error || "未知错误"}`, true);
+                  await refresh(true);
+                } catch (e) {
+                  toast(e.message, true);
+                }
+              }
+            }),
+            el("button", {
+              class: "qq-btn small",
+              type: "button",
+              text: w.enabled ? "停用" : "启用",
+              onclick: () => run(() => api("POST", "/webhooks", { id: w.id, enabled: !w.enabled }), w.enabled ? "已停用" : "已启用")
+            }),
+            el("button", {
+              class: "qq-btn small danger",
+              type: "button",
+              text: "删除",
+              onclick: () => run(() => api("POST", "/webhooks/remove", { id: w.id }), "Webhook 已删除")
+            })
+          )
+        );
+      }
+      function buildMessageCard(m) {
+        const kindLabel = KIND_LABELS[m.kind] || m.kind || "消息";
+        const open = () => {
+          selectedMessageId = m.id;
+          void refresh(true);
+        };
         return el(
           "div",
           {
             class: "qq-recent-card",
             role: "button",
             tabindex: "0",
-            onclick: () => {
-              selectedScope = item.scopeKey;
-              void refresh();
-            },
+            onclick: open,
             onkeydown: (e) => {
-              if (e.key === "Enter") {
-                selectedScope = item.scopeKey;
-                void refresh();
-              }
+              if (e.key === "Enter") open();
             }
           },
           el(
@@ -385,79 +547,51 @@ export default {
             el(
               "div",
               { class: "qq-recent-card-title" },
-              el("span", { class: `qq-tag${tagText === "私聊" ? "" : " blue"}`, text: tagText }),
-              el("span", { text: item.authorLabel || "QQ 对话" })
+              el("span", { class: `qq-tag${m.kind === "c2c" ? "" : " blue"}`, text: kindLabel }),
+              el("span", { text: m.author?.userOpenid ? shortId(m.author.userOpenid) : m.target?.targetKey || "QQ" })
             ),
-            el("span", { class: "qq-recent-time", text: item.updatedAt ? fmtTime(item.updatedAt) : "" })
+            el("span", { class: "qq-recent-time", text: fmtTime(m.at) })
           ),
-          el(
-            "div",
-            { class: "qq-recent-msg" },
-            el("span", { class: "who", text: "对方：" }),
-            item.lastUserText || "（附件）"
-          ),
-          item.lastAssistantText ? el(
-            "div",
-            { class: "qq-recent-msg" },
-            el("span", { class: "who", text: "机器人：" }),
-            item.lastAssistantText
-          ) : null
+          el("div", { class: "qq-recent-msg" }, el("span", { class: "who", text: "内容：" }), m.text || (m.attachments?.length ? "（附件）" : "（空消息）"))
         );
       }
-      function renderDetail(scopeKey, data) {
-        const recent = Array.isArray(data.recentChats) ? data.recentChats : [];
-        const item = recent.find((r) => r.scopeKey === scopeKey);
-        const mappings = data.bridge?.mappings || {};
-        const convId = mappings[scopeKey] || item?.conversationId || "尚未创建";
-        const copyBtn = el("button", {
-          class: "qq-btn small",
+      function renderMessageDetail(m) {
+        const replyInput = el("input", { type: "text", placeholder: "输入要回复到该 QQ 会话的文本…" });
+        const targetKey = m.target?.targetKey || "";
+        const canReply = Boolean(targetKey);
+        const replyBtn = el("button", {
+          class: "qq-btn small primary",
           type: "button",
-          text: "复制会话 ID",
-          onclick: () => {
-            if (convId === "尚未创建") {
-              toast("该对话尚未创建 Moor 会话", true);
-              return;
-            }
-            void navigator.clipboard?.writeText(convId).then(() => toast("已复制 Moor 会话 ID"));
-          }
-        });
-        const resetBtn = el("button", {
-          class: "qq-btn small danger",
-          type: "button",
-          text: "解除会话绑定",
+          text: canReply ? "回复到 QQ" : "无法回复（缺少 targetKey）",
           onclick: async () => {
             try {
-              const target = item && item.scopeKey;
-              void target;
-              showInlineError("");
-              toast("可在 QQ 对话中发送 /new 重置会话，或点击左侧会话 ID 手动处理");
+              const text = replyInput.value.trim();
+              if (!text) {
+                toast("回复内容不能为空", true);
+                return;
+              }
+              const fresh = Date.now() - (m.at || 0) < 4 * 6e4;
+              const payload = { targetKey, text, ...fresh && m.target?.msgId ? { msgId: m.target.msgId } : {} };
+              await api("POST", "/send", payload);
+              replyInput.value = "";
+              toast("已发送到 QQ");
+              await refresh(true);
             } catch (e) {
               toast(e.message, true);
             }
           }
         });
-        const errBox = el("div", { class: "qq-note", text: "" });
-        errBox.style.display = "none";
-        function showInlineError(text) {
-          errBox.textContent = text;
-          errBox.style.display = text ? "" : "none";
-        }
-        const testIn = el("input", { type: "text", value: "", placeholder: "输入要向该 QQ 对话主动发送的消息…" });
-        const sendBtn = el("button", {
-          class: "qq-btn small primary",
+        if (!canReply) replyBtn.disabled = true;
+        const copyBtn = el("button", {
+          class: "qq-btn small",
           type: "button",
-          text: "发送到 QQ",
-          onclick: async () => {
-            try {
-              const [kind, openid] = scopeKey.split(":");
-              const target = kind === "group" ? { groupOpenid: openid } : kind === "c2c" ? { userOpenid: openid } : { channelId: openid };
-              await api("POST", "/send", { target, text: testIn.value.trim() || "测试消息来自 Moor QQ 工作台" });
-              showInlineError("");
-              toast("测试消息已发送到 QQ");
-              testIn.value = "";
-            } catch (e) {
-              showInlineError(e.message);
+          text: "复制 targetKey",
+          onclick: () => {
+            if (!targetKey) {
+              toast("该消息没有 targetKey", true);
+              return;
             }
+            void navigator.clipboard?.writeText(targetKey).then(() => toast("已复制 targetKey"));
           }
         });
         mountChildren(
@@ -465,11 +599,8 @@ export default {
           el(
             "div",
             { class: "qq-section-head", style: "margin-top:0" },
-            el("button", { class: "qq-btn small", type: "button", text: "← 返回列表", onclick: () => {
-              selectedScope = null;
-              void refresh();
-            } }),
-            el("span", { class: "qq-muted", text: item?.authorLabel || scopeKey })
+            el("button", { class: "qq-btn small", type: "button", text: "← 返回消息列表", onclick: () => { selectedMessageId = null; void refresh(true); } }),
+            el("span", { class: "qq-muted", text: `消息 #${m.seq}` })
           ),
           el(
             "div",
@@ -477,41 +608,30 @@ export default {
             el(
               "div",
               { class: "qq-kv" },
-              el("span", { class: "k", text: "对话标识" }),
-              el("span", { class: "v", text: scopeKey }),
-              el("span", { class: "k", text: "Moor 会话" }),
-              el("span", { class: "v", text: convId }),
-              el("span", { class: "k", text: "最近活跃" }),
-              el("span", { class: "v", text: item?.updatedAt ? fmtTime(item.updatedAt) : "-" })
+              el("span", { class: "k", text: "targetKey" }),
+              el("span", { class: "v", text: targetKey || "-" }),
+              el("span", { class: "k", text: "消息 ID" }),
+              el("span", { class: "v", text: m.id || "-" }),
+              el("span", { class: "k", text: "事件类型" }),
+              el("span", { class: "v", text: m.type || "-" }),
+              el("span", { class: "k", text: "发送者 openid" }),
+              el("span", { class: "v", text: m.author?.userOpenid || "-" }),
+              el("span", { class: "k", text: "时间" }),
+              el("span", { class: "v", text: m.at ? new Date(m.at).toLocaleString() : "-" })
             ),
             copyBtn
           ),
-          item?.lastUserText ? el(
-            "div",
-            { style: "margin-top:14px" },
-            el("div", { class: "qq-muted", text: "最近一条对方消息" }),
-            el("div", { class: "qq-bubble", text: item.lastUserText, style: "margin-top:6px" })
-          ) : null,
-          item?.lastAssistantText ? el(
+          el(
             "div",
             { style: "margin-top:12px" },
-            el("div", { class: "qq-muted", text: "机器人最近回复" }),
-            el("div", { class: "qq-bubble", text: item.lastAssistantText, style: "margin-top:6px" })
-          ) : null,
-          el("div", { class: "qq-section-head" }, el("h3", { text: "主动发送测试消息" }), null),
-          el("div", { class: "qq-field" }, testIn),
-          el("div", { class: "qq-inline-actions" }, sendBtn, resetBtn),
-          errBox
+            el("div", { class: "qq-muted", text: "消息正文" }),
+            el("div", { class: "qq-bubble", text: m.text || "（空消息）", style: "margin-top:6px" })
+          ),
+          m.attachments?.length ? el("div", { class: "qq-muted", style: "margin-top:8px", text: `附件 ${m.attachments.length} 个（详见转发载荷 / raw）` }) : null,
+          el("div", { class: "qq-section-head" }, el("h3", { text: "快捷回复" }), null),
+          el("div", { class: "qq-field" }, replyInput),
+          el("div", { class: "qq-inline-actions" }, replyBtn)
         );
-      }
-      async function run(fn, okMsg) {
-        try {
-          await fn();
-          toast(okMsg);
-          await refresh();
-        } catch (e) {
-          toast(e.message, true);
-        }
       }
       function openSettingsSheet() {
         if (sheetOpen) return;
@@ -533,8 +653,8 @@ export default {
           el(
             "div",
             {},
-            el("h2", { class: "qq-workbench-title", text: "机器人设置" }),
-            el("p", { class: "qq-workbench-subtitle", text: "凭证、连接与消息路由配置；保存后按提示重连生效" })
+            el("h2", { class: "qq-workbench-title", text: "服务设置" }),
+            el("p", { class: "qq-workbench-subtitle", text: "凭证、连接与转发参数；保存后按提示重连生效" })
           ),
           el("button", { class: "qq-workbench-close", type: "button", text: "×", onclick: closeSheet })
         );
@@ -550,51 +670,28 @@ export default {
           for (const [v, t] of options) select.appendChild(el("option", { value: v, text: t }));
           return { select, wrap: el("div", { class: "qq-field" }, el("label", { text: label }), select) };
         };
-        const mkToggle = (title, desc, initial) => {
-          let value = initial;
-          const btn = el("button", { class: "qq-switch", type: "button", role: "switch", "aria-checked": String(value) });
-          btn.addEventListener("click", () => {
-            value = !value;
-            btn.setAttribute("aria-checked", String(value));
-          });
-          return { get: () => value, wrap: el("div", { class: "qq-toggle-row" }, el("div", { class: "qq-toggle-copy" }, el("div", { class: "qq-toggle-title", text: title }), el("div", { class: "qq-toggle-desc", text: desc })), btn) };
-        };
         const appIdF = mkInput("AppID", "text", "QQ 开放平台机器人的 AppID");
         const appSecretF = mkInput("AppSecret", "password", "留空表示保持原 Secret 不变");
         const sandboxF = mkSelect("运行环境", [["false", "正式环境（api.sgroup.qq.com）"], ["true", "沙箱环境（sandbox.api.sgroup.qq.com）"]]);
-        const groupPolicyF = mkSelect("群聊接收策略", [
-          ["open", "open — 响应所有已加入的群"],
-          ["allowlist", "allowlist — 仅响应白名单群"],
-          ["denylist", "denylist — 响应黑名单以外的群"],
-          ["disabled", "disabled — 禁用群聊"]
-        ]);
-        const groupListF = mkInput("群名单（group_openid）", "text", "多个用逗号分隔，配合 allowlist / denylist 使用");
-        const dmPolicyF = mkSelect("私聊接收策略", [
-          ["open", "open — 开放私聊"],
-          ["allowlist", "allowlist — 仅白名单用户"],
-          ["disabled", "disabled — 禁用私聊"]
-        ]);
-        const dmListF = mkInput("私聊白名单（user_openid）", "text", "多个用逗号分隔，仅在私聊策略为 allowlist 时生效");
-        const scopeF = mkSelect("会话映射方式", [
-          ["chat", "chat — 按 QQ 会话隔离 Moor 会话（推荐）"],
-          ["sender", "sender — 按发言者隔离"],
-          ["channel", "channel — 整个群/频道共享一个 Moor 会话"]
-        ]);
-        const prefixF = mkInput("非 @ 群消息触发前缀", "text", "默认 !（仅群非 @ 全量消息需要）");
-        const ackF = mkInput("收到消息即时回复提示", "text", "可选，例如「收到，思考中…」；留空则不发送");
-        const wsPathF = mkInput("Moor 工作区路径", "text", "可选，默认取 Moor 第一个工作区");
-        const moorBaseF = mkInput("Moor 服务地址", "text", `默认取当前页面地址（${window.location.origin}）`);
-        const enabledF = mkToggle("启用 QQ 桥接", "关闭后断开网关并停止自动重连", true);
-        const ackHintEnabledF = mkToggle("收到消息提示开关", "与「收到消息即时回复提示」配合使用", true);
+        const intentsF = mkInput("Intents（十进制位掩码）", "text", "默认 33554432（群 @ 与 C2C）；含频道消息可加 512(GUILD_MESSAGES) + 4096(DIRECT_MESSAGE)");
+        const chunkCharsF = mkInput("单条文本分块长度", "text", "默认 3800");
+        const chunkMaxF = mkInput("最多分块数", "text", "默认 6");
+        const whTimeoutF = mkInput("Webhook 超时（毫秒）", "text", "默认 10000");
+        const whRetriesF = mkInput("Webhook 失败重试次数", "text", "默认 2（0-5）");
+        const maxInboxF = mkInput("收件箱容量（最近消息条数）", "text", "默认 200（10-5000）");
+        const enabledF = mkToggle("启用 QQ 网关", "关闭后断开网关并停止自动重连", true);
         const section = (title, ...nodes) => {
           form.appendChild(el("div", { class: "qq-section-head" }, el("h3", { text: title }), null));
           for (const n of nodes) form.appendChild(n);
         };
-        section("连接凭证", appIdF.wrap, appSecretF.wrap, sandboxF.wrap, enabledF.wrap);
-        section("接收策略", groupPolicyF.wrap, groupListF.wrap, dmPolicyF.wrap, dmListF.wrap);
-        section("会话与提示", scopeF.wrap, prefixF.wrap, ackF.wrap, ackHintEnabledF.wrap, wsPathF.wrap, moorBaseF.wrap);
-        form.appendChild(el("div", { class: "qq-note", text: "提示：修改 AppID / AppSecret / Intents 后请点击「保存并重连」使其生效。切换环境（沙箱/正式）也建议重连。" }));
+        section("连接凭证", appIdF.wrap, appSecretF.wrap, sandboxF.wrap, enabledF.wrap, intentsF.wrap);
+        section("转发与分块", whTimeoutF.wrap, whRetriesF.wrap, maxInboxF.wrap, chunkCharsF.wrap, chunkMaxF.wrap);
+        form.appendChild(el("div", { class: "qq-note", text: "提示：修改 AppID / AppSecret / Intents 后请点击「保存并重连」使其生效。Intents 超出平台权限时网关会被 QQ 以 4014 拒绝。" }));
         let initialLoaded = false;
+        const num = (input, fallback) => {
+          const n = Number(input.value.trim());
+          return Number.isFinite(n) ? n : fallback;
+        };
         const populate = async () => {
           const data = await api("GET", "/status");
           const c = data.config || {};
@@ -603,50 +700,28 @@ export default {
           appIdF.input.value = c.appId || "";
           appSecretF.input.placeholder = c.appSecretSet ? `已配置（${c.appSecretPreview}）` : "AppSecret";
           sandboxF.select.value = String(Boolean(c.sandbox));
-          groupPolicyF.select.value = c.groupPolicy || "open";
-          groupListF.input.value = (c.groupAllowlist || []).join(", ");
-          dmPolicyF.select.value = c.dmPolicy || "open";
-          dmListF.input.value = (c.dmAllowlist || []).join(", ");
-          scopeF.select.value = c.sessionScope || "chat";
-          prefixF.input.value = c.commandPrefix || "!";
-          ackF.input.value = c.ackMessage || "";
-          wsPathF.input.value = c.workspacePath || "";
-          moorBaseF.input.value = c.httpBaseUrl || window.location.origin;
-          if (!c.ackMessage) ackHintEnabledF.wrap.style.display = "none";
+          enabledF.set(c.enabled !== false);
+          intentsF.input.value = String(c.intents ?? 33554432);
+          chunkCharsF.input.value = String(c.maxChunkChars ?? 3800);
+          chunkMaxF.input.value = String(c.maxChunks ?? 6);
+          whTimeoutF.input.value = String(c.webhookTimeoutMs ?? 10000);
+          whRetriesF.input.value = String(c.webhookRetries ?? 2);
+          maxInboxF.input.value = String(c.maxInbox ?? 200);
         };
         const collect = () => {
           const appSecret = appSecretF.input.value.trim();
-          const ackOn = ackHintEnabledF.get();
           return {
             appId: appIdF.input.value.trim(),
             ...appSecret ? { appSecret } : {},
             sandbox: sandboxF.select.value === "true",
             enabled: enabledF.get(),
-            groupPolicy: groupPolicyF.select.value,
-            groupAllowlist: groupListF.input.value.split(/[,，\s]+/).filter(Boolean),
-            groupDenylist: groupListF.input.value.split(/[,，\s]+/).filter(Boolean),
-            dmPolicy: dmPolicyF.select.value,
-            dmAllowlist: dmListF.input.value.split(/[,，\s]+/).filter(Boolean),
-            sessionScope: scopeF.select.value,
-            commandPrefix: prefixF.input.value,
-            ackMessage: ackOn ? ackF.input.value.trim() : "",
-            workspacePath: wsPathF.input.value.trim(),
-            httpBaseUrl: moorBaseF.input.value.trim() || window.location.origin
+            intents: num(intentsF.input, 33554432),
+            maxChunkChars: num(chunkCharsF.input, 3800),
+            maxChunks: num(chunkMaxF.input, 6),
+            webhookTimeoutMs: num(whTimeoutF.input, 10000),
+            webhookRetries: num(whRetriesF.input, 2),
+            maxInbox: num(maxInboxF.input, 200)
           };
-        };
-        const saveOnly = async () => {
-          await api("PUT", "/config", collect());
-          appSecretF.input.value = "";
-          toast("配置已保存");
-        };
-        const saveAndReconnect = async () => {
-          const payload = collect();
-          await api("PUT", "/config", payload);
-          appSecretF.input.value = "";
-          await api("POST", payload.enabled ? "/reconnect" : "/disconnect", payload.enabled ? {} : {});
-          toast(payload.enabled ? "已保存并重连" : "已保存并断开");
-          closeSheet();
-          await refresh();
         };
         const sf = el(
           "div",
@@ -654,20 +729,38 @@ export default {
           el(
             "div",
             { class: "qq-inline-actions" },
-            el("button", { class: "qq-btn", type: "button", text: "仅保存", onclick: async () => {
-              try {
-                await saveOnly();
-              } catch (e) {
-                toast(e.message, true);
+            el("button", {
+              class: "qq-btn",
+              type: "button",
+              text: "仅保存",
+              onclick: async () => {
+                try {
+                  await api("PUT", "/config", collect());
+                  appSecretF.input.value = "";
+                  toast("配置已保存");
+                } catch (e) {
+                  toast(e.message, true);
+                }
               }
-            } }),
-            el("button", { class: "qq-btn primary", type: "button", text: "保存并重连", onclick: async () => {
-              try {
-                await saveAndReconnect();
-              } catch (e) {
-                toast(e.message, true);
+            }),
+            el("button", {
+              class: "qq-btn primary",
+              type: "button",
+              text: "保存并重连",
+              onclick: async () => {
+                try {
+                  const payload = collect();
+                  await api("PUT", "/config", payload);
+                  appSecretF.input.value = "";
+                  await api("POST", payload.enabled ? "/reconnect" : "/disconnect", {});
+                  toast(payload.enabled ? "已保存并重连" : "已保存并断开");
+                  closeSheet();
+                  await refresh(true);
+                } catch (e) {
+                  toast(e.message, true);
+                }
               }
-            } })
+            })
           ),
           el("button", { class: "qq-btn", type: "button", text: "完成", onclick: closeSheet })
         );
@@ -676,66 +769,88 @@ export default {
         document.body.appendChild(sheetBackdrop);
         populate().catch((e) => toast(`读取配置失败：${e.message}`, true));
       }
-      settingsBtn.addEventListener("click", openSettingsSheet);
-      void refresh();
-      const timer = setInterval(refresh, 2500);
+
+      void refresh(true);
+      const timer = setInterval(() => void refresh(), 2500);
+    }
+    /** 绑定顶栏入口（⋯ 菜单行 / 移动端直显按钮）的状态点、WS 状态更新与点击打开工作台。 */
+    function bindEntry(button, dot, dotBase) {
+      let disposed = false;
+      const apply = (g) => {
+        button.classList.toggle("on", Boolean(g && g.ready));
+        dot.className = `${dotBase}${g && g.ready ? " ok" : g && g.running ? " warn" : ""}`;
+        button.title = g && g.ready ? `QQ 机器人 ${g.bot?.username || ""} 在线（点击打开工作台）` : "QQ 未连接（点击打开工作台）";
+      };
+      const update = async () => {
+        try {
+          const data = await api("GET", "/status");
+          if (!disposed) apply(data.gateway || {});
+        } catch {
+        }
+      };
+      void update();
+      const timer = setInterval(update, 6e3);
+      const unsub = host.events?.on("status", (st) => {
+        if (disposed || !st) return;
+        apply(st);
+      });
+      const onClick = () => openWorkbench();
+      button.addEventListener("click", onClick);
+      return () => {
+        disposed = true;
+        clearInterval(timer);
+        unsub?.();
+        button.removeEventListener("click", onClick);
+        button.remove();
+      };
     }
     host.slots?.mount({
-      slot: "bottombar",
+      slot: "topbar.menu",
       id: "qq-status-badge",
       align: "end",
       order: 40,
-      title: "QQ 机器人",
+      title: "QQ 消息服务",
       mount(elHost) {
-        const badge = document.createElement("button");
-        badge.type = "button";
-        badge.className = "qq-badge";
-        badge.title = "QQ 机器人工作台";
-        badge.setAttribute("aria-label", "打开 QQ 机器人工作台");
-        badge.innerHTML = QQ_ICON_SVG;
+        // 桌面端入口：顶栏「更多」菜单里的一行（宿主点击菜单内任意位置会关闭菜单）。
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "dropdown-item qq-menu-row";
+        row.setAttribute("aria-label", "打开 QQ 消息服务工作台");
+        row.innerHTML = `<span class="di-main qq-menu-main">${QQ_ICON_SVG}<span>QQ 消息服务</span></span>`;
         const dot = el("span", { class: "qq-dot" });
-        badge.appendChild(dot);
-        elHost.appendChild(badge);
-        let disposed = false;
-        const update = async () => {
-          try {
-            const data = await api("GET", "/status");
-            if (disposed) return;
-            const g = data.gateway || {};
-            badge.classList.toggle("on", Boolean(g.ready));
-            dot.className = `qq-dot ${g.ready ? "ok" : g.running ? "warn" : ""}`;
-            badge.title = g.ready ? `QQ 机器人 ${g.bot?.username || ""} 在线（点击打开工作台）` : "QQ 机器人未连接（点击打开工作台）";
-          } catch {
-          }
-        };
-        void update();
-        const timer = setInterval(update, 6e3);
-        const unsub = host.events?.on("status", (st) => {
-          if (disposed || !st) return;
-          badge.classList.toggle("on", Boolean(st.ready));
-          dot.className = `qq-dot ${st.ready ? "ok" : st.running ? "warn" : ""}`;
-        });
-        const onClick = () => openWorkbench();
-        badge.addEventListener("click", onClick);
-        return () => {
-          disposed = true;
-          clearInterval(timer);
-          unsub?.();
-          badge.removeEventListener("click", onClick);
-          badge.remove();
-        };
+        row.appendChild(dot);
+        elHost.appendChild(row);
+        return bindEntry(row, dot, "qq-dot");
+      }
+    });
+    host.slots?.mount({
+      slot: "topbar.primary",
+      id: "qq-topbar-button",
+      align: "end",
+      order: 6,
+      title: "QQ 消息服务",
+      mount(elHost) {
+        // 移动端入口：顶栏直显图标按钮（桌面端由 CSS 隐藏，入口在 ⋯ 菜单里）。
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "icon-btn qq-topbar-btn";
+        btn.setAttribute("aria-label", "QQ 消息服务");
+        btn.innerHTML = QQ_ICON_SVG;
+        const dot = el("span", { class: "qq-topbar-dot" });
+        btn.appendChild(dot);
+        elHost.appendChild(btn);
+        return bindEntry(btn, dot, "qq-topbar-dot");
       }
     });
     host.commands?.registerSlash({
       name: "qq-send",
-      description: "通过 QQ 插件发送消息（示例：/qq-send group:xxx 文本）",
+      description: "通过 QQ 消息服务发送消息（示例：/qq-send group:xxx 文本）",
       hint: "<group:openid|c2c:openid> <文本>",
       run({ args }) {
         const m = args.match(/^(\S+)\s+([\s\S]+)$/);
         if (!m) return "用法：/qq-send group:<group_openid> 文本（或 c2c:<user_openid>）";
         const [, to, text] = m;
-        const target = to.startsWith("c2c:") ? { userOpenid: to.slice(4) } : { groupOpenid: to.replace(/^group:/, "") };
-        api("POST", "/send", { target, text }).then(() => host.ui?.notify("QQ 消息已发送", "info")).catch((err) => host.ui?.notify(`QQ 发送失败：${err.message}`, "error"));
+        api("POST", "/send", { targetKey: to, text }).then(() => host.ui?.notify("QQ 消息已发送", "info")).catch((err) => host.ui?.notify(`QQ 发送失败：${err.message}`, "error"));
         return `已向 ${to} 投递 QQ 消息…`;
       }
     });

@@ -82,3 +82,17 @@
 	background: var(--border);
 	margin: 0 6px;
 }
+
+/* Top-bar "more" menu (⋯): built-in entries (conversation analysis) followed by plugin rows
+   (`topbar.menu` slot, e.g. QQ bot). Keeps the bottom status bar uncrowded. */
+.topbar-more-menu .dropdown-menu {
+	min-width: 232px;
+}
+.topbar-more-plugins:empty {
+	display: none;
+}
+.topbar-more-plugins:not(:empty) {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border-soft);
+}

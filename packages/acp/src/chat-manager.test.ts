@@ -216,4 +216,44 @@ describe("ChatManager persistence", () => {
 		expect(loaded.approvals[0]!.response).toEqual({ outcome: "cancelled" });
 		await restarted.shutdown();
 	});
+
+	it("supports injected ChatPersistence and restores permissionPolicy/timeoutMs overrides from it", async () => {
+		const records = new Map<string, AcpChatRecord>();
+		const persistence = {
+			async load() {
+				return structuredClone([...records.values()]);
+			},
+			async saveChats(chats: readonly AcpChatRecord[]) {
+				for (const chat of chats) records.set(chat.id, structuredClone(chat));
+			},
+			async deleteChats(ids: readonly string[]) {
+				for (const id of ids) records.delete(id);
+			},
+		};
+		const m1 = new ChatManager(config, join(dir, "custom-p1"), { workerFactory: fakeWorkerFactory, persistence });
+		await m1.init();
+		const created = m1.createChat({
+			agent: "fake",
+			prompt: "hello",
+			workspaceId: "ws_1",
+			permissionPolicy: "allow",
+			timeoutMs: 30_000,
+		});
+		await waitFor(() => m1.getChat(created.id)?.turns[0]?.status === "done");
+		await m1.flushSave();
+		await m1.shutdown();
+		expect(records.has(created.id)).toBe(true);
+
+		const m2 = new ChatManager(config, join(dir, "custom-p2"), { workerFactory: fakeWorkerFactory, persistence });
+		await m2.init();
+		const restored = m2.getChat(created.id)!;
+		expect(restored.workspaceId).toBe("ws_1");
+		expect(restored.permissionPolicy).toBe("allow");
+		expect(restored.timeoutMs).toBe(30_000);
+		expect(restored.turns[0]!.seq).toBe(1);
+		expect(m2.deleteChat(created.id)).toBe(true);
+		await m2.flushSave();
+		await m2.shutdown();
+		expect(records.has(created.id)).toBe(false);
+	});
 });

@@ -440,7 +440,6 @@ describe("auto loop (scripted sessions, real shadow/checks)", () => {
 							{
 								id: "fix",
 								label: "更新 C1 描述",
-								description: "把 C1 的描述改为「更新后的行为检查」，命令与判据不变",
 								reversible: true,
 								checkChange: {
 									id: "C1",

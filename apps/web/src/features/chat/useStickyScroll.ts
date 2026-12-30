@@ -3,6 +3,63 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Distance from the bottom (px) that still counts as "following" the latest output. */
 export const STICKY_BOTTOM_THRESHOLD = 24;
 
+/**
+ * Instant-pin window (px) while following. Growth up to roughly two streamed lines is written into
+ * `scrollTop` in the same frame the layout appears: existing text stays exactly where it is on screen and
+ * only the new line shows up at the fold, which is what makes steady token streaming read as "text appears"
+ * instead of "text slides". Anything bigger (a message/paragraph/code block/tool card landing at once, the
+ * live→persisted swap) glides instead of teleporting.
+ */
+export const PIN_INSTANTLY_PX = 48;
+
+/** Time constant (ms) of the glide's exponential ease-out: ~95% of a jump is covered in ~3τ (≈240ms). */
+export const GLIDE_TAU_MS = 80;
+
+/** Frame delta clamp (ms): a late frame (tab switch, heavy render) must not turn the glide into a jump. */
+export const GLIDE_MAX_FRAME_MS = 100;
+
+/**
+ * Speed ceiling (px/ms) for the glide: ~75px per 60Hz frame. Without it the exponential's first frame on a
+ * tall jump (a whole card or code block) would cover ~20% of the distance at once, which reads as a flinch;
+ * with it the motion ramps out of a calm constant speed and then eases to rest.
+ */
+export const GLIDE_MAX_SPEED_PX_PER_MS = 4.5;
+
+/** Floor (px) for the glide distance window; the window itself is one viewport height. */
+export const GLIDE_MIN_LIMIT_PX = 640;
+
+/**
+ * Longest distance that still glides. Up to a screenful of new layout is a block landing (a message, a code
+ * block, an image finishing) and sliding it up reads better than a teleport. Beyond that the viewport is not
+ * catching up with a landing but with a whole page of content that appeared at once (first paint, conversation
+ * switch, pagination) — those must snap, or the transcript would crawl up the screen for half a second.
+ */
+export function glideLimit(clientHeight: number): number {
+	return Math.max(GLIDE_MIN_LIMIT_PX, clientHeight);
+}
+
+/**
+ * Distance to travel this frame while gliding toward the live bottom.
+ * Time-based (per-frame delta, not a fixed 60Hz factor) so the motion feels the same on 60/120/144Hz displays,
+ * capped by a speed ceiling and by the remaining distance.
+ */
+export function glideStep(remaining: number, dtMs: number): number {
+	if (remaining <= 0) return 0;
+	const dt = Math.min(Math.max(dtMs, 0), GLIDE_MAX_FRAME_MS);
+	if (dt <= 0) return 0;
+	const eased = remaining * (1 - Math.exp(-dt / GLIDE_TAU_MS));
+	return Math.min(remaining, eased, GLIDE_MAX_SPEED_PX_PER_MS * dt);
+}
+
+let reducedMotionQuery: MediaQueryList | null = null;
+
+/** Respect `prefers-reduced-motion: reduce` by pinning instantly instead of gliding. */
+function prefersReducedMotion(): boolean {
+	if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+	reducedMotionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+	return reducedMotionQuery.matches;
+}
+
 export interface ScrollMetrics {
 	readonly scrollHeight: number;
 	readonly scrollTop: number;
@@ -30,12 +87,14 @@ export interface ScrollOutcome {
  * Decide how a scroll event affects sticky-bottom state.
  * - Own pins / content growth can leave `scrollTop` behind a taller `scrollHeight` without any user
  *   scrolling; while following, that must re-pin instead of mistaking it for a user escape.
- * - Any upward movement (wheel, touch, scrollbar drag, keyboard) leaves following, even within the
- *   24px re-engage band; scrolling back down into that band resumes following.
+ * - Any upward movement (wheel, touch, scrollbar drag, keyboard, or the browser clamping `scrollTop`
+ *   when content above the viewport shrinks) leaves following, even within the 24px re-engage band —
+ *   landing on the bottom because the layout shrank is not the reader scrolling down.
+ * - Only real downward movement into that band resumes following.
  */
 export function resolveScroll({ distance, scrollTop, previousTop, following }: ScrollSample): ScrollOutcome {
-	if (distance <= 1) return { following: true, pin: false };
 	if (scrollTop < previousTop - 0.5) return { following: false, pin: false };
+	if (distance <= 1) return { following: true, pin: false };
 	if (following) return { following: true, pin: true };
 	const movedDown = scrollTop > previousTop + 0.5;
 	if (movedDown && distance <= STICKY_BOTTOM_THRESHOLD) return { following: true, pin: false };
@@ -81,8 +140,13 @@ export function useStickyScroll<T extends HTMLElement>() {
 	const lastScrollTopRef = useRef(0);
 	const anchorRef = useRef<ScrollAnchor | null>(null);
 	const smoothRafRef = useRef<number | null>(null);
-	/** Count of scroll events expected from programmatic scrollTop writes (so reflow/self-writes never look like user escape). */
-	const programmaticScrollsRef = useRef(0);
+	/**
+	 * Last `scrollTop` we wrote ourselves. The scroll event such a write schedules arrives asynchronously and
+	 * must not be read as user movement (that would stop following mid-stream). Matched by value rather than a
+	 * pending-event counter: the browser coalesces scroll events across frames, so a counter drifts upward and
+	 * then silently swallows a real user scroll — the view yanks back to the bottom.
+	 */
+	const ownScrollTopRef = useRef<number | null>(null);
 	const [following, setFollowingState] = useState(true);
 	/** Growing content wrapper; stored in state so conditional mounts re-attach the observer. */
 	const [contentEl, setContentEl] = useState<HTMLElement | null>(null);
@@ -100,61 +164,75 @@ export function useStickyScroll<T extends HTMLElement>() {
 		}
 	}, []);
 
+	/** Write `scrollTop` as our own move and remember the resulting position for the event it schedules. */
+	const writeScrollTop = useCallback((el: HTMLElement, next: number) => {
+		el.scrollTop = next;
+		ownScrollTopRef.current = el.scrollTop;
+		lastScrollTopRef.current = el.scrollTop;
+	}, []);
+
 	const scrollToBottom = useCallback(() => {
 		cancelSmoothScroll();
 		const el = ref.current;
 		if (!el) return;
-		el.scrollTop = el.scrollHeight;
 		anchorRef.current = null;
-		// Record our own pinned position so the async scroll event it schedules is not read as user movement.
-		lastScrollTopRef.current = el.scrollTop;
-	}, [cancelSmoothScroll]);
+		writeScrollTop(el, el.scrollHeight);
+	}, [cancelSmoothScroll, writeScrollTop]);
 
 	/**
-	 * Continuously chase the live bottom while following is on.
-	 * Unlike a fixed-duration tween from a captured startTop, this loop retargets every frame against the
-	 * current `scrollHeight`, keeps running until it actually reaches the bottom, and never bails on large
-	 * single-chunk growth (e.g. a code block rendering at once). Never causes `following` to turn off.
+	 * Keep the viewport pinned to the live bottom while following is on.
+	 *
+	 * Two speeds, chosen by how much layout landed in one frame:
+	 * - Up to `PIN_INSTANTLY_PX` (a streamed line or two, a re-wrapped paragraph, a caret) is written into
+	 *   `scrollTop` in the very frame it appears. The ResizeObserver callback runs after layout and before
+	 *   paint, so nothing is ever painted with the newest line below the fold, and since the viewport moves
+	 *   by exactly the growth, existing text does not move at all on screen — only new text appears.
+	 * - Anything bigger (a whole message/paragraph/code block/tool card landing at once, a live→persisted
+	 *   swap, an image or rich block finishing) glides with a time-based exponential ease-out that retargets
+	 *   every frame, so the transcript slides up instead of teleporting. The glide is never aborted by new
+	 *   content arriving: it keeps retargeting, and its lag converges to `arrivalRate × τ`, which for real
+	 *   streaming rates stays under a line — the tail is briefly below the fold while sliding, never lost.
+	 * - Beyond `glideLimit` (a whole page of layout appeared at once, e.g. first paint / conversation
+	 *   switch) it snaps: that is not a landing to animate but a viewport that must catch up.
+	 * Never turns `following` off.
 	 */
 	const follow = useCallback(() => {
 		if (!followRef.current) return;
 		const el = ref.current;
 		if (!el) return;
-		if (el.scrollHeight - el.clientHeight - el.scrollTop <= 0.5) {
+		const goal = el.scrollHeight - el.clientHeight;
+		const remaining = goal - el.scrollTop;
+		if (remaining <= 0.5) {
 			cancelSmoothScroll();
 			return;
 		}
+		if (prefersReducedMotion() || remaining <= PIN_INSTANTLY_PX || remaining > glideLimit(el.clientHeight)) {
+			cancelSmoothScroll();
+			writeScrollTop(el, goal);
+			return;
+		}
 		if (smoothRafRef.current !== null) return; // loop already running and retargeting every frame
-		const step = (now: number) => {
+		let lastTs = performance.now();
+		const step = (ts: number) => {
 			smoothRafRef.current = null;
 			const current = ref.current;
 			if (!current || !followRef.current) return;
-			const goal = current.scrollHeight - current.clientHeight;
-			const remaining = goal - current.scrollTop;
-			if (remaining <= 0.6) {
-				current.scrollTop = goal;
-				lastScrollTopRef.current = current.scrollTop;
+			const dt = ts - lastTs;
+			lastTs = ts;
+			const nextGoal = current.scrollHeight - current.clientHeight;
+			const left = nextGoal - current.scrollTop;
+			if (left <= 0.5) return;
+			if (left <= PIN_INSTANTLY_PX || left > glideLimit(current.clientHeight)) {
+				// Close enough to finish in this frame rather than creeping the last pixels — or the viewport
+				// fell a screen behind (a whole page of layout landed), which must snap instead of crawling.
+				writeScrollTop(current, nextGoal);
 				return;
 			}
-			// Exponential ease-out per 16.67ms frame, with a gentle floor so tails never creep.
-			// If layout temporarily shrinks (e.g. fence highlight swap), keep scrollTop clamped to current goal
-			// via an immediate correction that `onScroll` will not mistake for a user scroll-up.
-			if (remaining < 0) {
-				programmaticScrollsRef.current += 1;
-				current.scrollTop = goal;
-			} else {
-				const dtScale = 16.67; // rAF cadence
-				const factor = 1 - Math.exp(-dtScale / 48); // ~48ms time constant: ~3–5 frames for a line
-				const delta = Math.min(remaining, Math.max(2, remaining * factor));
-				programmaticScrollsRef.current += 1;
-				current.scrollTop = Math.min(goal, current.scrollTop + delta);
-			}
-			lastScrollTopRef.current = current.scrollTop;
-			void now;
+			writeScrollTop(current, Math.min(nextGoal, current.scrollTop + glideStep(left, dt)));
 			smoothRafRef.current = window.requestAnimationFrame(step);
 		};
 		smoothRafRef.current = window.requestAnimationFrame(step);
-	}, [cancelSmoothScroll]);
+	}, [cancelSmoothScroll, writeScrollTop]);
 
 	/**
 	 * Remember the DOM element currently at the top of the reading viewport and its offset. When the user is
@@ -260,9 +338,8 @@ export function useStickyScroll<T extends HTMLElement>() {
 		if (Math.abs(delta) < 0.5) return;
 		const nextTop = compensateAnchorScrollTop(scrollEl.scrollTop, delta);
 		if (Math.abs(nextTop - scrollEl.scrollTop) < 0.5) return;
-		scrollEl.scrollTop = nextTop;
-		lastScrollTopRef.current = scrollEl.scrollTop;
-	}, [contentEl]);
+		writeScrollTop(scrollEl, nextTop);
+	}, [contentEl, writeScrollTop]);
 
 	const jumpToBottom = useCallback(() => {
 		followRef.current = true;
@@ -279,15 +356,28 @@ export function useStickyScroll<T extends HTMLElement>() {
 		if (!el) return;
 		const previousTop = lastScrollTopRef.current;
 		const scrollTop = el.scrollTop;
-		const isProgrammatic = programmaticScrollsRef.current > 0;
-		if (programmaticScrollsRef.current > 0) programmaticScrollsRef.current -= 1;
+		// Our own writes schedule an async scroll event carrying exactly the value we wrote. Anything else is
+		// the user (wheel / scrollbar / keyboard).
+		const own = ownScrollTopRef.current;
+		const isProgrammatic = own !== null && Math.abs(scrollTop - own) <= 1.5;
+		if (isProgrammatic) ownScrollTopRef.current = null;
 		lastScrollTopRef.current = scrollTop;
+		// A scroll event caused by our own write (pin to the bottom, or anchor compensation after a prepend)
+		// never changes `following`: landing on distance 0 that way is not the user arriving at the bottom.
+		if (isProgrammatic) {
+			if (followRef.current) {
+				anchorRef.current = null;
+				follow();
+			} else {
+				captureAnchor();
+			}
+			return;
+		}
 		// Only genuine external upward movement (scrollbar drag / keyboard PageUp, not from our own writes)
 		// stops following via onScroll. Layout reflow or self-issued easing never disables following.
-		if (followRef.current && !(isProgrammatic === false && scrollTop < previousTop - 0.5)) {
+		if (followRef.current && !(scrollTop < previousTop - 0.5)) {
 			anchorRef.current = null;
-			// If following is active and the browser fires a trailing scroll event without a loop running,
-			// resume chasing the bottom instead of snapping (`scrollToBottom`).
+			// Content may have grown since the last layout pass; re-pin instead of assuming we are at the floor.
 			follow();
 			return;
 		}
@@ -337,6 +427,7 @@ export function useStickyScroll<T extends HTMLElement>() {
 		if (!el) return;
 		let touchY: number | null = null;
 		const escape = () => {
+			ownScrollTopRef.current = null;
 			setFollowing(false);
 			captureAnchor();
 		};

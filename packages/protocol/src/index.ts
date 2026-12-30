@@ -326,11 +326,17 @@ export const CONVERSATION_PERMISSIONS = ["full", "workspace", "readonly"] as con
 export type ConversationPermission = (typeof CONVERSATION_PERMISSIONS)[number];
 export const ConversationPermissionSchema = z.enum(CONVERSATION_PERMISSIONS);
 export const DEFAULT_CONVERSATION_PERMISSION: ConversationPermission = "workspace";
+export const CONVERSATION_KINDS = ["main", "acp"] as const;
+export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
 export interface Conversation {
 	id: string;
 	title: string;
 	workspaceId: string;
+	/** "main" (default) for engine conversations; "acp" for external ACP worker chats sharing this table. */
+	kind?: ConversationKind;
+	/** ACP engine profile id when `kind === "acp"` (e.g. "claude", "codex"). */
+	agent?: string;
 	model: string | null;
 	createdAt: number;
 	updatedAt: number;
@@ -475,12 +481,10 @@ export interface ApprovalRequest {
 
 export interface QuestionOption {
 	label: string;
-	description?: string;
 }
 
 export interface QuestionItem {
 	id: string;
-	header?: string;
 	question: string;
 	options?: QuestionOption[];
 	multiSelect?: boolean;
@@ -726,6 +730,20 @@ export interface MagpieModel {
 	inputModalities: string[];
 	/** Whether magpie reports this model as free to use. */
 	free?: boolean;
+	/** Per-token list prices; absent when the provider publishes none (unpriced model). */
+	pricing?: MagpieModelPricing;
+}
+
+/**
+ * Per-token prices (USD per token) exactly as magpie's `/v1/models` publishes them.
+ * Missing keys mean "not published" and count as 0; magpie's own 30d usage accounting uses the same
+ * four buckets, so `tokens × pricing` matches magpie's reported cost to the cent.
+ */
+export interface MagpieModelPricing {
+	prompt?: number;
+	completion?: number;
+	cacheRead?: number;
+	cacheWrite?: number;
 }
 
 /** One quota window of a provider account, e.g. a 5-hour or monthly plan window. */
@@ -766,6 +784,8 @@ export interface MagpieQuotaCard {
 	windows: MagpieQuotaWindow[];
 	/** Error text when the provider could not be read. */
 	error: string | null;
+	/** Formatted account balance for balance-type providers (e.g. `¥0.63` or `$12.40`), when magpie reports one. */
+	balance?: string | null;
 }
 
 /** Status of the magpie web UI that moor hosts behind its own `/magpie/` proxy. */
@@ -830,6 +850,8 @@ export interface PendingUserMessage {
 	text: string;
 	mode: "steer" | "follow_up";
 	createdAt: number;
+	/** Upload attachments referenced in `text` (images can be previewed inline; text retains `@path` refs). */
+	attachments?: AttachmentMeta[];
 }
 
 export type ChatEventPayload =
@@ -894,6 +916,120 @@ export const CreateConversationInput = z.object({
 });
 export type CreateConversationInput = z.infer<typeof CreateConversationInput>;
 
+export const CreateAcpConversationInput = z.object({
+	agent: z.string().trim().min(1).max(80),
+	workspaceId: z.string().min(1).optional(),
+	cwd: z.string().min(1).optional(),
+	prompt: z.string().optional(),
+});
+export type CreateAcpConversationInput = z.infer<typeof CreateAcpConversationInput>;
+
+/** Shared ACP tool call shape used by both task viewer and ACP chat turns. */
+export interface AcpToolCallRecord {
+	toolCallId: string;
+	title: string;
+	name?: string | null;
+	kind?: string | null;
+	status?: string | null;
+	rawInput?: unknown;
+	rawOutput?: unknown;
+	content?: unknown;
+	locations?: unknown;
+	updatedAt?: number;
+}
+
+export interface AcpTurnEvent {
+	seq: number;
+	at: number;
+	kind: string;
+	text?: string;
+	toolCallId?: string;
+	title?: string;
+	status?: string;
+	approvalId?: string;
+	optionId?: string;
+	raw?: unknown;
+}
+
+export interface AcpApprovalOption {
+	optionId: string;
+	name: string;
+	kind: string;
+}
+
+export interface AcpChatApprovalView {
+	id: string;
+	chatId: string;
+	turnId: string;
+	sessionId: string;
+	title: string;
+	toolCall?: unknown;
+	options: AcpApprovalOption[];
+	warning?: string;
+	createdAt: number;
+	status: "pending" | "answered" | "cancelled" | "timeout";
+	response?: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
+}
+
+export type AcpTurnStatus = "queued" | "running" | "done" | "error" | "cancelled";
+
+export interface AcpTurnView {
+	id: string;
+	/** Monotonic 1-based turn number within its chat (cursor for keyset pagination). */
+	seq: number;
+	prompt: string;
+	status: AcpTurnStatus;
+	createdAt: number;
+	startedAt?: number;
+	finishedAt?: number;
+	output: string;
+	thinking: string;
+	tools: AcpToolCallRecord[];
+	plan?: unknown;
+	usage?: unknown;
+	events?: AcpTurnEvent[];
+	stopReason?: string;
+	error?: string;
+	result?: string;
+}
+
+export interface AcpTurnConfigOptionValue {
+	value: string;
+	name: string;
+	description?: string;
+	group?: string;
+}
+
+export interface AcpTurnConfigOption {
+	id: string;
+	name: string;
+	description?: string;
+	category?: string;
+	type: "select" | "boolean";
+	currentValue: string | boolean;
+	options?: AcpTurnConfigOptionValue[];
+}
+
+export interface AcpTurnsPage {
+	/** Lightweight session metadata needed by the chat header and model picker (no turn bodies). */
+	meta: {
+		agent: string;
+		title: string;
+		cwd: string;
+		sessionId?: string;
+		model?: string;
+		configOptions?: AcpTurnConfigOption[];
+	};
+	turns: AcpTurnView[];
+	hasEarlier: boolean;
+	nextBeforeSeq: number | null;
+	totalTurns: number;
+	/** Approvals belonging to turns on this page plus every still-pending approval of the chat. */
+	approvals: AcpChatApprovalView[];
+	pendingApprovals: AcpChatApprovalView[];
+	running: boolean;
+}
+
 export const UpdateConversationInput = z.object({
 	extraSystemPrompt: z.string().max(4000).nullable().optional(),
 	title: z.string().trim().min(1).max(200).optional(),
@@ -933,6 +1069,15 @@ export const ReaskInput = z.object({
 });
 export type ReaskInput = z.infer<typeof ReaskInput>;
 
+/** Re-answer a `question` tool call (questionnaire) and re-run the turn from that point on. */
+export const QuestionReanswerInput = z.object({
+	answers: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+	model: z.string().min(1).nullable().optional(),
+	thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).optional(),
+	permission: ConversationPermissionSchema.optional(),
+});
+export type QuestionReanswerInput = z.infer<typeof QuestionReanswerInput>;
+
 export const CreateWorkspaceInput = z.object({
 	kind: z.enum(["local", "ssh"]).optional(),
 	name: z.string().trim().min(1).max(100).optional(),
@@ -964,6 +1109,18 @@ export const CopyPathInput = z.object({
 	to: z.string().trim().min(1),
 });
 export type CopyPathInput = z.infer<typeof CopyPathInput>;
+
+/** File manager single-path action input (compress / reveal in file explorer). Absolute host path. */
+export const FsPathInput = z.object({
+	path: z.string().trim().min(1),
+});
+export type FsPathInput = z.infer<typeof FsPathInput>;
+
+/** Result of compressing a file/folder in place: the created `.tar.gz` archive next to the source. */
+export interface FsArchiveResult {
+	path: string;
+	name: string;
+}
 
 export const ScheduleInput = z.object({
 	name: z.string().trim().min(1).max(120),
@@ -1905,6 +2062,10 @@ export interface SettingsView {
 	linkAutoContinue: boolean;
 	/** Auto-continue the caller conversation when an answer to its own outbound link question arrives (default true). */
 	linkReplyAutoContinue: boolean;
+	/** Whether incoming letters may interrupt a running turn (steer) instead of queueing (default true). */
+	linkInterrupt: boolean;
+	/** Send throttled progress lines back to the asker while a letter-driven turn is still working (default false). */
+	linkProgress: boolean;
 	/** Tools loaded on demand via `tool_search` (built-in and MCP tool names); empty = all visible directly. */
 	deferredTools: string[];
 	/** The default on-demand list. */
@@ -2020,6 +2181,8 @@ export const SettingsPatchInput = z.object({
 	linkCrossWorkspace: z.boolean().optional(),
 	linkAutoContinue: z.boolean().optional(),
 	linkReplyAutoContinue: z.boolean().optional(),
+	linkInterrupt: z.boolean().optional(),
+	linkProgress: z.boolean().optional(),
 	/** Explicit on-demand tool list (builtin or MCP names); null resets to defaults. */
 	deferredTools: z.array(z.string().max(200)).max(300).nullable().optional(),
 	/** Notification sound preferences (master switch, volume, per-event preset). */
@@ -2739,7 +2902,6 @@ export interface AutoHandover {
 export interface AutoQuestionOption {
 	id: string;
 	label: string;
-	description?: string;
 	reversible: boolean;
 	/**
 	 * Optional charter amendment applied when the human explicitly selects this option on a blocking question.

@@ -1,0 +1,397 @@
+/* ==========================================================================
+   Conversation analysis dialog (features/analysis/ConversationAnalysisModal).
+   Segmented per-turn timeline, stat cards, tool charts, metric timelines.
+   Colors come from theme tokens; segment palette = accent / blue / amber /
+   purple / red / cyan / green with soft variants.
+   ========================================================================== */
+
+.analysis-body {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.analysis-state {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 18px 4px;
+	color: var(--text-dim);
+	font-size: 13px;
+}
+
+.analysis-state.err {
+	color: var(--red-text);
+}
+
+.analysis-state .btn {
+	margin-left: auto;
+}
+
+/* ---- stat cards ---- */
+
+.analysis-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+	gap: 8px;
+}
+
+.analysis-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--card-bg);
+}
+
+.analysis-card-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11px;
+	color: var(--text-dim);
+	letter-spacing: 0.01em;
+}
+
+.analysis-card-value {
+	font-size: 16px;
+	font-weight: 650;
+	color: var(--text-strong, var(--text));
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---- sections ---- */
+
+.analysis-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border-soft);
+}
+
+.analysis-section-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.analysis-section-head h4 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 650;
+	color: var(--text-strong, var(--text));
+}
+
+.analysis-hint {
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+/* ---- segmented timeline ---- */
+
+.analysis-legend {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	flex-wrap: wrap;
+	font-size: 11px;
+	color: var(--text-dim);
+}
+
+.analysis-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.analysis-swatch {
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+	display: inline-block;
+}
+
+.analysis-timeline {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 340px;
+	overflow: auto;
+	padding-right: 4px;
+}
+
+.analysis-turn {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px 8px;
+	border: 1px solid var(--border-soft);
+	border-radius: 8px;
+	background: var(--glow-015, rgba(255, 255, 255, 0.02));
+}
+
+.analysis-turn-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--text-dim);
+}
+
+.analysis-turn-idx {
+	font-weight: 650;
+	color: var(--text);
+}
+
+.analysis-turn-meta {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-faint);
+}
+
+.analysis-turn-dur {
+	font-variant-numeric: tabular-nums;
+	color: var(--text-dim);
+}
+
+.analysis-turn-prompt {
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.analysis-bar {
+	display: flex;
+	align-items: stretch;
+	gap: 1px;
+	height: 16px;
+	border-radius: 5px;
+	background: var(--sunken-bg, rgba(0, 0, 0, 0.2));
+	overflow: hidden;
+}
+
+.analysis-bar-empty {
+	display: flex;
+	align-items: center;
+	padding-left: 6px;
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.analysis-seg {
+	flex: 0 0 auto;
+	min-width: 2px;
+	padding: 0;
+	border: 0;
+	border-radius: 2px;
+	cursor: pointer;
+	transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.analysis-seg:hover {
+	filter: brightness(1.18);
+}
+
+.analysis-seg:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.analysis-seg.selected {
+	box-shadow: inset 0 0 0 2px var(--text-strong, #fff);
+}
+
+/* idle (prep/gap) reads as a hatch, never as work */
+.analysis-seg.kind-prep,
+.analysis-seg.kind-gap {
+	background: repeating-linear-gradient(
+		135deg,
+		var(--glow-12, rgba(255, 255, 255, 0.14)) 0 3px,
+		transparent 3px 6px
+	);
+}
+
+.analysis-seg.kind-ttft {
+	background: var(--amber);
+}
+
+.analysis-seg.kind-output {
+	background: var(--accent);
+}
+
+/* tool colors by ranking slot */
+.analysis-seg.kind-tool.tool-c0 {
+	background: var(--info-blue);
+}
+.analysis-seg.kind-tool.tool-c1 {
+	background: var(--plugin-purple);
+}
+.analysis-seg.kind-tool.tool-c2 {
+	background: var(--blue);
+}
+.analysis-seg.kind-tool.tool-c3 {
+	background: var(--term-cyan, var(--info-blue));
+}
+.analysis-seg.kind-tool.tool-c4 {
+	background: var(--term-bright-green, var(--green));
+}
+.analysis-seg.kind-tool.tool-c5 {
+	background: var(--term-bright-yellow, var(--amber));
+}
+.analysis-seg.kind-tool.tool-c6 {
+	background: var(--plugin-purple);
+	filter: saturate(0.7);
+}
+.analysis-seg.kind-tool.tool-c7 {
+	background: var(--info-blue);
+	filter: saturate(0.6);
+}
+
+.analysis-swatch.kind-tool {
+	background: var(--info-blue);
+}
+
+.analysis-seg.parallel {
+	background-image: repeating-linear-gradient(
+		135deg,
+		rgba(255, 255, 255, 0.22) 0 2px,
+		transparent 2px 5px
+	);
+}
+
+.analysis-seg.failed {
+	background: var(--red);
+}
+
+.analysis-selected {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--card-bg);
+	font-size: 12px;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+.analysis-selected-label {
+	font-weight: 650;
+	color: var(--text);
+}
+
+.analysis-selected .err {
+	color: var(--red-text);
+}
+
+/* ---- charts ---- */
+
+.analysis-chart-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	gap: 10px;
+}
+
+.analysis-chart-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--card-bg);
+	min-width: 0;
+}
+
+.analysis-chart-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-dim);
+}
+
+.analysis-chart {
+	width: 100%;
+}
+
+.analysis-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 120px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+/* ---- metric timeline tabs ---- */
+
+.analysis-tabs {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	flex-wrap: wrap;
+}
+
+.analysis-tab {
+	padding: 3px 9px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 11.5px;
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.analysis-tab:hover {
+	background: var(--glow-04, rgba(255, 255, 255, 0.07));
+	color: var(--text);
+}
+
+.analysis-tab.active {
+	background: var(--accent-soft);
+	border-color: var(--accent);
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.analysis-tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+/* ---- bottom-bar entry ---- */
+
+.statusbar .analysis-entry {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 7px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.statusbar .analysis-entry:hover {
+	background: var(--glow-04, rgba(255, 255, 255, 0.07));
+	color: var(--text);
+}
+
+.statusbar .analysis-entry:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}

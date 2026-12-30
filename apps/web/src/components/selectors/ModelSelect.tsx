@@ -3,7 +3,7 @@ import { acpAgentFromModel, acpModelSpec } from "@app/protocol";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
 import { shortModelName } from "../../format";
-import { formatQuotaPct, quotaTone, quotaTooltip, useMagpieQuotas } from "../../features/magpie/quota";
+import { formatQuotaBadgeLabel, quotaTone, quotaTooltip, useMagpieQuotas } from "../../features/magpie/quota";
 
 /** Minimal ACP agent shape shown in model selectors (from `/api/acp/agents`). */
 export interface ModelSelectAcpAgent {
@@ -117,7 +117,18 @@ export function ModelSelect({
 		>
 			{(close) => (
 				<div className="model-menu">
-					<div className="dropdown-label model-menu-head">magpie 模型（{models.length}）</div>
+					<div className="model-menu-head">
+						<div className="dropdown-label">magpie 模型（{models.length}）</div>
+						{/* Explicit close button: on mobile a tap outside lands on the conversation and mis-activates it. */}
+						<button
+							type="button"
+							className="icon-btn sm model-menu-close"
+							aria-label="关闭"
+							onClick={() => close()}
+						>
+							<Icon name="x" size={13} optical />
+						</button>
+					</div>
 					<div className="model-menu-list">
 						{allowDefault && (
 							<button
@@ -147,7 +158,8 @@ export function ModelSelect({
 						)}
 						{models.map((model) => {
 							const quota = quotas.get(model.provider);
-							const tightest = quota?.tightest ?? null;
+							const badgeLabel = formatQuotaBadgeLabel(quota);
+							const tone = quota?.badge ? quotaTone(quota.badge.used) : "ok";
 							return (
 								<button
 									key={model.id}
@@ -163,9 +175,9 @@ export function ModelSelect({
 										</span>
 									)}
 									<span className="di-sub">{model.provider}</span>
-									{tightest && quota && (
-										<span className={`di-quota quota-${quotaTone(tightest.used)}`} title={quotaTooltip(quota)}>
-											{formatQuotaPct(tightest.used)}
+									{badgeLabel && quota && (
+										<span className={`di-quota quota-${tone}`} title={quotaTooltip(quota)}>
+											{badgeLabel}
 										</span>
 									)}
 									{model.id === value && (

@@ -1,11 +1,13 @@
-import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { copyText } from "../../clipboard";
-import { repairStreamingTail, splitStreamingBlocks } from "../../markdown-stream";
+import { repairStreamingTail, streamingSplitState, type StreamingSplitState } from "../../markdown-stream";
 import { parseMarkdownSegments, type MarkdownSegment } from "../../markdown";
+import { LightboxOverlay } from "../attachments/ImageLightbox";
 import { EChartsBlock } from "./EChartsBlock";
 import { FileBlockCard } from "./FileBlockCard";
 import { HtmlPreviewBlock, MermaidBlock } from "./RichBlocks";
 import { localFilePathFromHref } from "./file-links";
+import { currentWorkspaceId, rewriteLocalMediaImages } from "./media";
 
 export interface MarkdownBodyProps {
 	text: string;
@@ -14,9 +16,16 @@ export interface MarkdownBodyProps {
 	onPreviewFile?: (path: string) => void;
 	/** Live-streamed text: keep unclosed rich fences as code blocks until closed. */
 	streaming?: boolean;
+	/** Workspace used to inline local media paths; defaults to the active workspace. */
+	workspaceId?: string | null;
 }
 
-function renderSegment(segment: MarkdownSegment, key: string, onPreviewFile?: (path: string) => void): ReactNode {
+function renderSegment(
+	segment: MarkdownSegment,
+	key: string,
+	onPreviewFile?: (path: string) => void,
+	workspaceId?: string | null,
+): ReactNode {
 	if (segment.type === "files") {
 		return <FileBlockCard key={key} paths={segment.files} onPreviewFile={onPreviewFile} />;
 	}
@@ -25,7 +34,9 @@ function renderSegment(segment: MarkdownSegment, key: string, onPreviewFile?: (p
 		if (segment.kind === "echarts") return <EChartsBlock key={key} source={segment.source} />;
 		return <HtmlPreviewBlock key={key} kind={segment.kind} source={segment.source} />;
 	}
-	return <div key={key} className="md-html-segment" dangerouslySetInnerHTML={{ __html: segment.html }} />;
+	// Local `![](path)` images are pointed at the range-capable media endpoint so they render inline.
+	const html = workspaceId ? rewriteLocalMediaImages(segment.html, workspaceId) : segment.html;
+	return <div key={key} className="md-html-segment" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /**
@@ -42,15 +53,17 @@ const MarkdownBlock = memo(function MarkdownBlock({
 	source,
 	onPreviewFile,
 	streaming,
+	workspaceId,
 }: {
 	source: string;
 	onPreviewFile?: (path: string) => void;
 	streaming: boolean;
+	workspaceId?: string | null;
 }) {
 	const segments = useMemo(() => parseMarkdownSegments(source, { streaming }), [source, streaming]);
 	return (
 		<>
-			{segments.map((segment, index) => renderSegment(segment, `md-${index}`, onPreviewFile))}
+			{segments.map((segment, index) => renderSegment(segment, `md-${index}`, onPreviewFile, workspaceId))}
 		</>
 	);
 });
@@ -60,20 +73,30 @@ export const MarkdownBody = memo(function MarkdownBody({
 	className = "md-body",
 	onPreviewFile,
 	streaming = false,
+	workspaceId: workspaceIdProp,
 }: MarkdownBodyProps) {
+	const [fallbackWorkspaceId] = useState<string | null>(() => (workspaceIdProp === undefined ? currentWorkspaceId() : null));
+	const workspaceId = workspaceIdProp ?? fallbackWorkspaceId;
+	const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
+	// Incremental block split: streaming text only grows at the end, so the frozen prefix is reused and
+	// only the open tail block is rescanned per frame (see streamingSplitState).
+	const splitStateRef = useRef<StreamingSplitState | null>(null);
 	const { blocks, openCode } = useMemo(() => {
 		if (!streaming) {
+			splitStateRef.current = null;
 			return { blocks: [{ source: text, tail: false }], openCode: null as { lang: string; code: string } | null };
 		}
-		const split = splitStreamingBlocks(text);
-		const fixed = repairStreamingTail(split.tail);
-		const codeMatch = fixed.openFence ? /(?:^|\n) {0,3}(`{3,}|~{3,})([^\n]*)\n([\s\S]*)$/.exec(split.tail) : null;
+		const splitState = streamingSplitState(text, splitStateRef.current);
+		splitStateRef.current = splitState;
+		const tailSource0 = text.slice(splitState.tailStart);
+		const fixed = repairStreamingTail(tailSource0);
+		const codeMatch = fixed.openFence ? /(?:^|\n) {0,3}(`{3,}|~{3,})([^\n]*)\n([\s\S]*)$/.exec(tailSource0) : null;
 		// Defer expensive highlighting while a code fence is still streaming: render a plain <pre> with caret.
 		const openCode = codeMatch
 			? { lang: (codeMatch[2] ?? "").trim(), code: (codeMatch[3] ?? "").replace(/\n$/, "") }
 			: null;
-		const tailSource = openCode ? split.tail.slice(0, codeMatch!.index + 1) : fixed.text;
-		const blocks: { source: string; tail: boolean }[] = split.frozen.map((source) => ({ source, tail: false }));
+		const tailSource = openCode ? tailSource0.slice(0, codeMatch!.index + 1) : fixed.text;
+		const blocks: { source: string; tail: boolean }[] = splitState.frozen.map((source) => ({ source, tail: false }));
 		if (tailSource) blocks.push({ source: tailSource, tail: true });
 		return { blocks, openCode };
 	}, [text, streaming]);
@@ -96,14 +119,25 @@ export const MarkdownBody = memo(function MarkdownBody({
 			});
 			return;
 		}
-		if (!onPreviewFile) return;
 		const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
-		if (!anchor) return;
-		const local = localFilePathFromHref(anchor.getAttribute("href") ?? "");
-		if (!local) return;
-		event.preventDefault();
+		if (anchor) {
+			const href = anchor.getAttribute("href") ?? "";
+			const local = onPreviewFile ? localFilePathFromHref(href) : null;
+			if (local && onPreviewFile) {
+				event.preventDefault();
+				event.stopPropagation();
+				onPreviewFile(local);
+				return;
+			}
+			if (href) return; // ordinary links keep their own behavior (open in a new tab, download, …)
+		}
+		// Markdown images render inline; clicking one zooms it (the content is already visible without this).
+		const image = target?.closest?.(".md-html-segment img, img") as HTMLImageElement | null;
+		if (!image) return;
+		const src = image.getAttribute("src") ?? "";
+		if (!src) return;
 		event.stopPropagation();
-		onPreviewFile(local);
+		setZoom({ src, alt: image.getAttribute("alt") ?? "图片" });
 	};
 
 	return (
@@ -114,6 +148,7 @@ export const MarkdownBody = memo(function MarkdownBody({
 					source={block.source}
 					streaming={block.tail}
 					onPreviewFile={onPreviewFile}
+					workspaceId={workspaceId}
 				/>
 			))}
 			{openCode && (
@@ -127,6 +162,7 @@ export const MarkdownBody = memo(function MarkdownBody({
 					</code>
 				</pre>
 			)}
+			{zoom && <LightboxOverlay src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
 		</div>
 	);
 });

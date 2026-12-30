@@ -57,6 +57,10 @@ export interface StoredSettings {
 	linkAutoContinue: boolean;
 	/** Auto-continue the caller conversation when an answer to its own question arrives in its inbox. */
 	linkReplyAutoContinue: boolean;
+	/** Allow incoming letters to steer into a running turn instead of queueing behind it (default true). */
+	linkInterrupt: boolean;
+	/** Send throttled progress lines to the asker while a letter-driven turn is still working (default false). */
+	linkProgress: boolean;
 	/** On-demand tools (builtin + MCP names); null = use the built-in default list. */
 	deferredTools: string[] | null;
 	/** Notification sounds: master switch, volume and per-event preset (defaults applied when missing). */
@@ -107,6 +111,8 @@ function defaults(): StoredSettings {
 		linkCrossWorkspace: false,
 		linkAutoContinue: true,
 		linkReplyAutoContinue: true,
+		linkInterrupt: true,
+		linkProgress: false,
 		deferredTools: null,
 		sounds: normalizeSoundSettings(undefined),
 		notifications: normalizeNotificationSettings(undefined),
@@ -225,6 +231,8 @@ export class SettingsService {
 			linkAutoContinue: typeof raw.linkAutoContinue === "boolean" ? raw.linkAutoContinue : d.linkAutoContinue,
 			linkReplyAutoContinue:
 				typeof raw.linkReplyAutoContinue === "boolean" ? raw.linkReplyAutoContinue : d.linkReplyAutoContinue,
+			linkInterrupt: typeof raw.linkInterrupt === "boolean" ? raw.linkInterrupt : d.linkInterrupt,
+			linkProgress: typeof raw.linkProgress === "boolean" ? raw.linkProgress : d.linkProgress,
 			deferredTools: Array.isArray(raw.deferredTools)
 				? [...new Set(raw.deferredTools.map(String))]
 				: d.deferredTools,
@@ -274,6 +282,8 @@ export class SettingsService {
 			linkCrossWorkspace: current.linkCrossWorkspace,
 			linkAutoContinue: current.linkAutoContinue,
 			linkReplyAutoContinue: current.linkReplyAutoContinue,
+			linkInterrupt: current.linkInterrupt,
+			linkProgress: current.linkProgress,
 			deferredTools: current.deferredTools,
 			sounds: current.sounds,
 			notifications: current.notifications,
@@ -313,6 +323,8 @@ export class SettingsService {
 		if (patch.linkCrossWorkspace !== undefined) next.linkCrossWorkspace = patch.linkCrossWorkspace;
 		if (patch.linkAutoContinue !== undefined) next.linkAutoContinue = patch.linkAutoContinue;
 		if (patch.linkReplyAutoContinue !== undefined) next.linkReplyAutoContinue = patch.linkReplyAutoContinue;
+		if (patch.linkInterrupt !== undefined) next.linkInterrupt = patch.linkInterrupt;
+		if (patch.linkProgress !== undefined) next.linkProgress = patch.linkProgress;
 		if (patch.deferredTools !== undefined) {
 			next.deferredTools = patch.deferredTools === null ? null : [...new Set(patch.deferredTools.map((n) => n.trim()).filter(Boolean))];
 		}

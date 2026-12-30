@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./components/Icon";
+import { armClickSwallow } from "./click-swallow";
 
 export interface ContextMenuItem {
 	id: string;
@@ -21,7 +22,7 @@ export interface ContextMenuState {
 	items: ContextMenuItem[];
 }
 
-/** Floating right-click menu, clamped to the viewport; closes on outside click / Escape / scroll / resize. */
+/** Floating right-click menu, clamped to the viewport; closes on outside click / Escape / resize (never on scroll). */
 export function ContextMenu({ state, onClose }: { state: ContextMenuState | null; onClose: () => void }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -44,24 +45,16 @@ export function ContextMenu({ state, onClose }: { state: ContextMenuState | null
 		const onDown = (event: Event) => {
 		if (!(event.target instanceof Node)) return;
 			if (ref.current && ref.current.contains(event.target as Node)) return;
+			// Touch dismissal must not leak into the element that was tapped behind the menu.
+			if (event.type === "touchstart") armClickSwallow();
 			onClose();
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
 		};
-		const onScroll = (event: Event) => {
-			// Only close when the page itself or the menu itself scrolls. Chat streaming auto-scrolls
-			// inner containers (messages, code blocks, diff views) and would otherwise dismiss the menu
-			// as soon as the pointer moves while a turn is generating.
-			if (
-				event.target === document ||
-				event.target === document.documentElement ||
-				event.target === document.body ||
-				(ref.current && event.target instanceof Node && ref.current.contains(event.target))
-			) {
-				onClose();
-			}
-		};
+		// No scroll dismissal: menus never close because of a scroll — neither their own item list
+		// (touch screens need it: 14 items do not fit in 62dvh), nor the page/containers behind them
+		// (streaming chat auto-scrolls messages, code blocks and diff views constantly).
 		const onBlur = (event: FocusEvent) => {
 			// Element blur bubbles in capture phase when focus moves between rows and menu buttons;
 			// only dismiss when the window itself loses focus.
@@ -72,14 +65,12 @@ export function ContextMenu({ state, onClose }: { state: ContextMenuState | null
 		document.addEventListener("keydown", onKey);
 		window.addEventListener("blur", onBlur);
 		window.addEventListener("resize", onClose);
-		document.addEventListener("scroll", onScroll, { capture: true, passive: true });
 		return () => {
 			document.removeEventListener("mousedown", onDown, true);
 		document.removeEventListener("touchstart", onDown, true);
 			document.removeEventListener("keydown", onKey);
 			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("resize", onClose);
-			document.removeEventListener("scroll", onScroll, true);
 		};
 	}, [state, onClose]);
 

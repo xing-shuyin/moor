@@ -27,7 +27,7 @@ export function parseQuestionDraft(raw: Record<string, unknown>): { ok: true; dr
 	const options: AutoQuestionOption[] = [];
 	const seen = new Set<string>();
 	for (const item of raw.options) {
-		if (typeof item !== "object" || item === null) return { ok: false, error: "each option must be an object {id,label,reversible,description?}" };
+		if (typeof item !== "object" || item === null) return { ok: false, error: "each option must be an object {id,label,reversible}" };
 		const obj = item as Record<string, unknown>;
 		const id = typeof obj.id === "string" ? obj.id.trim() : "";
 		const label = typeof obj.label === "string" ? obj.label.trim() : "";
@@ -50,7 +50,6 @@ export function parseQuestionDraft(raw: Record<string, unknown>): { ok: true; dr
 			id,
 			label,
 			reversible: obj.reversible === true,
-			...(typeof obj.description === "string" && obj.description.trim() ? { description: obj.description.trim().slice(0, 600) } : {}),
 			...(checkChange ? { checkChange } : {}),
 		});
 		if (options.length > 6) return { ok: false, error: "at most 6 options are allowed" };
@@ -169,9 +168,9 @@ export function createAutoToolsPlugin(role: AutoRole, handlers: AutoToolHandlers
 						namespace: "auto",
 						defaultExposure: "model-only",
 						description:
-							"Ask the human a decision question. Write `question` for a human (1-3 short lines): (1) 遇到什么问题/为什么卡住（1-2 句）；(2) 关键证据（1-3 条事实，不要贴大段日志或完整路径堆砌）；(3) 需要人决定什么。Option labels ≤ 18 字，细节和后果写进 description（界面会显示在按钮下方）。With blocking=false you MUST provide defaultOptionId pointing at an option with reversible=true: the run records the question and continues with that default; omitting blocking means non-blocking when defaultOptionId is given, blocking otherwise. If an option should change an existing charter check (e.g. a structurally unreachable check command), set option.checkChange to the complete replacement check object with the SAME id — the host validates it and applies it to the charter when the human selects that option. checkChange options require blocking:true and cannot be the defaultOptionId. Defaults must be reversible (no public API changes, no deleting tests, no dependency changes, nothing outside the constraints).",
+							"Ask the human a decision question. Write `question` for a human (1-3 short lines): (1) 遇到什么问题/为什么卡住（1-2 句）；(2) 关键证据（1-3 条事实，不要贴大段日志或完整路径堆砌）；(3) 需要人决定什么。Option labels ≤ 18 字（界面上只显示问题和选项文字，没有选项说明）。With blocking=false you MUST provide defaultOptionId pointing at an option with reversible=true: the run records the question and continues with that default; omitting blocking means non-blocking when defaultOptionId is given, blocking otherwise. If an option should change an existing charter check (e.g. a structurally unreachable check command), set option.checkChange to the complete replacement check object with the SAME id — the host validates it and applies it to the charter when the human selects that option. checkChange options require blocking:true and cannot be the defaultOptionId. Defaults must be reversible (no public API changes, no deleting tests, no dependency changes, nothing outside the constraints).",
 						promptGuideline:
-							"Prefer continuing on a reversible default (blocking:false + defaultOptionId) over pausing. Use blocking:true only when you genuinely cannot proceed safely or when you need a charter check change (provide checkChange on the option; do not only write 'update charter' in the label/description). First check 人工对问题的回答 and the current charter; never re-ask an already answered question. Keep the question short and put option trade-offs in option descriptions.",
+							"Prefer continuing on a reversible default (blocking:false + defaultOptionId) over pausing. Use blocking:true only when you genuinely cannot proceed safely or when you need a charter check change (provide checkChange on the option; do not only write 'update charter' in the label). First check 人工对问题的回答 and the current charter; never re-ask an already answered question. Keep the question short and put option trade-offs into the question text.",
 						parameters: {
 							type: "object",
 							properties: {
@@ -183,7 +182,6 @@ export function createAutoToolsPlugin(role: AutoRole, handlers: AutoToolHandlers
 										properties: {
 											id: { type: "string" },
 											label: { type: "string" },
-											description: { type: "string" },
 											reversible: { type: "boolean" },
 											checkChange: {
 												type: "object",

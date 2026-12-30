@@ -340,13 +340,8 @@ export class AutoService {
 					? `阶段 ${current.id}「${current.title}」已完成（审计 met，验收检查文件已冻结）。是否继续下一阶段${next ? ` ${next.id}「${next.title}」` : ""}？`
 					: "当前阶段已完成，是否继续下一阶段？",
 				options: [
-					{
-						id: "continue",
-						label: "确认并继续下一阶段",
-						description: "按章程进入下一阶段；本阶段已冻结的验收检查不会被改动",
-						reversible: false,
-					},
-					{ id: "stop", label: "停止运行", description: "停止后续阶段；已完成的阶段保持完成", reversible: false },
+					{ id: "continue", label: "确认并继续下一阶段", reversible: false },
+					{ id: "stop", label: "停止运行", reversible: false },
 				],
 				defaultOptionId: null,
 				blocking: true,

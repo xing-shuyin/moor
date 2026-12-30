@@ -1,3 +1,4 @@
+import type { PendingUserMessage } from "@app/protocol";
 import { describe, expect, it } from "vitest";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -116,6 +117,62 @@ describe("服务端全链路集成测试（真实服务 + 协议级假模型网�
 		expect(sawToolMsg).toBe(true);
 	});
 
+	it("问卷重答：替换 question 的答案并从该题续跑，旧回答之后的内容被丢弃并重新生成", async () => {
+		const env = await createTestEnv();
+		env.fake.enqueue({
+			type: "tool_calls",
+			calls: [{
+				name: "question",
+				arguments: {
+					questions: [{
+						id: "choice",
+						question: "选哪个数据库？",
+						options: [{ label: "SQLite" }, { label: "Postgres" }],
+						allowCustom: true,
+					}],
+				},
+			}],
+		});
+		env.fake.enqueue({ type: "text", text: "已按 SQLite 方案继续" });
+
+		const conv = await env.createConversation({ permission: "full" });
+		await env.sendTurn(conv.id, "帮我做一个选型决策");
+		const q = await env.waitForInteraction(conv.id, "question");
+		await env.respondInteraction(q.id, { answers: { choice: "SQLite" } });
+		await env.waitForIdle(conv.id, 20_000);
+		expect(messageTexts(await env.getEntries(conv.id))).toContain("已按 SQLite 方案继续");
+
+		const questionEntry = (await env.getEntries(conv.id)).find(
+			(e) => e.message?.role === "tool_result" && (e.message as { toolName?: string }).toolName === "question",
+		);
+		const callId = (questionEntry?.message as { callId?: string } | undefined)?.callId ?? "";
+		expect(callId).toBeTruthy();
+
+		env.fake.enqueue({ type: "text", text: "已按 Postgres 方案继续" });
+		await env.api(`/api/conversations/${conv.id}/questions/${encodeURIComponent(callId)}/reanswer`, {
+			method: "POST",
+			json: { answers: { choice: "Postgres" } },
+		});
+		await waitFor(async () => {
+			const texts = messageTexts(await env.getEntries(conv.id));
+			return texts.includes("已按 Postgres 方案继续") ? true : null;
+		}, 20_000, "regenerated reply after re-answering the questionnaire");
+
+		const entriesAfter = await env.getEntries(conv.id);
+		expect(messageTexts(entriesAfter)).not.toContain("已按 SQLite 方案继续");
+		expect(JSON.stringify(entriesAfter.map((e) => e.message))).toContain("Postgres");
+		const toolResults = entriesAfter.filter((e) => e.message?.role === "tool_result");
+		expect(toolResults).toHaveLength(1);
+		expect(JSON.stringify(toolResults[0]!.message)).toContain("Postgres");
+		expect(JSON.stringify(toolResults[0]!.message)).not.toContain("SQLite");
+		// 模型看到的是替换后的答案（同一 callId 的 tool 结果），旧答案不在上下文里。
+		const toolMessages = env.fake.requests
+			.flatMap((r) => r.body.messages ?? [])
+			.filter((m) => m.role === "tool");
+		expect(JSON.stringify(toolMessages.at(-1)?.content ?? "")).toContain("Postgres");
+		expect(JSON.stringify(toolMessages.at(-1)?.content ?? "")).not.toContain("SQLite");
+	});
+
 	it("真中止语义：模型挂起期间不放开挂起门直接调 /abort，模型流被 AbortSignal 打断且以 aborted 收尾", async () => {
 		const env = await createTestEnv();
 		const { gate, release } = env.fake.holdNext();
@@ -139,5 +196,103 @@ describe("服务端全链路集成测试（真实服务 + 协议级假模型网�
 
 		const entriesAfter = await env.runTurn(conv.id, "再来一轮");
 		expect(messageTexts(entriesAfter)).toContain("中止后的新回合正常回复");
+	});
+
+	it("排队/插队消息支持图片与引用元数据、撤回保留原文、删除且不影响已注入 steer", async () => {
+		const env = await createTestEnv({
+			scripts: [
+				// First turn: tool_use so after bash finishes, the next model step's `before` gate holds it.
+				{
+					reply: { type: "tool_calls", calls: [{ name: "bash", arguments: { command: "echo step1" } }] },
+					match: /开始主任务/,
+				},
+			],
+		});
+		// Tiny valid PNG header (enough for sniffMime + meta; fake model gets image modality).
+		const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+		await env.api(`/api/workspaces/${env.workspaceId}/files/upload?path=${encodeURIComponent(".app/uploads/pic.png")}`, {
+			method: "POST",
+			headers: { "content-type": "application/octet-stream" },
+			body: png,
+		});
+
+		const conv = await env.createConversation({ permission: "full" });
+		const { gate: step2Gate, release: releaseStep2 } = env.fake.holdNext();
+		env.fake.enqueue(
+			{ type: "text", text: "主任务收尾" },
+			{ before: step2Gate, match: /开始主任务/ },
+		);
+		await env.sendTurn(conv.id, "开始主任务");
+		// Wait until tool step finished and step 2 request hit the fake gateway gate.
+		await waitFor(async () => (env.fake.requests.length >= 2 ? true : null), 10_000, "step 2 model request");
+
+		const queueText = "排队看图 @.app/uploads/pic.png 和 @src/a.ts#L3-L5，再参考 @conv:conv_other";
+		const queueRes = await env.sendTurn(conv.id, queueText, { delivery: "queue" }) as { itemId: string };
+		const steerKeepText = "保留的插队 @.app/uploads/pic.png";
+		const steerKeepRes = await env.sendTurn(conv.id, steerKeepText, { delivery: "steer" }) as { itemId: string };
+		const steerDropText = "要撤回的插队";
+		const steerDropRes = await env.sendTurn(conv.id, steerDropText, { delivery: "steer" }) as { itemId: string };
+		const queueDropRes = await env.sendTurn(conv.id, "要删掉的排队", { delivery: "queue" }) as { itemId: string };
+
+		const queueBefore = await env.api<PendingUserMessage[]>(`/api/conversations/${conv.id}/queue`);
+		expect(queueBefore.map((q) => q.id)).toEqual([
+			queueRes.itemId,
+			steerKeepRes.itemId,
+			steerDropRes.itemId,
+			queueDropRes.itemId,
+		]);
+		const queueItem = queueBefore.find((q) => q.id === queueRes.itemId)!;
+		expect(queueItem.mode).toBe("follow_up");
+		expect(queueItem.text).toBe(queueText);
+		expect(queueItem.attachments?.[0]?.path).toBe(".app/uploads/pic.png");
+		expect(queueItem.attachments?.[0]?.kind).toBe("image");
+
+		// Withdraw queue item: full text + attachments returned, removed from queue.
+		const withdrawnQueue = await env.api<{ ok: boolean; item?: PendingUserMessage }>(
+			`/api/conversations/${conv.id}/queue/${queueRes.itemId}/withdraw`,
+			{ method: "POST", json: {} },
+		);
+		expect(withdrawnQueue.item?.text).toBe(queueText);
+		expect(withdrawnQueue.item?.attachments?.[0]?.path).toBe(".app/uploads/pic.png");
+
+		// Withdraw an unconsumed steer: removed from engine steerQueue so model never sees it.
+		const withdrawnSteer = await env.api<{ ok: boolean; item?: PendingUserMessage }>(
+			`/api/conversations/${conv.id}/queue/${steerDropRes.itemId}/withdraw`,
+			{ method: "POST", json: {} },
+		);
+		expect(withdrawnSteer.item?.text).toBe(steerDropText);
+
+		// Delete a queue item.
+		await env.api(`/api/conversations/${conv.id}/queue/${queueDropRes.itemId}`, { method: "DELETE" });
+		expect((await env.api<PendingUserMessage[]>(`/api/conversations/${conv.id}/queue`)).map((q) => q.id)).toEqual([
+			steerKeepRes.itemId,
+		]);
+
+		// Next script: model replies to the step that receives kept steer; then final script for remaining turns.
+		env.fake.enqueue({ type: "text", text: "收到保留插队后的回复" }, { match: /保留的插队/ });
+		env.fake.enqueue({ type: "text", text: "额外排队轮次完成" });
+		env.fake.enqueue({ type: "text", text: "额外排队轮次完成2" });
+		releaseStep2();
+
+		await waitFor(
+			async () => (env.fake.requests.some((r) => JSON.stringify(r.body.messages).includes(steerKeepText)) ? true : null),
+			10_000,
+			"kept steer reaches model",
+		);
+		// Deterministically wait until all model requests settle and no pending items remain.
+		await waitFor(async () => {
+			const q = await env.api<PendingUserMessage[]>(`/api/conversations/${conv.id}/queue`);
+			const detail = await env.api<{ running?: boolean }>(`/api/conversations/${conv.id}?slim=1`);
+			return q.length === 0 && detail.running === false && env.fake.requests.length >= 3 ? true : null;
+		}, 20_000, "all turns and pending queues drained");
+		const allModelMessages = JSON.stringify(env.fake.requests.map((r) => r.body.messages));
+		expect(allModelMessages).toContain(steerKeepText);
+		expect(allModelMessages).not.toContain(steerDropText);
+		expect(allModelMessages).not.toContain(queueText);
+		expect(allModelMessages).not.toContain("要删掉的排队");
+		// Already drained steer is no longer in queue and cannot be withdrawn (404).
+		await expect(
+			env.api(`/api/conversations/${conv.id}/queue/${steerKeepRes.itemId}/withdraw`, { method: "POST", json: {} }),
+		).rejects.toBeTruthy();
 	});
 });

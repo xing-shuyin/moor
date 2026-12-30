@@ -21,27 +21,24 @@ function conversation(id: string, workspaceId: string, extra: Partial<Conversati
 }
 
 describe("collectRunningConversationTargets", () => {
-	it("orders running ACP chats first, then conversations by sidebar project/group order", () => {
+	it("orders running main and ACP conversations together by sidebar project/group order", () => {
 		const targets = collectRunningConversationTargets({
 			workspaces: [workspace("w1"), workspace("w2", { archivedAt: 5 })],
 			conversations: [
 				conversation("c-w2", "w2", { running: true }),
 				conversation("c-w1-idle", "w1"),
 				conversation("c-w1-run", "w1", { running: true }),
+				conversation("acp-run", "w1", { kind: "acp", agent: "claude", running: true, title: "ACP Run" }),
+				conversation("acp-queued", "w1", { kind: "acp", agent: "codex", running: true, title: "ACP 对话" }),
 				conversation("c-orphan", "deleted-ws", { running: true }),
 			],
 			activeConversationId: null,
 			activeStreaming: false,
-			acpChats: [
-				{ id: "acp-idle", title: "Idle", status: "idle" },
-				{ id: "acp-run", title: "ACP Run", status: "running" },
-				{ id: "acp-queued", title: "", status: "queued" },
-			],
 		});
 		expect(targets).toEqual([
+			{ kind: "conversation", id: "c-w1-run", title: "c-w1-run" },
 			{ kind: "acpChat", id: "acp-run", title: "ACP Run" },
 			{ kind: "acpChat", id: "acp-queued", title: "ACP 对话" },
-			{ kind: "conversation", id: "c-w1-run", title: "c-w1-run" },
 			{ kind: "conversation", id: "c-orphan", title: "c-orphan" },
 		]);
 	});
@@ -55,7 +52,6 @@ describe("collectRunningConversationTargets", () => {
 			],
 			activeConversationId: "active",
 			activeStreaming: true,
-			acpChats: [],
 		});
 		expect(targets.map((t) => t.id)).toEqual(["active"]);
 	});

@@ -1,9 +1,16 @@
 import { storageKey } from "../../app-identity";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { FsEntry, FsListing, FsPlace, FsSearchResult, Workspace } from "@app/protocol";
+import type { FsArchiveResult, FsEntry, FsListing, FsPlace, FsSearchResult, Workspace } from "@app/protocol";
 import { api, errorText } from "../../api";
 import { copyTextDetailed } from "../../clipboard";
 import type { ContextMenuItem, ContextMenuState } from "../../context-menu";
+import {
+	compressAndDownload,
+	folderEntriesFromFileList,
+	pickDirectoryEntries,
+	uploadFolderEntries,
+	type FolderEntry,
+} from "./fileTransfer";
 
 export interface FileTarget {
 	kind: FsEntry["kind"] | "list";
@@ -170,6 +177,9 @@ export function useFileTree(options: UseFileTreeOptions) {
 	const [searchError, setSearchError] = useState<string | null>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const uploadDirRef = useRef("");
+	/** Fallback `<input webkitdirectory>` + its target dir when `showDirectoryPicker` is unavailable. */
+	const folderInputRef = useRef<HTMLInputElement>(null);
+	const folderUploadDirRef = useRef("");
 	const loadSeq = useRef(0);
 	const searchSeq = useRef(0);
 
@@ -562,6 +572,109 @@ export function useFileTree(options: UseFileTreeOptions) {
 		[workspaceId],
 	);
 
+	// ---------- archives / folder upload / reveal (reference: pi-web-ui file context menu) ----------
+
+	const compressTarget = useCallback(
+		async (target: FileTarget) => {
+			if (target.kind === "list" || target.kind === "drive") return;
+			try {
+				const res = await api.post<FsArchiveResult>(`/api/workspaces/${workspaceId}/fs/compress`, { path: target.path });
+				notify(`已压缩为 ${res.name}`, "ok");
+				refresh();
+			} catch (err) {
+				notify(`压缩失败：${errorText(err)}`, "error");
+			}
+		},
+		[workspaceId, notify, refresh],
+	);
+
+	const compressDownloadTarget = useCallback(
+		async (target: FileTarget) => {
+			if (target.kind === "list" || target.kind === "drive") return;
+			notify(`正在压缩 ${labelOf(target.path)} 并准备下载…`, "info");
+			try {
+				const name = await compressAndDownload(workspaceId, target.path, target.name);
+				notify(`已开始下载 ${name}`, "ok");
+			} catch (err) {
+				notify(`压缩下载失败：${errorText(err)}`, "error");
+			}
+		},
+		[workspaceId, labelOf, notify],
+	);
+
+	const revealTarget = useCallback(
+		async (target: FileTarget) => {
+			if (target.kind === "list" || target.kind === "drive") return;
+			try {
+				await api.post(`/api/workspaces/${workspaceId}/fs/reveal`, { path: target.path });
+			} catch (err) {
+				notify(`无法在文件资源管理器中显示：${errorText(err)}`, "error");
+			}
+		},
+		[workspaceId, notify],
+	);
+
+	const runFolderUpload = useCallback(
+		async (targetDir: string, entries: FolderEntry[]) => {
+			if (entries.length === 0) {
+				notify("所选文件夹为空", "info");
+				return;
+			}
+			notify(`正在上传文件夹到 ${labelOf(targetDir)}（${entries.length} 个条目）…`, "info");
+			try {
+				const res = await uploadFolderEntries(workspaceId, targetDir, entries);
+				notify(`已上传文件夹：${res.files} 个文件、${res.dirs} 个文件夹 → ${labelOf(targetDir)}`, "ok");
+				refresh();
+			} catch (err) {
+				notify(`上传文件夹失败：${errorText(err)}`, "error");
+				refresh();
+			}
+		},
+		[workspaceId, labelOf, notify, refresh],
+	);
+
+	/** Upload folder: `showDirectoryPicker` first (also reports empty folders), `webkitdirectory` input as fallback. */
+	const pickUploadFolder = useCallback(
+		async (targetDir: string) => {
+			let entries: FolderEntry[] | null;
+			try {
+				entries = await pickDirectoryEntries();
+			} catch (err) {
+				notify(`选择文件夹失败：${errorText(err)}`, "error");
+				return;
+			}
+			if (entries === null) {
+				folderUploadDirRef.current = targetDir;
+				const input = folderInputRef.current;
+				if (!input) return;
+				input.value = "";
+				input.click();
+				return;
+			}
+			await runFolderUpload(targetDir, entries);
+		},
+		[notify, runFolderUpload],
+	);
+
+	const handleUploadFolderPicked = useCallback(
+		async (event: React.ChangeEvent<HTMLInputElement>) => {
+			const files = Array.from(event.target.files ?? []);
+			event.target.value = "";
+			if (files.length === 0) return;
+			let entries: FolderEntry[];
+			try {
+				entries = folderEntriesFromFileList(files);
+			} catch (err) {
+				notify(`上传文件夹失败：${errorText(err)}`, "error");
+				return;
+			}
+			await runFolderUpload(folderUploadDirRef.current, entries);
+		},
+		[notify, runFolderUpload],
+	);
+
+	const canReveal = workspace?.kind === "local";
+
 	const openListMenu = useCallback(
 		(event: ReactMouseEvent, targetDir: string = dir) => {
 			event.preventDefault();
@@ -574,10 +687,12 @@ export function useFileTree(options: UseFileTreeOptions) {
 				});
 				return;
 			}
+			// Groups mirror the pi-web-ui file menu: 新建 → 打开 / 定位 → 刷新.
 			const items: ContextMenuItem[] = [
 				{ id: "new-file", label: "新建文件", icon: "file-plus", onClick: () => startCreate("file", targetDir) },
 				{ id: "new-dir", label: "新建文件夹", icon: "folder-plus", onClick: () => startCreate("dir", targetDir) },
 				{ id: "upload", label: "上传文件到此处", icon: "upload", onClick: () => pickUpload(targetDir) },
+				{ id: "upload-folder", label: "上传文件夹到此处", icon: "folder-plus", onClick: () => void pickUploadFolder(targetDir) },
 			];
 			if (clipboard) {
 				items.push({
@@ -587,20 +702,29 @@ export function useFileTree(options: UseFileTreeOptions) {
 					onClick: () => void pasteInto(targetDir),
 				});
 			}
+			const openItems: ContextMenuItem[] = [];
 			if (onOpenAsProject) {
-				items.push({ id: "sep-open-project", separator: true });
-				items.push({
+				openItems.push({
 					id: "open-as-project",
 					label: "以项目打开当前目录",
 					icon: "external",
 					onClick: () => void onOpenAsProject(targetDir),
 				});
 			}
+			if (canReveal) {
+				openItems.push({
+					id: "reveal",
+					label: "在文件资源管理器中显示",
+					icon: "folder",
+					onClick: () => void revealTarget({ kind: "dir", path: targetDir, name: baseNameAbs(targetDir) }),
+				});
+			}
+			if (openItems.length > 0) items.push({ id: "sep-open", separator: true }, ...openItems);
 			items.push({ id: "sep-1", separator: true });
 			items.push({ id: "refresh", label: "刷新", icon: "refresh", onClick: refresh });
 			setMenu({ x: event.clientX, y: event.clientY, items });
 		},
-		[dir, clipboard, startCreate, pickUpload, pasteInto, refresh, onOpenAsProject],
+		[dir, clipboard, startCreate, pickUpload, pickUploadFolder, pasteInto, refresh, onOpenAsProject, canReveal, revealTarget],
 	);
 
 	const openContextMenu = useCallback(
@@ -613,6 +737,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			const isDrive = target.kind === "drive";
 			const isParent = target.name === "..";
 
+			// ── 打开 / 定位 ──
 			if (isFile) {
 				items.push({
 					id: "open",
@@ -642,38 +767,34 @@ export function useFileTree(options: UseFileTreeOptions) {
 					onClick: () => void onOpenAsProject(target.path),
 				});
 			}
+			if (canReveal) {
+				items.push({
+					id: "reveal",
+					label: "在文件资源管理器中显示",
+					icon: "folder",
+					onClick: () => void revealTarget(target),
+				});
+			}
+			if (isFile) {
+				items.push({ id: "download", label: "下载", icon: "download", onClick: () => downloadTarget(target) });
+			}
 			if ((isDir || isFile) && onReferenceToChat) {
+				items.push({ id: "sep-ref", separator: true });
 				items.push({ id: "reference", label: "引用到对话", icon: "at", onClick: () => referenceTarget(target) });
 			}
-			items.push({ id: "sep-1", separator: true });
 
-			if (isFile) {
-				items.push({ id: "rename", label: "重命名", icon: "edit", onClick: () => startRename(target) });
-				items.push({ id: "duplicate", label: "创建副本", icon: "copy", onClick: () => void duplicateTarget(target) });
-				items.push({
-					id: "cut",
-					label: "剪切",
-					icon: "scissors",
-					onClick: () => {
-						setClipboard({ path: target.path, cut: true });
-						notify(`已剪切 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
-					},
-				});
-				items.push({
-					id: "copy",
-					label: "复制",
-					icon: "copy",
-					onClick: () => {
-						setClipboard({ path: target.path, cut: false });
-						notify(`已复制 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
-					},
-				});
-				items.push({ id: "sep-2", separator: true });
-				items.push({ id: "download", label: "下载", icon: "download", onClick: () => downloadTarget(target) });
-			} else if (isDir) {
+			// ── 压缩 ──
+			items.push({ id: "sep-archive", separator: true });
+			items.push({ id: "compress", label: "压缩为 .tar.gz", icon: "archive", onClick: () => void compressTarget(target) });
+			items.push({ id: "compress-download", label: "压缩并下载", icon: "download", onClick: () => void compressDownloadTarget(target) });
+
+			// ── 新建（仅目录）──
+			if (isDir) {
+				items.push({ id: "sep-new", separator: true });
 				items.push({ id: "new-file", label: "新建文件", icon: "file-plus", onClick: () => startCreate("file", target.path) });
 				items.push({ id: "new-dir", label: "新建文件夹", icon: "folder-plus", onClick: () => startCreate("dir", target.path) });
 				items.push({ id: "upload", label: "上传文件到此处", icon: "upload", onClick: () => pickUpload(target.path) });
+				items.push({ id: "upload-folder", label: "上传文件夹到此处", icon: "folder-plus", onClick: () => void pickUploadFolder(target.path) });
 				if (clipboard) {
 					items.push({
 						id: "paste",
@@ -682,36 +803,41 @@ export function useFileTree(options: UseFileTreeOptions) {
 						onClick: () => void pasteInto(target.path),
 					});
 				}
-				items.push({ id: "sep-2", separator: true });
-				items.push({ id: "rename", label: "重命名", icon: "edit", onClick: () => startRename(target) });
-				items.push({ id: "duplicate", label: "创建副本", icon: "copy", onClick: () => void duplicateTarget(target) });
-				items.push({
-					id: "cut",
-					label: "剪切",
-					icon: "scissors",
-					onClick: () => {
-						setClipboard({ path: target.path, cut: true });
-						notify(`已剪切 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
-					},
-				});
-				items.push({
-					id: "copy",
-					label: "复制",
-					icon: "copy",
-					onClick: () => {
-						setClipboard({ path: target.path, cut: false });
-						notify(`已复制 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
-					},
-				});
 			}
 
-			items.push({ id: "sep-3", separator: true });
+			// ── 编辑 ──
+			items.push({ id: "sep-edit", separator: true });
+			items.push({ id: "rename", label: "重命名", icon: "edit", onClick: () => startRename(target) });
+			items.push({ id: "duplicate", label: "创建副本", icon: "copy", onClick: () => void duplicateTarget(target) });
+			items.push({
+				id: "cut",
+				label: "剪切",
+				icon: "scissors",
+				onClick: () => {
+					setClipboard({ path: target.path, cut: true });
+					notify(`已剪切 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
+				},
+			});
+			items.push({
+				id: "copy",
+				label: "复制",
+				icon: "copy",
+				onClick: () => {
+					setClipboard({ path: target.path, cut: false });
+					notify(`已复制 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
+				},
+			});
+
+			// ── 复制路径 ──
+			items.push({ id: "sep-copy", separator: true });
 			items.push({ id: "copy-path", label: "复制文件路径", icon: "link", onClick: () => copyTargetPath(target) });
 			if (target.rel) {
 				items.push({ id: "copy-rel", label: "复制相对路径", icon: "link", onClick: () => void copyText(target.rel ?? "", "相对路径") });
 			}
 			items.push({ id: "copy-name", label: "复制名称", icon: "file-text", onClick: () => copyTargetName(target) });
-			items.push({ id: "sep-4", separator: true });
+
+			// ── 删除 ──
+			items.push({ id: "sep-delete", separator: true });
 			items.push({ id: "delete", label: "删除", icon: "trash", danger: true, onClick: () => void removeTarget(target) });
 
 			setMenu({ x: event.clientX, y: event.clientY, title: labelOf(target.path), items });
@@ -728,6 +854,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			downloadTarget,
 			startCreate,
 			pickUpload,
+			pickUploadFolder,
 			clipboard,
 			pasteInto,
 			copyText,
@@ -736,6 +863,10 @@ export function useFileTree(options: UseFileTreeOptions) {
 			labelOf,
 			removeTarget,
 			refresh,
+			canReveal,
+			revealTarget,
+			compressTarget,
+			compressDownloadTarget,
 		],
 	);
 
@@ -787,6 +918,13 @@ export function useFileTree(options: UseFileTreeOptions) {
 		fileInputRef,
 		handleUploadPicked,
 		pickUpload,
+		folderInputRef,
+		handleUploadFolderPicked,
+		pickUploadFolder,
+		compressTarget,
+		compressDownloadTarget,
+		revealTarget,
+		canReveal,
 		removeTarget,
 		downloadTarget,
 		copyText,

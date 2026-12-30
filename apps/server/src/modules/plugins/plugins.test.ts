@@ -49,7 +49,7 @@ describe("plugin manifest & version validation", () => {
 		expect(manifest.contributes?.tools?.[0].name).toBe("echo");
 		expect(satisfiesAppVersion(APP_VERSION, `>=${APP_VERSION}`)).toBe(true);
 		expect(satisfiesAppVersion("0.1.0", ">=99.0.0")).toBe(false);
-		expect(SUPPORTED_PLUGIN_SLOTS).toHaveLength(5);
+		expect(SUPPORTED_PLUGIN_SLOTS).toHaveLength(6);
 	});
 
 	it("rejects non-open slots in manifest schema", () => {

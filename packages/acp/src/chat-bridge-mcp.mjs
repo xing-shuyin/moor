@@ -7,9 +7,9 @@ import { createInterface } from "node:readline";
 const BASE_URL = (process.env.ACP_CHAT_BRIDGE_URL || "").trim();
 const TOKEN = (process.env.ACP_CHAT_BRIDGE_TOKEN || "").trim();
 
-const ACP_BRIDGE_TOOL_DESCRIPTION = "You are an ACP chat session. This tool lets YOU talk DIRECTLY to other running ACP chat sessions (peer-to-peer, without the main agent relaying) and to the main user conversation.\n\n- Discover peers: action=\"list\" returns running ACP chats with their chatId, agent and status. Your own chatId is bound automatically.\n- Message another ACP session directly: action=\"send\", chatId=<peer chatId>, prompt=<your message>. The peer reply is delivered back to YOU automatically as an incoming message starting with [来自 ACP 会话 <chatId> ...] — you do not need the main agent to forward anything.\n- Reply to a peer message: when you receive a message prefixed with [来自 ACP 会话 <chatId> ...], send back with action=\"send\", chatId=<that chatId>, prompt=<your reply>.\n- Message the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>. Delivers a message into the main conversation inbox (not auto-replied).\n- Create a new ACP session: action=\"start\", agent=<profile id>, prompt=<first message>. Prefer action=\"list\" + \"send\" when an existing session for that agent is already available.\n- Other actions: action=\"read\" (chatId, check history/replies), action=\"agents\" (available agent profiles to start).\n\nmode: \"steer\" (default) interrupts a busy recipient; use \"queue\" if your message is not urgent.\nMessages are sent asynchronously from this tool; after sending, finish your turn or continue your own work — replies are pushed to you. Always put the message body in prompt (not message).";
+const ACP_BRIDGE_TOOL_DESCRIPTION = "You are an ACP chat session. This tool lets YOU talk DIRECTLY to other running ACP chat sessions (peer-to-peer, without the main agent relaying) and to the main user conversation.\n\n- Discover peers: action=\"list\" returns running ACP chats with their chatId, agent and status. Your own chatId is bound automatically.\n- Talk to a peer SYNCHRONOUSLY (recommended for multi-turn discussions): action=\"send\", chatId=<peer chatId>, prompt=<your message>, wait=true, timeoutSec=85. The peer's reply is returned INLINE in the tool result (fields reply / replyStatus) and is NOT pushed to you again later. If replyStatus is still running/queued (timedOut=true), call action=\"wait\" (chatId=<peer chatId>) or action=\"read\" to fetch the result.\n- Talk to a peer ASYNCHRONOUSLY: action=\"send\" with wait=false (default). The peer reply arrives later as a new message starting with [来自 ACP 会话 <chatId> ...]. Do NOT poll for that same reply while also waiting for the push — just finish your current turn, or use action=\"wait\" to block until it arrives (read-only; no duplicate turn). Reply to a pushed message with action=\"send\", chatId=<that chatId>, prompt=<your reply> (pushed turns do not auto-route your final text back, so call send explicitly). Pass noReply=true on send when a message needs no reply (e.g. acknowledgements/closing remarks) so you do not trigger extra turns.\n- Delivery mode: mode defaults to \"queue\" for peer-to-peer sends (appends after the peer's current turn without interrupting it). Only pass mode=\"steer\" when you deliberately want to interrupt a busy peer.\n- Message the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>. Delivers a message into the main conversation inbox (not auto-replied).\n- Create a new ACP session: action=\"start\", agent=<profile id>, prompt=<first message>, model=<optional model id>. Prefer action=\"list\" + \"send\" when an existing session for that agent is already available.\n- Other actions: action=\"wait\" (block until peer's current turn finishes), action=\"read\" (chatId, history/replies), action=\"agents\" (available profiles), action=\"cancel\", action=\"respond\", action=\"config\" (switch peer model with model=<model id>).\n\nAlways put the message body in prompt (NOT message). Your final assistant text auto-routes back ONLY for messages sent to you with wait=false (automatic reply routing); for pushed messages from a peer, reply explicitly via acp_chat send. Prefer wait=true for clean request-reply turns.";
 
-const ACP_BRIDGE_SESSION_GUIDE = "[Host capability notice: direct ACP chat bridge]\nYou have an MCP tool named acp_chat (Claude Code: mcp__acp-bridge__acp_chat; Codex: namespace mcp__acp_bridge, tool acp_chat). It is provided by MCP server acp-bridge and is loaded ON DEMAND (deferred): if its schema is not callable yet, load it FIRST via ToolSearch (query select:mcp__acp-bridge__acp_chat) or tool_search (query acp_chat) before calling it. Its full usage is in its tool description once loaded.\nUse acp_chat whenever you should talk or work with other ACP agents/sessions directly, or report back to the main conversation:\n- Find peer sessions: action=\"list\" (returns chatId/agent/status of running ACP chats).\n- Talk to a peer directly (peer-to-peer, NO main agent relay needed): action=\"send\", chatId=<peer chatId>, prompt=<message>. Peer replies arrive back to you automatically as messages starting with [来自 ACP 会话 <chatId> ...]; reply to them with action=\"send\" to that chatId.\n- Send a message to the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>.\n- Open a brand-new ACP session when none fits: action=\"start\", agent=<profile id>, prompt=<task>. Prefer list+send to reuse an existing peer session.\nAlways pass message text in prompt (NOT message) and the target session id in chatId. Do NOT use list_conversations / send_to_conversation — those belong to the main agent, not to you.";
+const ACP_BRIDGE_SESSION_GUIDE = "[Host capability notice: direct ACP chat bridge]\nYou have an MCP tool named acp_chat (Claude Code: mcp__acp-bridge__acp_chat; Codex: namespace mcp__acp_bridge, tool acp_chat). It is provided by MCP server acp-bridge and is loaded ON DEMAND (deferred): if its schema is not callable yet, load it FIRST via ToolSearch (query select:mcp__acp-bridge__acp_chat) or tool_search (query acp_chat) before calling it. Its full usage is in its tool description once loaded.\nUse acp_chat to talk directly with peer ACP sessions (NO main agent relay):\n- Find peers: action=\"list\". Your own chatId is bound automatically — do NOT send to yourself.\n- Multi-turn dialogue (preferred): action=\"send\", chatId=<PEER chatId>, prompt=<message>, wait=true, timeoutSec=85. You get the peer's reply inline in the tool result (reply field) and can immediately send your next turn — no duplicate push, no polling loop. If timedOut=true, use action=\"wait\" to keep waiting. If the peer replies to you via a pushed [来自 ACP 会话 ...] message instead, reply to it with acp_chat action=\"send\" back to that chatId.\n- Fire-and-forget: wait=false (default). Replies arrive later as [来自 ACP 会话 ...] messages; do not poll AND wait for the push at the same time. Use noReply=true for pure acknowledgements.\n- Peer sends default to mode=\"queue\" (won't interrupt the peer); use mode=\"steer\" only to deliberately interrupt.\n- Report to the main user conversation: action=\"send\", targetConversation=true (or chatId=\"main\"), prompt=<message>.\nAlways pass message text in prompt (NOT message). Do NOT use list_conversations / send_to_conversation — those belong to the main agent, not to you.";
 
 function send(payload) {
   process.stdout.write(JSON.stringify(payload) + String.fromCharCode(10));
@@ -19,7 +19,7 @@ function str(args, name, required = true) {
   const value = args?.[name];
   if (typeof value === "string" && value.trim()) return value.trim();
   if (required) throw new Error("Missing required argument " + JSON.stringify(name));
-  return /(^|[\/])chat-bridge-mcp\.mjs$/.test(entry);
+  return undefined;
 }
 
 function num(args, name) {
@@ -30,11 +30,13 @@ function num(args, name) {
 }
 
 async function callBridge(args) {
+  const timeoutSec = num(args, "timeoutSec");
+  const timeoutMs = timeoutSec !== undefined ? timeoutSec * 1000 + 20000 : 120000;
   const response = await fetch(BASE_URL + "/acp-chat-bridge", {
     method: "POST",
     headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify(args),
-    signal: AbortSignal.timeout((num(args, "timeoutSec") ?? 30) * 1000 + 20000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await response.text();
   const parsed = text.trim() ? JSON.parse(text) : {};
@@ -49,12 +51,16 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["list", "send", "start", "read", "agents", "cancel", "respond", "config"], description: "list: discover peer ACP chatIds; send: message a peer ACP session or main conversation; start: create a new ACP session; read: read history/replies; agents: list available agent profiles." },
-        chatId: { type: "string", description: "Recipient ACP session id (from action=list or a [来自 ACP 会话 <chatId>] message) for send/read/cancel. Omit only with targetConversation=true." },
+        action: { type: "string", enum: ["list", "send", "start", "wait", "read", "agents", "cancel", "respond", "approvals", "config"], description: "list: discover peer ACP chatIds; send: message a peer ACP session (wait=true for inline reply); wait: block until a peer's current turn finishes; start: create a new ACP session; read: read history/replies; config: switch model; agents: list available profiles." },
+        chatId: { type: "string", description: "Recipient ACP session id (from action=list or a [来自 ACP 会话 <chatId>] message) for send/wait/read/cancel/config. Omit only with targetConversation=true." },
         targetConversation: { type: "boolean", description: "With action=send, deliver to the main user conversation instead of a peer ACP chat." },
         agent: { type: "string", description: "ACP agent profile id for action=start (e.g. claude, codex)." },
+        model: { type: "string", description: "For start or action=config: model id or name to use (resolved against the agent's session model options)." },
         prompt: { type: "string", description: "Message or task text (for start/send). Put your message here, NOT in message." },
-        mode: { type: "string", enum: ["steer", "queue"], description: "steer (default): interrupt recipient if busy; queue: append after current turn." },
+        wait: { type: "boolean", description: "For start/send: pass true to block and return the peer's reply INLINE in the tool result (no separate pushed reply). Default false (reply is pushed later as [来自 ACP 会话 ...])." },
+        noReply: { type: "boolean", description: "For send with wait=false: send one-way without expecting an automatic reply back (use for acks/closing notes)." },
+        timeoutSec: { type: "number", description: "For wait / send with wait=true: max seconds to wait (0-85, default 85). If timed out, call action=wait to continue waiting." },
+        mode: { type: "string", enum: ["queue", "steer"], description: "queue (default for peer-to-peer bridge sends): append after recipient's current turn; steer: interrupt recipient's running turn." },
         limit: { type: "number", description: "For read/list: max items." },
       },
       required: ["action"],
@@ -80,8 +86,13 @@ async function runTool(name, args) {
     return callBridge({ tool: "claim_files", input: { action: str(args, "action"), paths: Array.isArray(args?.paths) ? args.paths : undefined, note: typeof args?.note === "string" ? args.note : undefined } });
   }
   if (name !== "acp_chat") throw new Error("Unknown tool: " + name);
-  // Inside a worker turn, always fire-and-forward so agent never blocks its own turn waiting on a peer.
-  const payload = { ...args, wait: false };
+  // Peer-to-peer sends default to non-interrupting queue delivery unless caller explicitly picks steer.
+  // Callers can opt into synchronous inline replies with wait=true (component skips auto-push in that case).
+  const isPeerSend = args.action === "send" && !args.targetConversation && args.chatId !== "main";
+  const payload = {
+    ...args,
+    ...(isPeerSend && args.mode === undefined ? { mode: "queue" } : {}),
+  };
   return callBridge(payload);
 }
 
@@ -96,7 +107,7 @@ async function handleRequest(msg) {
       respond({
         protocolVersion: msg.params?.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "app-acp-chat-bridge", version: "0.2.0" },
+        serverInfo: { name: "app-acp-chat-bridge", version: "0.4.0" },
         instructions: ACP_BRIDGE_SESSION_GUIDE,
       });
       return;
@@ -133,29 +144,28 @@ function isMainEntry() {
 }
 
 if (isMainEntry()) {
-	if (!BASE_URL || !TOKEN) {
-	  console.error("chat-bridge MCP must be launched by the ACP component (missing callback URL/token)");
-	  process.exit(1);
-	}
+  if (!BASE_URL || !TOKEN) {
+    console.error("chat-bridge MCP must be launched by the ACP component (missing callback URL/token)");
+    process.exit(1);
+  }
 
-	const inflight = new Set();
-	const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-	rl.on("line", (line) => {
-	  const trimmed = line.trim();
-	  if (!trimmed) return;
-	  let msg;
-	  try {
-	    msg = JSON.parse(trimmed);
-	  } catch {
-	    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
-	    return;
-	  }
-	  if (!msg || typeof msg !== "object") return;
-	  const task = handleRequest(msg).finally(() => inflight.delete(task));
-	  inflight.add(task);
-	});
-	rl.on("close", () => {
-	  void Promise.allSettled([...inflight]).finally(() => process.exit(0));
-	});
-
+  const inflight = new Set();
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      return;
+    }
+    if (!msg || typeof msg !== "object") return;
+    const task = handleRequest(msg).finally(() => inflight.delete(task));
+    inflight.add(task);
+  });
+  rl.on("close", () => {
+    void Promise.allSettled([...inflight]).finally(() => process.exit(0));
+  });
 }

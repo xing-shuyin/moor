@@ -31,20 +31,22 @@ import { Modal } from "../../components/Modal";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { UserPromptNav } from "./UserPromptNav";
 import { ChatConversationIdContext } from "./bash-close";
+import { ChatQuestionReanswerContext, type QuestionReanswerApi } from "./question-reanswer";
 import { Slot } from "../../slots";
 import { toQuietSettings, type DisplaySettings } from "../../display";
 import { entryKey, foldQuiet, plainTextOfMessage, summarizeFold, type MessageEntryRef, type QuietDisplayItem, type QuietSettings } from "../../quiet";
 import { ModelSelect, PermissionSelect } from "../../components/selectors";
 import { nonZeroExitCodeOfToolResult } from "./tool-result";
+import { toolVisual } from "./tool-meta";
 import { canContinueTurn } from "./continue-turn";
-import { AssistantFlow, DISABLED_NOCOPY_ACTIONS, LiveBlock, LiveElapsed, LiveThinkingCapsule, LiveToolCapsule, MessageItem, type AssistantLiveTail, type LiveCapsuleTool, type LiveToolMap, type LiveToolState, type MessageItemActions, type MessageDisplay } from "./MessageItem";
-import { LiveThinkingText } from "./ThinkingMarkdown";
-import { MarkdownBody } from "./MarkdownBody";
+import { AssistantFlow, BlockCard, DISABLED_NOCOPY_ACTIONS, LiveAnswerTail, LiveElapsed, LiveThinkingCard, LiveThinkingCapsule, LiveToolCapsule, MessageItem, type AssistantLiveTail, type LiveCapsuleTool, type LiveToolMap, type LiveToolState, type MessageItemActions, type MessageDisplay } from "./MessageItem";
+import { BlockPreview } from "./BlockPreview";
+import { LiveTextBuffer } from "./live-stream";
 import { SmoothPacer, takeDeltaSlice } from "../../stream-smoothing";
 import { buildCapsuleRenderItems, finalAssistantEntryIds, placeLiveCapsules } from "./capsule-blocks";
 import { ApprovalCard, QuestionCard } from "./QuestionCard";
 import { TodoStrip } from "./TodoStrip";
-import { MessageText } from "./text-refs";
+import { PendingUserCard } from "./PendingUserCard";
 import { uploadFilesToWorkspace } from "./uploads";
 import { attachmentRawUrl, dataUrlToFile, isImageAttachmentPath } from "../attachments/attachments";
 import { AttachmentPreviewModal } from "../attachments/AttachmentPreviewModal";
@@ -78,6 +80,7 @@ import { shortModelName } from "../../format";
 import {
 	caretOffsetInEditor,
 	clearEditor,
+	composerRefsFromText,
 	focusEditorEnd,
 	insertRefToken,
 	rememberEditorCaret,
@@ -172,15 +175,26 @@ interface LiveTool {
 }
 
 interface LiveState {
-	text: string;
-	thinking: string;
 	tools: LiveTool[];
 	/** Thinking timing for the current step (starts at first thinking delta, ends at first other activity). */
 	thinkingStartedAt?: number;
 	thinkingMs?: number;
+	/** The step already streamed thinking text (the text itself lives in the live buffers). */
+	hasThinking: boolean;
+	/** The step already streamed answer text (drives capsule placement and the streaming answer tail). */
+	hasText: boolean;
 }
 
-const EMPTY_LIVE: LiveState = { text: "", thinking: "", tools: [] };
+const EMPTY_LIVE: LiveState = { tools: [], hasThinking: false, hasText: false };
+
+/** Transcript page size for a full (re)load, and for the cheap in-turn tail refresh. */
+const ENTRY_PAGE_LIMIT = 80;
+/**
+ * In-turn silent refreshes (turn_start / turn_end) only need the tail the turn just produced: the older
+ * entries stay loaded and are re-merged client-side. Trimming the page keeps a multi-step turn from
+ * re-downloading the whole tail on every step, which matters on slow phone/FRP links.
+ */
+const LIVE_REFRESH_LIMIT = 24;
 
 type PendingDelta =
 	| { type: "text"; delta: string }
@@ -203,7 +217,9 @@ function toolSummary(args: Record<string, unknown> | undefined): string {
 				: typeof args.pattern === "string"
 					? args.pattern
 					: "";
-	return path.length > 60 ? `${path.slice(0, 60)}…` : path;
+	if (path) return path;
+	const json = JSON.stringify(args);
+	return json === "{}" ? "" : json;
 }
 
 export function QuietFoldRow({
@@ -370,8 +386,20 @@ export function ChatView({
 	const [todos, setTodos] = useState<TodoItem[]>([]);
 	/** User messages accepted while a turn is running (steer = injected into this turn, follow_up = next turn). */
 	const [pendingUser, setPendingUser] = useState<PendingUserMessage[]>([]);
+	const [pendingActionId, setPendingActionId] = useState<string | null>(null);
 	/** Live first-token latency for the running model step (cleared once the persisted message timing arrives). */
 	const [liveResponseMs, setLiveResponseMs] = useState<number | null>(null);
+	/**
+	 * Streamed characters of the in-flight step live outside React state: appending to these buffers only
+	 * re-renders the leaves that show the text, never the whole chat view (see live-stream.ts).
+	 */
+	const liveAnswer = useMemo(() => new LiveTextBuffer(), []);
+	const liveThinking = useMemo(() => new LiveTextBuffer(), []);
+	const resetLive = useCallback(() => {
+		liveAnswer.clear();
+		liveThinking.clear();
+		setLive(EMPTY_LIVE);
+	}, [liveAnswer, liveThinking]);
 
 	const currentIdRef = useRef<string | null>(conversationId);
 	currentIdRef.current = conversationId;
@@ -890,7 +918,7 @@ export function ChatView({
 		onStreamingChange(streaming);
 	}, [streaming, onStreamingChange]);
 
-	const refreshDetail = useCallback(async (id: string, silent = false, syncRunning = false) => {
+	const refreshDetail = useCallback(async (id: string, silent = false, syncRunning = false, limit?: number) => {
 		if (!silent) setLoading(true);
 		setLoadError(null);
 		try {
@@ -898,7 +926,7 @@ export function ChatView({
 			// very long conversation never downloads the whole history.
 			const [meta, page] = await Promise.all([
 				api.get<ConversationDetail>(`/api/conversations/${id}`),
-				api.get<ConversationEntriesPage>(`/api/conversations/${id}/entries?limit=80`),
+				api.get<ConversationEntriesPage>(`/api/conversations/${id}/entries?limit=${limit ?? ENTRY_PAGE_LIMIT}`),
 			]);
 			if (currentIdRef.current !== id) return;
 			setDetail((prev) => {
@@ -1048,7 +1076,7 @@ export function ChatView({
 		loadingEarlierRef.current = false;
 		setLoadingEarlier(false);
 		setDetail(null);
-		setLive(EMPTY_LIVE);
+		resetLive();
 		setTurnError(null);
 		setLastTurnAborted(false);
 		setContinuingTurn(false);
@@ -1095,32 +1123,37 @@ export function ChatView({
 		const pacer = new SmoothPacer();
 		const applyDeltas = (queue: PendingDelta[]) => {
 			if (queue.length === 0) return;
+			// Streamed characters go straight into the live buffers (subscribed to by the streaming leaves);
+			// only structural facts (tools, "text/thinking started") go through React state, and the updater
+			// returns the identical state object when nothing structural changed → no chat-view re-render.
+			let textDelta = "";
+			let thinkingDelta = "";
+			let thinkingAt: number | undefined;
+			const toolsDelta: PendingDelta[] = [];
+			for (const item of queue) {
+				if (item.type === "text") textDelta += item.delta;
+				else if (item.type === "thinking") {
+					thinkingDelta += item.delta;
+					if (thinkingAt === undefined) thinkingAt = item.at;
+				} else toolsDelta.push(item);
+			}
+			if (thinkingDelta) liveThinking.append(thinkingDelta);
+			if (textDelta) liveAnswer.append(textDelta);
+			const queueTools = toolsDelta;
 			setLive((l) => {
-				let text = l.text;
-				let thinking = l.thinking;
-				let thinkingStartedAt = l.thinkingStartedAt;
-				let thinkingMs = l.thinkingMs;
-				let tools = l.tools;
-				let toolsCopied = false;
-				const finalize = () => {
-					if (thinkingStartedAt !== undefined && thinkingMs === undefined) {
-						thinkingMs = Math.max(0, Date.now() - thinkingStartedAt);
-						thinkingStartedAt = undefined;
-					}
-				};
-				for (const item of queue) {
-					if (item.type === "text") {
-						finalize();
-						text += item.delta;
-					} else if (item.type === "thinking") {
-						thinking += item.delta;
-						if (thinkingStartedAt === undefined) thinkingStartedAt = item.at;
-					} else {
-						finalize();
-						if (!toolsCopied) {
-							tools = [...tools];
-							toolsCopied = true;
-						}
+				let next = l;
+				if (thinkingDelta && !l.hasThinking) {
+					next = { ...next, hasThinking: true, thinkingStartedAt: l.thinkingStartedAt ?? thinkingAt ?? Date.now() };
+				}
+				if (textDelta) {
+					if (!next.hasText) next = { ...next, hasText: true };
+					if (next.thinkingStartedAt !== undefined) next = finalizeThinking(next);
+				}
+				if (queueTools.length > 0) {
+					next = finalizeThinking(next);
+					const tools = [...next.tools];
+					for (const item of queueTools) {
+						if (item.type !== "tool") continue;
 						const idx = tools.findIndex((t) => t.callId === item.callId);
 						if (idx >= 0) {
 							tools[idx] = {
@@ -1132,11 +1165,9 @@ export function ChatView({
 							tools.push({ callId: item.callId, name: item.name, argsText: item.delta, status: "preparing" });
 						}
 					}
+					next = { ...next, tools };
 				}
-				const nextLive: LiveState = { text, thinking, tools };
-				if (thinkingStartedAt !== undefined) nextLive.thinkingStartedAt = thinkingStartedAt;
-				if (thinkingMs !== undefined) nextLive.thinkingMs = thinkingMs;
-				return nextLive;
+				return next;
 			});
 		};
 		const flushDeltas = () => {
@@ -1150,6 +1181,16 @@ export function ChatView({
 			pendingDeltaOwnerRef.current = null;
 			if (owner !== currentIdRef.current) return;
 			applyDeltas(queue);
+			// A deferred persisted-message / turn_end commit rides on the pacer finishing its drain. When a
+			// structural event (tool_exec_start, turn_start, ...) flushes the queue directly there is no drain
+			// left to run it, and it would stay stranded until some later delta — at which point it would
+			// reset the live buffers of a step that has already begun, making the finished reply vanish and
+			// reappear a beat later. Commit here instead, in the same batch as the flushed text.
+			const finish = deferredFinalRef.current;
+			if (finish) {
+				deferredFinalRef.current = null;
+				finish();
+			}
 		};
 		// Adaptive jitter buffer: release buffered deltas smoothly in rAF frames, accelerating when bursty.
 		const drainSmoothly = (now: number) => {
@@ -1243,10 +1284,10 @@ export function ChatView({
 					stepStartedAtRef.current = Date.now();
 					setLiveResponseMs(null);
 					if (payload.step === 1) {
-						setLive(EMPTY_LIVE);
+						resetLive();
 						setTurnError(null);
 					}
-					void refreshDetail(event.conversationId, true);
+					void refreshDetail(event.conversationId, true, false, LIVE_REFRESH_LIMIT);
 					break;
 				case "tool_exec_start":
 					setLive((l) => {
@@ -1303,7 +1344,7 @@ export function ChatView({
 						delayMs: payload.delayMs,
 						errorMessage: payload.errorMessage,
 					});
-					setLive(EMPTY_LIVE);
+					resetLive();
 					setStreaming(true);
 					setTurnError(null);
 					break;
@@ -1322,7 +1363,7 @@ export function ChatView({
 									}
 								: d,
 						);
-						setLive(EMPTY_LIVE);
+						resetLive();
 						setRetryInfo(null);
 					};
 					// If text is still buffered for smooth playback, let the pacer drain it briskly (~0.3s)
@@ -1340,7 +1381,7 @@ export function ChatView({
 				}
 				case "context_compacted":
 					// The compaction node is already persisted in the transcript: refresh so the divider appears.
-					void refreshDetail(event.conversationId, true);
+					void refreshDetail(event.conversationId, true, false, LIVE_REFRESH_LIMIT);
 					break;
 				case "turn_end": {
 					setContinuingTurn(false);
@@ -1355,10 +1396,10 @@ export function ChatView({
 						setLastTurnAborted(Boolean(payload.aborted || payload.error));
 						setStreaming(false);
 						setRetryInfo(null);
-						setLive(EMPTY_LIVE);
+						resetLive();
 						if (payload.error) setTurnError(payload.error);
 						const id = event.conversationId;
-						void refreshDetail(id, true);
+						void refreshDetail(id, true, false, LIVE_REFRESH_LIMIT);
 						void refreshPendingInteraction(id);
 						void refreshSubagents(id);
 						void refreshInbox(id);
@@ -1794,7 +1835,7 @@ export function ChatView({
 					},
 		);
 		setStreaming(true);
-		setLive(EMPTY_LIVE);
+		resetLive();
 		try {
 			await api.post(`/api/conversations/${cid}/turns`, {
 				text,
@@ -1819,6 +1860,53 @@ export function ChatView({
 		}
 	};
 
+	/** Withdraw a queued/steer message back into the composer (keeps all `@refs` and image references; preserves any existing draft). */
+	const withdrawPending = async (item: PendingUserMessage) => {
+		const cid = currentIdRef.current;
+		if (!cid || pendingActionId) return;
+		setPendingActionId(item.id);
+		try {
+			const res = await api.post<{ ok: boolean; item?: PendingUserMessage }>(
+				`/api/conversations/${encodeURIComponent(cid)}/queue/${encodeURIComponent(item.id)}/withdraw`,
+			);
+			const restored = res.item ?? item;
+			const editor = editorRef.current;
+			if (editor) {
+				const draftText = serializeEditor(editor).trim();
+				const draftRefs = cloneComposerRefs(refsRef.current);
+				const restoredRefs = composerRefsFromText(restored.text);
+				const nextText = draftText ? `${restored.text}\n${draftText}` : restored.text;
+				// Merge refs from both texts so restoreEditor rebuilds every atomic token.
+				applyComposerState(nextText, [...restoredRefs, ...draftRefs]);
+			}
+			setPendingUser((prev) => prev.filter((p) => p.id !== item.id));
+			void refreshQueue(cid);
+			notify("已撤回到输入框，图片与引用已保留", "ok");
+		} catch (err) {
+			notify(`撤回失败：${errorText(err)}`, "error");
+			void refreshQueue(cid);
+		} finally {
+			setPendingActionId(null);
+		}
+	};
+
+	/** Delete a queued/steer message (also removes it from the engine steer queue if not yet consumed). */
+	const deletePending = async (item: PendingUserMessage) => {
+		const cid = currentIdRef.current;
+		if (!cid || pendingActionId) return;
+		setPendingActionId(item.id);
+		try {
+			await api.del(`/api/conversations/${encodeURIComponent(cid)}/queue/${encodeURIComponent(item.id)}`);
+			setPendingUser((prev) => prev.filter((p) => p.id !== item.id));
+			void refreshQueue(cid);
+		} catch (err) {
+			notify(`删除失败：${errorText(err)}`, "error");
+			void refreshQueue(cid);
+		} finally {
+			setPendingActionId(null);
+		}
+	};
+
 	/** Rewind to a user message and run the turn again (optionally with edited text). */
 	const reask = useCallback(async (entryId: string, editedText?: string) => {
 		const cid = currentIdRef.current;
@@ -1832,7 +1920,7 @@ export function ChatView({
 		jumpToBottom();
 		setTurnError(null);
 		setStreaming(true);
-		setLive(EMPTY_LIVE);
+		resetLive();
 		setExpandedFolds(new Set());
 		setDetail((d) =>
 			d
@@ -1859,6 +1947,65 @@ export function ChatView({
 			void refreshDetail(cid, true, true);
 		}
 	}, [jumpToBottom, refreshDetail]);
+
+	/** Replace the answers of a `question` tool call and regenerate everything after it. */
+	const reanswerQuestion = useCallback(async (callId: string, answers: QuestionAnswers) => {
+		const cid = currentIdRef.current;
+		if (!cid || streamingRef.current) return;
+		const currentEntries = entriesRef.current;
+		const index = currentEntries.findIndex(
+			(entry) => entry.message.role === "tool_result" && entry.message.callId === callId && entry.message.toolName === "question",
+		);
+		jumpToBottom();
+		setTurnError(null);
+		setStreaming(true);
+		resetLive();
+		setExpandedFolds(new Set());
+		const text = JSON.stringify(answers, null, 2);
+		// Optimistic truncation mirrors what the server does (drop the old result and everything after it).
+		// When the result entry is outside the loaded page the server + turn_start refresh takes over.
+		if (index >= 0) {
+			setDetail((d) =>
+				d
+					? {
+							...d,
+							entries: [
+								...d.entries.slice(0, index),
+								{
+									id: `optimistic-${Date.now()}`,
+									message: {
+										role: "tool_result",
+										callId,
+										toolName: "question",
+										content: [{ type: "text", text }],
+										isError: false,
+										timestamp: Date.now(),
+									},
+								},
+							],
+						}
+					: d,
+			);
+		}
+		try {
+			const model = activeModelRef.current;
+			await api.post(`/api/conversations/${cid}/questions/${encodeURIComponent(callId)}/reanswer`, {
+				answers,
+				...(model ? { model } : {}),
+				thinkingLevel: thinkingRef.current,
+				permission: permissionRef.current,
+			});
+		} catch (err) {
+			setStreaming(false);
+			setTurnError(errorText(err));
+			void refreshDetail(cid, true, true);
+		}
+	}, [jumpToBottom, refreshDetail]);
+
+	const questionReanswerApi = useMemo<QuestionReanswerApi>(
+		() => ({ reanswer: reanswerQuestion, disabled: streaming }),
+		[reanswerQuestion, streaming],
+	);
 
 	const abort = async () => {
 		if (!conversationId) return;
@@ -2001,19 +2148,19 @@ export function ChatView({
 	// Standalone live pills are only for tool calls that have not yet been attached to an assistant entry (e.g.
 	// while tool-call arguments are still streaming in). Once the assistant message arrives, the entry renders it.
 	const standaloneLiveTools = useMemo(() => live.tools.filter((tool) => !callIds.has(tool.callId)), [live.tools, callIds]);
-	const showLive = streaming || Boolean(live.text) || Boolean(live.thinking) || standaloneLiveTools.length > 0;
+	const showLive = streaming || live.hasText || live.hasThinking || standaloneLiveTools.length > 0;
 	// 极简胶囊模式：进行中这一步的胶囊（思考 / 尚未写入 assistant entry 的工具调用）直接接到上一条胶囊流末尾，
 	// 与持久化后的位置一致，避免先单独换行显示、随后又跳回流里。
 	// 落盘顺序是「胶囊流 → 正文」（thinking 在正文之前就结算进同一条胶囊流，见 capsule-blocks），所以本步正文开始
 	// 流式输出后，思考胶囊仍留在胶囊流末尾；只有本步正文之后才发起的工具调用（参数尚在流式输出）单独成行显示在
 	// 正文下方。否则思考胶囊会在「正文开始 → 落盘」之间来回跳一次，整段对话跟着上下抖动。
 	const capsuleThinkingLive = useMemo<AssistantLiveTail["thinking"]>(() => {
-		if (mode !== "capsule" || !live.thinking) return undefined;
+		if (mode !== "capsule" || !live.hasThinking) return undefined;
 		return {
 			...(live.thinkingStartedAt !== undefined ? { startedAt: live.thinkingStartedAt } : {}),
 			...(live.thinkingMs !== undefined ? { durationMs: live.thinkingMs } : {}),
 		};
-	}, [mode, live.thinking, live.thinkingStartedAt, live.thinkingMs]);
+	}, [mode, live.hasThinking, live.thinkingStartedAt, live.thinkingMs]);
 	const capsuleToolsLive = useMemo<LiveCapsuleTool[]>(() => {
 		if (mode !== "capsule") return [];
 		return standaloneLiveTools.map((tool) => {
@@ -2033,10 +2180,10 @@ export function ChatView({
 			placeLiveCapsules({
 				thinking: capsuleThinkingLive,
 				tools: capsuleToolsLive,
-				hasText: Boolean(live.text),
+				hasText: live.hasText,
 				flowAvailable: capsuleRenderItems[capsuleRenderItems.length - 1]?.kind === "assistant-flow",
 			}),
-		[capsuleThinkingLive, capsuleToolsLive, live.text, capsuleRenderItems],
+		[capsuleThinkingLive, capsuleToolsLive, live.hasText, capsuleRenderItems],
 	);
 	const capsuleFlowLive = capsuleLive.flow;
 	const capsuleLiveTailTarget = capsuleFlowLive ? capsuleRenderItems[capsuleRenderItems.length - 1] : undefined;
@@ -2094,6 +2241,7 @@ export function ChatView({
 				)}
 				{conversationId && (
 					<ChatConversationIdContext.Provider value={conversationId}>
+					<ChatQuestionReanswerContext.Provider value={questionReanswerApi}>
 					<div className="chat-inner" ref={scrollContentRef}>
 						{loading && entries.length === 0 && <div className="chat-loading">正在加载对话…</div>}
 						{loadError && (
@@ -2221,56 +2369,65 @@ export function ChatView({
 									),
 								)}
 
-						{showLive && (!liveCapsulesAttached || Boolean(live.text)) && (
+						{showLive && (!liveCapsulesAttached || live.hasText) && (
 							<div className={`msg msg-assistant msg-live display-${messageDisplay}${quietEnabled ? " display-quiet" : ""}`}>
 								<div className="msg-assistant-body">
-									{/* ---- normal mode live: full cards ---- */}
-									{mode === "normal" && live.thinking && (
-										<LiveBlock
-											icon="feather"
-											label="思考中…"
-											meta={`${live.thinking.length} 字 · ${live.thinking.split(/\r?\n/).length} 行`}
-											extra={<LiveElapsed startedAt={live.thinkingStartedAt} durationMs={live.thinkingMs} />}
-											tone="thinking"
-										>
-											<LiveThinkingText text={live.thinking} />
-										</LiveBlock>
-									)}
-									{mode === "normal" &&
-										standaloneLiveTools.map((tool) => (
-											<LiveBlock
-												key={tool.callId}
-												icon="terminal"
-												label={tool.name || "工具"}
-												meta={
-													tool.status === "done"
-														? nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null
-															? `退出码 ${nonZeroExitCodeOfToolResult(tool.name, true, tool.output)}`
-															: tool.isError
-																? "执行失败"
-																: toolSummary(tool.args) || "已完成"
-														: "执行中…"
-												}
-												extra={<LiveElapsed startedAt={tool.startedAt} durationMs={tool.durationMs} />}
-												tone={tool.status === "done" && tool.isError ? (nonZeroExitCodeOfToolResult(tool.name, true, tool.output) !== null ? "warn" : "err") : undefined}
-											>
-												{tool.status === "done" && tool.output ? (
-													<pre className="live-detail-pre">
-														{tool.output.length > 4000 ? `${tool.output.slice(0, 4000)}
-…（输出已截断）` : tool.output}
-													</pre>
-												) : undefined}
-											</LiveBlock>
-										))}
-
-									{live.text && (
-										<MarkdownBody
-											className="text-block md-body live-md"
-											text={live.text}
-											onPreviewFile={onPreviewFile}
-											streaming
+									{/* ---- normal mode live: collapsed cards, content previewed in the header ----
+									    Order mirrors the committed layout (thinking → answer text → tool calls) so a card
+									    never jumps to the other side of the reply when the step is persisted. */}
+									{mode === "normal" && live.hasThinking && (
+										<LiveThinkingCard
+											buffer={liveThinking}
+											startedAt={live.thinkingStartedAt}
+											durationMs={live.thinkingMs}
 										/>
 									)}
+									{live.hasText && <LiveAnswerTail buffer={liveAnswer} onPreviewFile={onPreviewFile} />}
+									{mode === "normal" &&
+										standaloneLiveTools.map((tool) => {
+											const exitCode =
+												tool.status === "done" && tool.isError
+													? nonZeroExitCodeOfToolResult(tool.name, true, tool.output)
+													: null;
+											const stateText =
+												tool.status !== "done"
+													? "执行中…"
+													: exitCode !== null
+														? `退出码 ${exitCode}`
+														: tool.isError
+															? "执行失败"
+															: "已完成";
+											const argsPreview = toolSummary(tool.args);
+											return (
+												<BlockCard
+													key={tool.callId}
+													icon={toolVisual(tool.name || "terminal").icon}
+													label={tool.name || "工具"}
+													meta={stateText}
+													preview={argsPreview ? <BlockPreview text={argsPreview} mono /> : undefined}
+													extra={<LiveElapsed startedAt={tool.startedAt} durationMs={tool.durationMs} />}
+													tone={
+														tool.status === "done" && tool.isError
+															? exitCode !== null
+																? "warn"
+																: "err"
+															: undefined
+													}
+													bodyClassName="detail-body"
+													defaultOpen={false}
+													title={`${tool.name || "工具"} · ${stateText}`}
+												>
+													{tool.status === "done" && tool.output ? (
+														<pre className="live-detail-pre">
+															{tool.output.length > 4000 ? `${tool.output.slice(0, 4000)}
+…（输出已截断）` : tool.output}
+														</pre>
+													) : (
+														<div className="live-detail-pending">正在执行…</div>
+													)}
+												</BlockCard>
+											);
+										})}
 
 									{/* ---- capsule mode live: inline auto-width pills (fallback when no preceding capsule flow, or below this step's streaming text) ---- */}
 									{showLiveCapsuleRow && (
@@ -2296,7 +2453,7 @@ export function ChatView({
 									)}
 
 									{/* ---- quiet mode / empty live hint ---- */}
-									{streaming && quietEnabled && !live.text && (
+									{streaming && quietEnabled && !live.hasText && (
 										<div className="spinner-row">
 											<Icon name="spinner" size={12} className="spin" />
 											{retryInfo ? (
@@ -2305,14 +2462,14 @@ export function ChatView({
 												</span>
 											) : standaloneLiveTools.some((t) => t.status !== "done") ? (
 												"正在执行工具…"
-											) : live.thinking ? (
+											) : live.hasThinking ? (
 												"正在思考…"
 											) : (
 												"处理中…"
 											)}
 										</div>
 									)}
-									{streaming && !quietEnabled && !live.text && !live.thinking && standaloneLiveTools.length === 0 && (
+									{streaming && !quietEnabled && !live.hasText && !live.hasThinking && standaloneLiveTools.length === 0 && (
 										<div className="spinner-row">
 											<Icon name="spinner" size={12} className="spin" />
 											{retryInfo ? (
@@ -2329,18 +2486,16 @@ export function ChatView({
 						)}
 
 						{pendingUser.map((item) => (
-							<div key={item.id} className="msg msg-user msg-pending" data-pending-id={item.id}>
-								<div className={`msg-pending-badge ${item.mode}`}>
-									<Icon name={item.mode === "steer" ? "arrow-up" : "clock"} size={11} />
-									{item.mode === "steer" ? "插队中" : "排队中"}
-									<span className="pending-note">
-										{item.mode === "steer" ? "模型完成当前步骤后处理" : "本轮结束后自动发送"}
-									</span>
-								</div>
-								<div className="msg-user-body">
-									<MessageText text={item.text} onPreviewFile={onPreviewFile} onOpenConversation={onSelectConversation} />
-								</div>
-							</div>
+							<PendingUserCard
+								key={item.id}
+								item={item}
+								workspaceId={workspace?.id}
+								busy={pendingActionId === item.id}
+								onWithdraw={() => void withdrawPending(item)}
+								onDelete={() => void deletePending(item)}
+								onPreviewFile={onPreviewFile}
+								onOpenConversation={onSelectConversation}
+							/>
 						))}
 
 						{turnError && (
@@ -2350,6 +2505,7 @@ export function ChatView({
 							</div>
 						)}
 					</div>
+					</ChatQuestionReanswerContext.Provider>
 					</ChatConversationIdContext.Provider>
 				)}
 			</div>

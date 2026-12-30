@@ -1,4 +1,4 @@
-import type { MagpieModel } from "@app/protocol";
+import type { MagpieModel, MagpieModelPricing } from "@app/protocol";
 import type {
 	CoreAssistantMessage,
 	CoreContentBlock,
@@ -14,6 +14,7 @@ import type {
 } from "@app/engine";
 import { MAGPIE_CLIENT_KEY } from "../magpie/index.js";
 import { describeError } from "../../infra/errors.js";
+import { computeStepCost } from "./step-cost.js";
 
 /** Model-step retries for transient failures (429/5xx/stream interrupted/gateway restarting). */
 export const MODEL_STEP_MAX_RETRIES = 5;
@@ -145,6 +146,12 @@ export class MagpieTransport implements ModelTransport {
 		return found ? toModelInfo(found) : undefined;
 	}
 
+	/** Published per-token prices for a model id, as last seen in the gateway `/v1/models` catalog. */
+	private pricingFor(modelId: string): MagpieModelPricing | undefined {
+		if (!modelId) return undefined;
+		return this.models.find((m) => m.id === modelId)?.pricing;
+	}
+
 	validateToolArgs(_tool: ToolSchema, _callId: string, args: Record<string, unknown>): Record<string, unknown> {
 		if (!args || typeof args !== "object" || Array.isArray(args)) {
 			throw new Error("Tool arguments must be a JSON object");
@@ -217,6 +224,8 @@ export class MagpieTransport implements ModelTransport {
 		let thinking = "";
 		let finishReason: unknown = null;
 		let usage: TokenUsage | undefined;
+		/** Model the gateway actually ran (may differ from the requested alias) — used to look up prices. */
+		let responseModel: string | undefined;
 		const toolCalls = new Map<number, { id: string; name: string; args: string }>();
 		let sawAny = false;
 
@@ -245,17 +254,24 @@ export class MagpieTransport implements ModelTransport {
 						yield { type: "done", message: this.failed(`magpie gateway error: ${msg}`, "error", { text, thinking, toolCalls, stopReason: "error" }) };
 						return;
 					}
+					if (typeof parsed.model === "string" && parsed.model) responseModel = parsed.model;
 					if (parsed.usage) {
 						const promptTokens = Number(parsed.usage.prompt_tokens ?? 0);
 						const cachedTokens = Number(parsed.usage.prompt_tokens_details?.cached_tokens ?? 0);
 						// OpenAI-compatible prompt_tokens already includes cached tokens; keep input and cacheRead disjoint
 						// because consumers sum input + cacheRead + cacheWrite for context usage.
+						const input = Math.max(0, promptTokens - cachedTokens);
+						const output = Number(parsed.usage.completion_tokens ?? 0);
+						// The gateway reports tokens only, never money — cost comes from the model's published prices.
+						// `usage.costTotal` is what meter / transcript stats / the analysis dialog read.
+						const costTotal = computeStepCost({ input, output, cacheRead: cachedTokens, cacheWrite: 0 }, this.pricingFor(responseModel ?? req.model.id));
 						usage = {
-							input: Math.max(0, promptTokens - cachedTokens),
-							output: Number(parsed.usage.completion_tokens ?? 0),
+							input,
+							output,
 							cacheRead: cachedTokens,
 							cacheWrite: 0,
 							totalTokens: Number(parsed.usage.total_tokens ?? 0),
+							...(costTotal !== undefined ? { costTotal } : {}),
 						};
 					}
 					const choice = parsed.choices?.[0];

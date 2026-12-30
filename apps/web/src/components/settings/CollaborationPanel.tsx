@@ -13,6 +13,10 @@ export interface CollaborationPanelProps {
 	onLinkAutoContinueChange: (value: boolean) => void;
 	linkReplyAutoContinue: boolean;
 	onLinkReplyAutoContinueChange: (value: boolean) => void;
+	linkInterrupt: boolean;
+	onLinkInterruptChange: (value: boolean) => void;
+	linkProgress: boolean;
+	onLinkProgressChange: (value: boolean) => void;
 	query: string;
 }
 
@@ -33,6 +37,10 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 		onLinkAutoContinueChange,
 		linkReplyAutoContinue,
 		onLinkReplyAutoContinueChange,
+		linkInterrupt,
+		onLinkInterruptChange,
+		linkProgress,
+		onLinkProgressChange,
 		query,
 	} = props;
 	const q = query.trim().toLowerCase();
@@ -204,6 +212,20 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 							"本对话发问（含 wait:false 或等待超时/中止后）收到的配对回信进入收件箱时，开启即自动唤醒本对话消化答案（默认开启）；关闭时只保留未读提示，手动点击「继续对话」投递。",
 							linkReplyAutoContinue,
 							onLinkReplyAutoContinueChange,
+						)}
+						{toggleRow(
+							"link-interrupt",
+							"允许对话来信打断正在运行的回合",
+							"开启时，其他对话的提问会插到当前回合的下一步（你正在干活也能立刻看到并作答），回信也会直接注入你的回合，不必等整轮跑完；关闭后所有来信一律排队，等当前回合结束再处理（更安静，但对方要等）。",
+							linkInterrupt,
+							onLinkInterruptChange,
+						)}
+						{toggleRow(
+							"link-progress",
+							"把对方正在做的步骤回传给我",
+							"开启后，当别的对话因为我发出的提问而在干活时，每 8 秒（每封信最多 5 条）回传一行「↳ 正在做：<工具>」的进展播报，不必干等；属于单向通知，不需要回复。默认关闭，避免刷屏。",
+							linkProgress,
+							onLinkProgressChange,
 						)}
 					</div>
 				</section>

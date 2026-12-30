@@ -1,7 +1,8 @@
 import type { AcpChatRecord, AcpChatStatus, AcpComponent, SanitizedProfile } from "@app/acp";
-import type { AcpAgentCapabilities, AcpCapabilitiesResponse } from "@app/protocol";
+import type { AcpAgentCapabilities, AcpCapabilitiesResponse, AcpTurnsPage } from "@app/protocol";
 import { badRequest, notFound } from "../../infra/errors.js";
 import { getAcpAgentCapabilities, getAcpCapabilities, planMagpieModelSwitch } from "./capabilities.js";
+import type { SqliteAcpChatStore } from "./store.js";
 
 /** The independent ACP chat slice of AcpComponent (no task ledger or main-engine dependencies). */
 export type AcpChatSource = Pick<
@@ -16,7 +17,10 @@ export type AcpChatSource = Pick<
 	| "respondChatApproval"
 	| "setChatConfigOption"
 	| "restartChatWorker"
->;
+> & {
+	getCachedChat?: AcpComponent["getCachedChat"];
+	renameChat?: AcpComponent["renameChat"];
+};
 
 /** Minimal magpie facade injected from the composition root (keeps this module decoupled from MagpieService). */
 export interface AcpChatMagpieBridge {
@@ -99,7 +103,55 @@ export class AcpChatService {
 	constructor(
 		private readonly acp: AcpChatSource,
 		private readonly magpie?: AcpChatMagpieBridge,
+		private readonly store?: SqliteAcpChatStore,
 	) {}
+
+	/** Paginated turn history (DB page + live overlay of recent turns/approvals). */
+	async turnsPage(chatId: string, options: { limit?: number; beforeSeq?: number | null } = {}): Promise<AcpTurnsPage> {
+		const id = chatId.trim();
+		if (!id) throw notFound("ACP chat");
+		if (!this.store) throw badRequest("ACP SQLite store is not configured");
+		const live = await this.acp.getChat(id).catch(() => null);
+		const page = this.store.getTurnPage(id, {
+			limit: options.limit,
+			beforeSeq: options.beforeSeq,
+			...(live ? { overlayTurns: live.turns, overlayApprovals: live.approvals } : {}),
+		});
+		const meta = live
+			? {
+					agent: live.agent,
+					title: live.title,
+					cwd: live.cwd,
+					...(live.sessionId ? { sessionId: live.sessionId } : {}),
+					...(live.model ? { model: live.model } : {}),
+					...(live.configOptions?.length ? { configOptions: live.configOptions } : {}),
+				}
+			: (this.store.getChatMeta?.(id) ?? { agent: "", title: "", cwd: "" });
+		return {
+			meta,
+			turns: page.turns,
+			hasEarlier: page.hasEarlier,
+			nextBeforeSeq: page.nextBeforeSeq,
+			totalTurns: page.totalTurns,
+			approvals: page.approvals,
+			pendingApprovals: page.pendingApprovals,
+			running: live ? live.turns.some((t) => t.status === "queued" || t.status === "running") : page.turns.some((t) => t.status === "queued" || t.status === "running"),
+		};
+	}
+
+	/** Live chat metadata for sidebar/status polling without returning the full turn history. */
+	async summary(chatId: string): Promise<AcpChatSummary> {
+		const chat = await this.acp.getChat(chatId.trim());
+		if (!chat) throw notFound(`ACP chat ${chatId}`);
+		return toSummary(chat);
+	}
+
+	/** Lightweight busy probe over already-initialized ACP chats (never forces component init). */
+	isChatBusy(chatId: string): boolean {
+		const chat = this.acp.getCachedChat ? this.acp.getCachedChat(chatId) : null;
+		if (!chat) return false;
+		return chat.turns.some((t: { status: string }) => t.status === "queued" || t.status === "running");
+	}
 
 	async agents(): Promise<AcpAgentListResult> {
 		return { agents: await this.acp.listProfiles() };
@@ -136,7 +188,7 @@ export class AcpChatService {
 		return { chat };
 	}
 
-	async create(input: { agent: string; prompt?: string; cwd?: string }): Promise<AcpChatDetailResult> {
+	async create(input: { agent: string; prompt?: string; cwd?: string; workspaceId?: string }): Promise<AcpChatDetailResult> {
 		return { chat: await this.acp.createChat(input) };
 	}
 

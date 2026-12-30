@@ -23,6 +23,7 @@
 | 一次性临时脚本 / 复现脚本 / 调试脚本 | `.tmp/scripts/` 或系统临时目录下的 `app-<purpose>-*` 目录 | 否 | 用完即删；不要留在仓库根、`scripts/`、`apps/`、`packages/` 里（`scripts/` 只放要长期保留的脚本） |
 | 手工验证 / 浏览器端到端用的隔离数据目录 | `.tmp/<task-slug>/data`（或系统临时目录） | 否 | 启动服务时显式传 `--data-dir`（如 `.tmp/manual-xxx/data`）并使用独立端口；**绝不使用默认 `data/`**，也绝不写用户已打开的工作区 |
 | 验证用临时截图 / 录屏 / 导出的中间文件 | `.tmp/screenshots/<date>-<topic>/` 或系统临时目录 | 否 | 验证结束即删；不要放在仓库根或 `design/` 里 |
+| 真机（真浏览器）E2E 的失败现场包（截图 / DOM / 无障碍快照 / console / 服务端日志） | `.tmp/e2e/<YYYYMMDD-HHmmss>-<label>/`（`E2E_ARTIFACTS_DIR` 可覆盖） | 否 | `scripts/e2e-kit` 的 `runE2E` 在失败时自动落盘，正常跑只会写显式 `screenshot()` 的文件；排查完即删 |
 | 设计文档确实需要留档的截图/示意图 | `design/assets/<YYYY-MM-DD-slug>/`，在对应 `design/*.md` 中引用 | 是（确有必要时） | 只保留真正要长期引用的少数几张，其余临时截图仍按上一行处理 |
 | 运行日志、命令重定向输出 | 当前任务的临时目录内（`.tmp/logs/` 或该任务的 temp root） | 否 | 不收进仓库根；PowerShell 重定向用 `$null`，bash 用 `/dev/null`，不要写 `> nul`（Windows 会生成一个名为 `nul` 的残留文件） |
 | 项目长期产物：`apps/web/dist`、`node_modules`、`coverage` 等 | 各自默认位置 | 否（已忽略/构建产物） | 不属于临时文件，不要手工挪位置 |
@@ -31,7 +32,7 @@
 ## 3. `.tmp/` 约定（仓库内暂存区）
 
 - `.tmp/` 位于仓库根、整目录被 `.gitignore` 忽略，是**仓库本地草稿区**，不是持久目录：里面的任何东西随时可以删，不要在这里放需要保留的文件。
-- 按任务分子目录，避免互相覆盖：`.tmp/scripts/`（一次性脚本）、`.tmp/screenshots/`（截图）、`.tmp/<task-slug>/`（验证数据目录/日志）。
+- 按任务分子目录，避免互相覆盖：`.tmp/scripts/`（一次性脚本）、`.tmp/screenshots/`（截图）、`.tmp/e2e/`（真机 E2E 现场包）、`.tmp/<task-slug>/`（验证数据目录/日志）。
 - 命名带唯一前缀 `app-<purpose>-` + `mkdtemp` 随机后缀；不要用固定名字的临时目录（并行跑测试会互相踩，也容易残留）。
 - 任务结束把本次创建的子目录删掉；`.tmp/` 空目录本身留着即可（已被忽略）。
 
@@ -55,16 +56,3 @@
 - [ ] 服务端/浏览器验证使用隔离 `--data-dir` 与随机端口（进程内 `startApp({ port: 0 })` 或 CLI `--port` 随机端口，避免先探端口再释放的竞态），不连正在运行的用户实例，不碰默认 `data/`；进程内集成测试优先用 `createTestEnv`。
 - [ ] 一次性脚本用完删除；值得长期保留的脚本才放进 `scripts/` 并注册 npm script。
 - [ ] 截图/输出文件不在仓库根或源码目录，验证完清理。
-
-## 6. 仓库内正例与踩过的坑
-
-正例（照做）：
-- `scripts/scroll-stability-e2e.ts`：`mkdtemp(join(tmpdir(), "app-scroll-e2e-"))` 放临时数据目录与 Chrome profile，随机空闲端口，`finally` 中停服务并 `rm(tempRoot, { recursive: true, force: true })`。
-- 各 `*.test.ts`：`mkdtemp(join(tmpdir(), "app-<purpose>-"))` + `afterEach` 清理，是默认模板。
-
-踩过的坑（不要重复）：
-- `apps/server/src/modules/import/service.test.ts` 曾用 `mkdtemp(join(process.cwd(), ".app-import-svc-"))` 在仓库根建临时工作区，正常结束会删，但被中断时就留下 `.app-import-svc-*` 目录；现已改为 `.tmp/app-import-svc-*`。
-- Windows 上用 `> nul` 重定向会留下无法直接删除的 `nul` 文件（需 `\\?\` 前缀才能删）；统一用 `$null` / `/dev/null`。
-- 手工验证直接对默认 `data/` 发请求会污染真实会话/工作区；始终起隔离实例（进程内 `startApp({ dataDir: mkdtemp临时目录, port: 0 })` 或 `--data-dir .tmp/...`）。
-- Windows 上 SQLite 句柄未 `close()` 就 `rm` 临时目录会报 `EPERM`：集成测试直接用 `apps/server/testkit/harness.ts` 的 `createTestEnv`（已内置先 `await app.close()` 再 `rm(..., { maxRetries: 10 })` 的顺序），不要绕过它手写不关库的清理。
-- `node_modules` 是 npm 扁平布局且手工软链 `@app/*`：装测试依赖用 `npm install --workspaces=false --ignore-scripts --save-dev <pkg>`，不要直接跑 `pnpm add`（详见 `docs/ai-testing.md`）。

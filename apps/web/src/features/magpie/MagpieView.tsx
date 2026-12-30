@@ -32,14 +32,22 @@ export interface MagpieViewProps extends MagpiePanelProps {
 
 type MagpieTab = "web" | "models" | "acp-models" | "providers" | "available" | "status";
 
-/** 额度角标：显示该供应商最紧的额度窗口已用百分比，悬停看全部账号与重置时间。 */
+/** 额度角标：余额型供应商显示剩余金额，额度型显示各账号主窗口的平均剩余百分比。 */
 function QuotaBadge({ quota }: { quota: ProviderQuota | undefined }) {
-	const tightest = quota?.tightest;
-	if (!quota || !tightest) return null;
-	const tone = quotaTone(tightest.used);
+	if (!quota) return null;
+	if (quota.balances.length > 0) {
+		return (
+			<span className="badge" title={quotaTooltip(quota)}>
+				余额 {quota.balances.join(" / ")}
+			</span>
+		);
+	}
+	const badge = quota.badge;
+	if (!badge) return null;
+	const tone = quotaTone(badge.used);
 	return (
 		<span className={`badge${tone === "ok" ? "" : ` ${tone === "warn" ? "amber" : "red"}`}`} title={quotaTooltip(quota)}>
-			额度 {formatQuotaPct(tightest.used)}
+			平均剩余 {formatQuotaPct(badge.remaining)}
 		</span>
 	);
 }

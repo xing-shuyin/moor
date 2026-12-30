@@ -257,6 +257,14 @@
 	max-width: 320px;
 	max-height: calc(100vh - 12px);
 	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	/* Keep the menu's own touch swipe inside it: no scroll chaining to the list behind,
+	   no text selection / long-press callout while dragging the item list. */
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	padding: 4px;
 	background: var(--menu-bg);
 	border: 1px solid var(--border);

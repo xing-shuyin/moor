@@ -110,6 +110,74 @@ describe("MagpieTransport", () => {
 					{ type: "text", text: "Hello" },
 				]);
 				expect(done.message.usage).toMatchObject({ input: 10, output: 3, totalTokens: 13 });
+				// this model carries no published prices → no invented cost
+				expect(done.message.usage?.costTotal).toBeUndefined();
+			}
+		} finally {
+			server.close();
+		}
+	});
+
+	it("prices each step from the model catalog, using the model the gateway actually ran", async () => {
+		const sse = [
+			`data: ${JSON.stringify({ model: "opencode-go/priced", choices: [{ delta: { content: "ok" } }] })}\n\n`,
+			`data: ${JSON.stringify({ model: "opencode-go/priced", choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`,
+			`data: ${JSON.stringify({
+				model: "opencode-go/priced",
+				choices: [],
+				usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 40 }, completion_tokens: 20, total_tokens: 120 },
+			})}\n\n`,
+			"data: [DONE]\n\n",
+		];
+		const server = (await import("node:http")).createServer((_req, res) => {
+			res.writeHead(200, { "Content-Type": "text/event-stream" });
+			res.end(sse.join(""));
+		});
+		await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+		const address = server.address() as { port: number };
+		try {
+			const transport = new MagpieTransport(async () => ({
+				baseUrl: `http://127.0.0.1:${address.port}`,
+				models: [
+					{
+						id: "auto/routed",
+						provider: "opencode-go",
+						name: "Routed alias (unpriced)",
+						contextWindow: 128000,
+						maxTokens: 4096,
+						reasoning: false,
+						reasoningLevels: [],
+						inputModalities: ["text"],
+					},
+					{
+						id: "opencode-go/priced",
+						provider: "opencode-go",
+						name: "Priced",
+						contextWindow: 128000,
+						maxTokens: 4096,
+						reasoning: false,
+						reasoningLevels: [],
+						inputModalities: ["text"],
+						pricing: { prompt: 0.000001, completion: 0.000002, cacheRead: 0.0000005 },
+					},
+				],
+			}));
+			const chunks = [];
+			for await (const chunk of transport.stream({
+				model: { provider: "opencode-go", id: "auto/routed" },
+				systemPrompt: "sys",
+				messages: [{ role: "user", content: "hi", timestamp: 1 }],
+				tools: [],
+				signal: new AbortController().signal,
+			})) {
+				chunks.push(chunk);
+			}
+			const done = chunks[chunks.length - 1];
+			expect(done?.type).toBe("done");
+			if (done?.type === "done") {
+				// input 60 × 1e-6 + output 20 × 2e-6 + cacheRead 40 × 5e-7
+				expect(done.message.usage).toMatchObject({ input: 60, output: 20, cacheRead: 40, totalTokens: 120 });
+				expect(done.message.usage?.costTotal).toBeCloseTo(0.00012, 12);
 			}
 		} finally {
 			server.close();

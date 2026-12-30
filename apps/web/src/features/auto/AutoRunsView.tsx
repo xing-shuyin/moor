@@ -310,7 +310,6 @@ function QuestionCard({
 							type="button"
 							className={`btn sm auto-c-q-opt${o.id === question.defaultOptionId ? " primary" : ""}`}
 							disabled={busy}
-							title={o.description ?? ""}
 							onClick={() => onAnswer(o.id, text.trim() || undefined)}
 						>
 							<span className="auto-c-q-opt-label">
@@ -319,7 +318,6 @@ function QuestionCard({
 								{o.reversible ? " · 可回退" : " · 不可回退"}
 								{o.checkChange ? ` · 将更新章程检查 ${o.checkChange.id}` : ""}
 							</span>
-							{o.description ? <span className="auto-c-q-opt-desc">{o.description}</span> : null}
 						</button>
 					))}
 				</div>

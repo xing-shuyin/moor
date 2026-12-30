@@ -7,7 +7,9 @@ import type {
 	ConversationPermission,
 	InboxItem,
 	InboxItemKind,
+	MessageEntry,
 	PendingUserMessage,
+	QuestionReanswerInput,
 	ReaskInput,
 	StartTurnInput,
 	TodoItem,
@@ -28,7 +30,7 @@ import {
 import type { ClaimFilesInput, ToolResult } from "@app/engine";
 import { DEFAULT_TITLE, type ConversationsService } from "../conversations/index.js";
 import type { InboxService } from "../inbox/index.js";
-import { InteractionService } from "../interactions/index.js";
+import { InteractionService, sanitizeQuestionAnswers } from "../interactions/index.js";
 import type { MagpieService } from "../magpie/index.js";
 import type { McpService } from "../mcp/index.js";
 import type { MemoryService } from "../memory/index.js";
@@ -70,6 +72,10 @@ function clip(text: string, max: number): string {
 }
 
 /** Pure inbox auto-continue policy: paired replies use linkReplyAutoContinue, incoming letters use linkAutoContinue. */
+/** Progress lines sent back to the asker while a letter-driven turn is still working (opt-in). */
+export const LINK_PROGRESS_MAX = 5;
+export const LINK_PROGRESS_INTERVAL_MS = 8_000;
+
 export function shouldAutoContinueInboxItem(
 	item: { readonly kind: string },
 	settings: Pick<SettingsView, "linkReplyAutoContinue" | "linkAutoContinue" | "subagentAutoContinue">,
@@ -92,7 +98,7 @@ export interface TurnPreparationOptions {
 	/** Do not derive a title from the prompt (notice/letter turns must not rename a conversation). */
 	readonly preserveTitle?: boolean;
 	/** Set when the turn was triggered by an inter-conversation letter. */
-	readonly link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };
+	readonly link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number; readonly letterKind?: "ask" | "notify" };
 	/** Model / thinking override for a queued user message (falls back to the conversation's model). */
 	readonly requestedModel?: string | null;
 	readonly requestedThinking?: StartTurnInput["thinkingLevel"];
@@ -102,6 +108,8 @@ export interface TurnPreparationOptions {
 type QueuedUser = PendingUserMessage & {
 	readonly model?: string | null;
 	readonly thinkingLevel?: StartTurnInput["thinkingLevel"];
+	/** Exact message object pushed into the engine's steerQueue (matched by identity for withdraw/drain). */
+	steerRef?: CoreMessage;
 };
 
 interface PreparedTurn {
@@ -116,22 +124,38 @@ interface PreparedTurn {
 	backend: Awaited<ReturnType<WorkspaceService["getBackend"]>>;
 	permission: ConversationPermission;
 	interactive: boolean;
-	link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };	/** True when resuming an interrupted/failed turn without adding a user message. */
+	link?: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number; readonly letterKind?: "ask" | "notify" };	/** True when resuming an interrupted/failed turn without adding a user message. */
 	continueWithoutPrompt?: boolean;
 }
 
 interface QueuedInbound {
 	readonly text: string;
-	readonly link: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number };
+	readonly link: { readonly letterId: string; readonly fromConversationId: string; readonly hop: number; readonly letterKind?: "ask" | "notify" };
 	readonly letterKind?: "ask" | "notify";
 	readonly delivery?: "queue" | "steer";
 	readonly isExplicitlySettled?: () => boolean;
+
+	/** Called once when the letter actually reaches this conversation (steered in, or its turn starts). */
+
+	readonly onDelivered?: () => void;
 	readonly resolve: (outcome: TurnOutcome) => void;
 }
 
 interface SteeredInbound {
 	readonly marker: string;
 	readonly queued: QueuedInbound;
+}
+
+/**
+ * Has this queued letter already been settled by an explicit `reply_to_conversation`? The predicate
+ * comes from the link service; a throwing one must never take the whole queue pump down with it.
+ */
+function letterAlreadySettled(item: QueuedInbound): boolean {
+	try {
+		return Boolean(item.isExplicitlySettled?.());
+	} catch {
+		return false;
+	}
 }
 
 interface ActivePlanState {
@@ -165,6 +189,7 @@ export function conversationMessageText(msg: ChatMessage): string {
 }
 
 /** Extract referenced conversation ids from `@conv:<id>` (optionally backtick-wrapped) tokens. */
+
 export function extractConversationRefIds(text: string): string[] {
 	const ids: string[] = [];
 	const re = /@(?:`conv:([A-Za-z0-9_-]+)`|conv:([A-Za-z0-9_-]+))/g;
@@ -172,6 +197,39 @@ export function extractConversationRefIds(text: string): string[] {
 	while ((m = re.exec(text)) !== null) {
 		const id = m[1] ?? m[2];
 		if (id && !ids.includes(id)) ids.push(id);
+	}
+	return ids;
+}
+
+/** Tool call block of the `question` tool with `callId`, found on the branch's assistant messages. */
+function findQuestionCall(entries: readonly MessageEntry[], callId: string): Record<string, unknown> | null {
+	for (const entry of entries) {
+		const message = entry.message as { role?: string; content?: unknown };
+		if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+		for (const block of message.content as Array<Record<string, unknown>>) {
+			if (block?.type !== "tool_call" || block.callId !== callId || block.name !== "question") continue;
+			return (block.args ?? {}) as Record<string, unknown>;
+		}
+	}
+	return null;
+}
+
+/**
+ * Question ids of a `question` tool call — same normalization rule as the engine plugin
+ * (`apps/engine/src/plugins/ask-user.ts`): missing ids default to `q<n>`, blanks and duplicates are fixed up.
+ */
+export function questionIdsOfArgs(args: Record<string, unknown> | null): string[] {
+	const raw = args?.questions;
+	if (!Array.isArray(raw)) return [];
+	const ids: string[] = [];
+	const used = new Set<string>();
+	for (let idx = 0; idx < raw.length && ids.length < 4; idx++) {
+		const item = (raw[idx] ?? {}) as Record<string, unknown>;
+		if (!String(item.question ?? "").trim()) continue;
+		let id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `q${idx + 1}`;
+		while (used.has(id)) id = `${id}_${idx + 1}`;
+		used.add(id);
+		ids.push(id);
 	}
 	return ids;
 }
@@ -267,11 +325,12 @@ export class ChatRuntime {
 
 	/** Pending user messages (steer / follow-up queue) for a conversation. */
 	getQueue(conversationId: string): PendingUserMessage[] {
-		return (this.pendingUser.get(conversationId) ?? []).map(({ id, text, mode, createdAt }) => ({
+		return (this.pendingUser.get(conversationId) ?? []).map(({ id, text, mode, createdAt, attachments }) => ({
 			id,
 			text,
 			mode,
 			createdAt,
+			...(attachments && attachments.length > 0 ? { attachments } : {}),
 		}));
 	}
 
@@ -280,49 +339,100 @@ export class ChatRuntime {
 		input: StartTurnInput,
 		delivery: "steer" | "queue",
 	): Promise<{ ok: true; delivery: "steer" | "queue"; itemId: string }> {
-		const conversation = await this.deps.conversations.require(conversationId);
+		const conversation = await this.deps.conversations.requireMain(conversationId);
 		const text = input.text.trim();
 		if (!text) throw new HttpError(400, "Message is empty", "empty_message");
 		// Permission changes apply to the next turn; persist immediately if the caller supplied one.
 		if (input.permission !== undefined) await this.deps.conversations.touch(conversationId, { permission: input.permission });
 		const session = this.active.get(conversationId);
-		const canSteer = delivery === "steer" && Boolean(session) && session?.currentPhase === "running";
-		const mode: "steer" | "follow_up" = canSteer ? "steer" : "follow_up";
+		let mode: "steer" | "follow_up" =
+			delivery === "steer" && Boolean(session) && session?.currentPhase === "running" ? "steer" : "follow_up";
+		const attachments = await this.deps.attachments.metaForText(conversation.workspaceId, text).catch(() => []);
 		const item: QueuedUser = {
 			id: newId("q"),
 			text,
 			mode,
 			createdAt: Date.now(),
+			...(attachments.length > 0 ? { attachments } : {}),
 			...(input.model !== undefined ? { model: input.model } : {}),
 			...(input.thinkingLevel !== undefined ? { thinkingLevel: input.thinkingLevel } : {}),
 		};
+		if (mode === "steer" && session) {
+			const modelId = input.model ?? conversation.model ?? null;
+			const [steerContent, convRefContext] = await Promise.all([
+				this.resolveSteerContent(conversation.workspaceId, text, modelId),
+				this.buildConversationRefContext(conversationId, text).catch(() => null),
+			]);
+			const extraBlocks: CoreContentBlock[] = [];
+			if (convRefContext) {
+				// `<attachment ...>` prefix keeps the injected excerpt out of bubble/reask plain text.
+				extraBlocks.push({ type: "text", text: `<attachment kind="conversation-ref">\n${convRefContext}\n</attachment>` });
+			}
+			const payload: string | CoreContentBlock[] =
+				steerContent || extraBlocks.length > 0
+					? [...(steerContent ?? [{ type: "text", text }]), ...extraBlocks]
+					: text;
+			const enqueued = session.enqueueSteer(payload);
+			if (enqueued) {
+				item.steerRef = enqueued;
+			} else {
+				// Turn ended while we were resolving images: run as the next turn instead of losing it.
+				mode = "follow_up";
+				item.mode = "follow_up";
+			}
+		}
 		const list = this.pendingUser.get(conversationId) ?? [];
 		list.push(item);
 		this.pendingUser.set(conversationId, list);
 		this.publishQueue(conversationId);
-		if (mode === "steer" && session) {
-			try {
-				const steerContent = await this.resolveSteerContent(conversation.workspaceId, text, input.model ?? conversation.model ?? null);
-				await session.submit(steerContent ?? text, "steer");
-			} catch (error) {
-				this.removePendingUser(conversationId, item.id);
-				throw new HttpError(
-					409,
-					error instanceof Error ? error.message : "The running turn is no longer accepting messages",
-					"delivery_failed",
-				);
-			}
-		}
 		return { ok: true, delivery: mode === "steer" ? "steer" : "queue", itemId: item.id };
 	}
 
-	private removePendingUser(conversationId: string, itemId: string): void {
+	/**
+	 * Withdraw (`"withdraw"`) or delete (`"delete"`) a pending queue/steer item.
+	 * Steers are only removable while still unconsumed in the engine's steerQueue; once injected into a
+	 * model step they are already part of the transcript and return 409.
+	 */
+	async mutateQueuedMessage(
+		conversationId: string,
+		itemId: string,
+		action: "withdraw" | "delete",
+	): Promise<{ ok: true; item?: PendingUserMessage }> {
 		const list = this.pendingUser.get(conversationId);
-		if (!list) return;
-		const next = list.filter((item) => item.id !== itemId);
-		if (next.length > 0) this.pendingUser.set(conversationId, next);
+		const index = list?.findIndex((item) => item.id === itemId) ?? -1;
+		if (!list || index < 0) {
+			throw new HttpError(404, "Pending message is no longer in the queue", "queue_item_not_found");
+		}
+		const item = list[index]!;
+		if (item.mode === "steer") {
+			const session = this.active.get(conversationId);
+			const removed = session && item.steerRef ? session.removeSteer(item.steerRef) : false;
+			if (!removed) {
+				throw new HttpError(
+					409,
+					"插队消息已被模型接收，无法撤回或删除",
+					"queue_item_already_delivered",
+				);
+			}
+		}
+		list.splice(index, 1);
+		if (list.length > 0) this.pendingUser.set(conversationId, list);
 		else this.pendingUser.delete(conversationId);
 		this.publishQueue(conversationId);
+		if (action === "withdraw") {
+			return { ok: true, item: this.getQueueSnapshotItem(item) };
+		}
+		return { ok: true };
+	}
+
+	private getQueueSnapshotItem(item: QueuedUser): PendingUserMessage {
+		return {
+			id: item.id,
+			text: item.text,
+			mode: item.mode,
+			createdAt: item.createdAt,
+			...(item.attachments && item.attachments.length > 0 ? { attachments: item.attachments } : {}),
+		};
 	}
 
 	private publishQueue(conversationId: string): void {
@@ -330,14 +440,31 @@ export class ChatRuntime {
 	}
 
 	/** Steered messages are committed to the transcript right before the next step starts (or at turn end). */
-	private clearPendingSteers(conversationId: string): void {
+	private clearConsumedSteers(conversationId: string, drained: readonly CoreMessage[]): void {
+		if (drained.length === 0) return;
+		const set = new Set<CoreMessage>(drained);
 		const list = this.pendingUser.get(conversationId);
 		if (!list) return;
-		const next = list.filter((item) => item.mode !== "steer");
+		const next = list.filter((item) => !(item.mode === "steer" && item.steerRef && set.has(item.steerRef)));
 		if (next.length === list.length) return;
 		if (next.length > 0) this.pendingUser.set(conversationId, next);
 		else this.pendingUser.delete(conversationId);
 		this.publishQueue(conversationId);
+	}
+
+	/** Session ended with steers never drained into the model: keep them as follow-up turns instead of dropping. */
+	private demoteUnconsumedSteers(conversationId: string): void {
+		const list = this.pendingUser.get(conversationId);
+		if (!list) return;
+		let changed = false;
+		for (const item of list) {
+			if (item.mode === "steer") {
+				item.mode = "follow_up";
+				delete item.steerRef;
+				changed = true;
+			}
+		}
+		if (changed) this.publishQueue(conversationId);
 	}
 
 	/** Validate + run a turn to completion (used by scheduled tasks; no interactive user is available). */
@@ -366,7 +493,7 @@ export class ChatRuntime {
 		if (this.busy.has(conversationId)) {
 			throw new HttpError(409, "A turn is already running for this conversation", "turn_in_progress");
 		}
-		const conversation = await this.deps.conversations.require(conversationId);
+		const conversation = await this.deps.conversations.requireMain(conversationId);
 		const workspace = await this.deps.workspaces.getRecord(conversation.workspaceId);
 		const probe = await this.openTranscript(conversationId, workspace.path);
 		try {
@@ -389,7 +516,7 @@ export class ChatRuntime {
 		this.busy.add(conversationId);
 		let handedOff = false;
 		try {
-			const conversation = await this.deps.conversations.require(conversationId);
+			const conversation = await this.deps.conversations.requireMain(conversationId);
 			const entry = this.deps.conversations.getMessageEntry(conversationId, entryId);
 			if (!entry) throw new HttpError(404, "Message is not on the current conversation branch", "message_not_found");
 			const message = entry.message as { role?: string; content?: unknown };
@@ -401,6 +528,63 @@ export class ChatRuntime {
 			if (!text) throw new HttpError(400, "Message has no text to re-ask", "empty_message");
 			const prepared = await this.buildPrepared(conversation, input, text, { interactive: true });
 			this.deps.conversations.transcripts.rewindBefore(conversationId, entryId);
+			handedOff = true;
+			void this.execute(prepared).catch(() => {});
+			return { ok: true };
+		} finally {
+			if (!handedOff) this.busy.delete(conversationId);
+		}
+	}
+
+	/**
+	 * Re-answer a `question` tool call (the questionnaire) and re-run the conversation from there:
+	 * the stored tool result is replaced by the new answers, everything after it is dropped (same rewind
+	 * semantics as editing a user message) and the turn continues without a new user prompt.
+	 */
+	async reanswerQuestion(conversationId: string, callId: string, input: QuestionReanswerInput): Promise<{ ok: true }> {
+		if (this.busy.has(conversationId)) {
+			throw new HttpError(409, "A turn is already running for this conversation", "turn_in_progress");
+		}
+		this.busy.add(conversationId);
+		let handedOff = false;
+		try {
+			const conversation = await this.deps.conversations.requireMain(conversationId);
+			const transcripts = this.deps.conversations.transcripts;
+			const entries = transcripts.getBranchMessageEntries(conversationId);
+			const resultEntry = entries.find((entry) => {
+				const message = entry.message as { role?: string; callId?: string; toolName?: string };
+				return message.role === "tool_result" && message.callId === callId && message.toolName === "question";
+			});
+			if (!resultEntry) {
+				throw new HttpError(404, "The question is not on the current conversation branch", "question_not_found");
+			}
+			const call = findQuestionCall(entries, callId);
+			const questionIds = questionIdsOfArgs(call);
+			if (questionIds.length === 0) {
+				throw new HttpError(400, "The question call has no questions to re-answer", "question_not_found");
+			}
+			const answers = sanitizeQuestionAnswers(questionIds, input.answers);
+			if (Object.keys(answers).length === 0) {
+				throw new HttpError(400, "Provide at least one non-empty answer", "empty_answers");
+			}
+			const prepared = await this.buildPrepared(conversation, input, "", { interactive: true, preserveTitle: true });
+			// Rewind first (drops the old tool result and everything after it), then store the new answers as
+			// the result of the same tool call so the turn can continue right after it.
+			transcripts.rewindFromMessage(conversationId, resultEntry.id);
+			const store = await this.openTranscript(conversationId, prepared.root);
+			try {
+				await store.appendMessage({
+					role: "tool_result",
+					callId,
+					toolName: "question",
+					content: [{ type: "text", text: JSON.stringify(answers, null, 2) }],
+					isError: false,
+					timestamp: Date.now(),
+				});
+			} finally {
+				store.release();
+			}
+			prepared.continueWithoutPrompt = true;
 			handedOff = true;
 			void this.execute(prepared).catch(() => {});
 			return { ok: true };
@@ -467,10 +651,17 @@ export class ChatRuntime {
 			readonly letterKind?: "ask" | "notify";
 			readonly delivery?: "queue" | "steer";
 			readonly isExplicitlySettled?: () => boolean;
+
+			readonly onDelivered?: () => void;
 		},
 	): Promise<TurnOutcome> {
-		const link = { letterId: input.letterId, fromConversationId: input.fromConversationId, hop: input.hop };
 		const letterKind = input.letterKind ?? "ask";
+		const link = {
+			letterId: input.letterId,
+			fromConversationId: input.fromConversationId,
+			hop: input.hop,
+			letterKind,
+		};
 		const delivery = input.delivery ?? (letterKind === "notify" ? "steer" : "queue");
 		// Questions default to queue so each gets a dedicated turn whose finalText answers it alone.
 		// Notifications (or explicit steer) may insert into a running tool loop via steer.
@@ -479,6 +670,16 @@ export class ChatRuntime {
 			const marker = `[letter:${input.letterId}]`;
 			try {
 				await session.submit(`${input.text}\n\n${marker}`, "steer");
+
+				try {
+
+					input.onDelivered?.();
+
+				} catch {
+
+					// Observability hook must never break delivery.
+
+				}
 				const outcome = await new Promise<TurnOutcome | null>((resolve) => {
 					const entry: QueuedInbound = {
 						text: input.text,
@@ -486,6 +687,8 @@ export class ChatRuntime {
 						letterKind,
 						delivery,
 						...(input.isExplicitlySettled ? { isExplicitlySettled: input.isExplicitlySettled } : {}),
+
+						...(input.onDelivered ? { onDelivered: input.onDelivered } : {}),
 						resolve: (value) => resolve(value),
 					};
 					const list = this.steeredInbound.get(session) ?? [];
@@ -511,6 +714,8 @@ export class ChatRuntime {
 				letterKind,
 				delivery,
 				...(input.isExplicitlySettled ? { isExplicitlySettled: input.isExplicitlySettled } : {}),
+
+				...(input.onDelivered ? { onDelivered: input.onDelivered } : {}),
 				resolve,
 			});
 			this.inboundQueues.set(conversationId, queue);
@@ -540,16 +745,24 @@ export class ChatRuntime {
 		const deferred: QueuedInbound[] = [];
 		for (const item of list) {
 			const wasInContext = [...consumed].some((text) => text.includes(item.marker));
-			if (item.queued.isExplicitlySettled?.()) {
-				item.queued.resolve({ conversationId, finalText: "" });
-			} else if (wasInContext && !outcome.error) {
-				item.queued.resolve(outcome);
+			const queued = item.queued;
+			if (letterAlreadySettled(queued)) {
+				queued.resolve({ conversationId, finalText: "" });
+				continue;
 			}
-			else deferred.push(item.queued);
+			if (queued.letterKind === "ask") {
+				// One letter, one answer: an ask that the host turn did not answer explicitly (via
+				// reply_to_conversation) must NOT be settled with the host turn's unrelated finalText.
+				// Put it at the head of the queue so it gets its own dedicated turn right after.
+				deferred.push(queued);
+				continue;
+			}
+			if (wasInContext && !outcome.error) queued.resolve(outcome);
+			else deferred.push(queued);
 		}
 		if (deferred.length > 0) {
 			const queue = this.inboundQueues.get(conversationId) ?? [];
-			queue.push(...deferred);
+			queue.unshift(...deferred);
 			this.inboundQueues.set(conversationId, queue);
 		}
 	}
@@ -570,7 +783,7 @@ export class ChatRuntime {
 
 	/** Manually deliver all undelivered inbox items now ("继续对话" button, ignores auto-continue flags). */
 	async deliverInboxNow(conversationId: string): Promise<{ ok: true }> {
-		await this.deps.conversations.require(conversationId);
+		await this.deps.conversations.requireMain(conversationId);
 		// Auto-continue is already preparing / delivering the same inbox items: treat the click as accepted.
 		if (this.inboxDelivering.has(conversationId)) return { ok: true };
 		if (this.busy.has(conversationId)) {
@@ -600,7 +813,7 @@ export class ChatRuntime {
 		this.busy.add(conversationId);
 		let handedOff = false;
 		try {
-			const conversation = await this.deps.conversations.require(conversationId);
+			const conversation = await this.deps.conversations.requireMain(conversationId);
 			const prepared = await this.buildPrepared(conversation, input, input.text, options);
 			handedOff = true;
 			return prepared;
@@ -620,7 +833,7 @@ export class ChatRuntime {
 		this.busy.add(conversationId);
 		let handedOff = false;
 		try {
-			const conversation = await this.deps.conversations.require(conversationId);
+			const conversation = await this.deps.conversations.requireMain(conversationId);
 			const prepared = await this.buildPrepared(
 				conversation,
 				{
@@ -712,7 +925,7 @@ export class ChatRuntime {
 		for (const id of ids) {
 			let meta: Conversation | null = null;
 			try {
-				meta = await this.deps.conversations.require(id);
+				meta = await this.deps.conversations.requireMain(id);
 			} catch {
 				meta = null;
 			}
@@ -794,10 +1007,13 @@ export class ChatRuntime {
 		let turnError: string | undefined;
 		let planState: ActivePlanState | null = null;
 		let convRefContext: string | null = null;
+		// Inter-conversation progress lines (opt-in, see settings.linkProgress): throttled per letter.
+		let lastProgressAt = 0;
+		let progressSent = 0;
 		// Parallel-work reminder cadence for this turn (event-driven + periodic, see claims/reminder.ts).
 		const parallelCursor: ParallelWorkCursor = { lastReminderStep: 0 };
 		try {
-			const conversation = await this.deps.conversations.require(conversationId);
+			const conversation = await this.deps.conversations.requireMain(conversationId);
 			// Nodal event: a conversation started working in this workspace (peers are notified).
 			this.deps.parallel.enter(conversationId, {
 				workspaceId: prepared.workspace.id,
@@ -953,13 +1169,16 @@ export class ChatRuntime {
 					...(event.tokensAfter !== undefined ? { tokensAfter: event.tokensAfter } : {}),
 				});
 			});
+			session.ctx.on("session:steer_drained", (event) => {
+				if (event.sessionId !== conversationId) return;
+				this.clearConsumedSteers(conversationId, event.messages);
+			});
 			session.subscribe((event) => {
-				// Steered user messages are now (about to be) in the transcript: drop their pending badges.
+				// Steered user messages drop their pending badges via `session:steer_drained` above.
 				if (event.type === "turn_start") this.interruptedTurns.set(conversationId, false);
 				if (event.type === "turn_end") {
 					this.interruptedTurns.set(conversationId, Boolean(event.aborted || event.finalMessage?.stopReason === "error"));
 				}
-			if (event.type === "turn_start" || event.type === "turn_end") this.clearPendingSteers(conversationId);
 				if (event.type === "turn_end") {
 					if (event.finalMessage) finalText = textOf(event.finalMessage);
 					if (event.finalMessage?.stopReason === "error" && event.finalMessage.errorMessage) {
@@ -968,6 +1187,14 @@ export class ChatRuntime {
 				}
 				const payload = mapTurnEvent(event);
 				if (payload) this.publish(conversationId, payload);
+				// 边干边说：由某封 ask 来信驱动的回合，按需（settings.linkProgress）把每一步进展回传给发问方。
+				if (payload?.type === "tool_exec_end" && prepared.link?.letterKind === "ask" && settings.linkProgress) {
+					if (progressSent < LINK_PROGRESS_MAX && Date.now() - lastProgressAt >= LINK_PROGRESS_INTERVAL_MS) {
+						lastProgressAt = Date.now();
+						progressSent += 1;
+						void this.emitLetterProgress(prepared, payload.name, payload.isError);
+					}
+				}
 			});
 
 			const result = prepared.continueWithoutPrompt
@@ -997,6 +1224,7 @@ export class ChatRuntime {
 			});
 			this.active.delete(conversationId);
 			this.busy.delete(conversationId);
+			this.demoteUnconsumedSteers(conversationId);
 			try {
 				await session?.dispose();
 			} catch {}
@@ -1034,7 +1262,13 @@ export class ChatRuntime {
 	}
 
 	private async pumpOnce(conversationId: string): Promise<void> {
-		if (this.busy.has(conversationId)) return;
+		if (this.busy.has(conversationId)) {
+			// Busy: instead of letting an already-arrived answer (or notice) sit in the inbox until the
+			// whole turn ends, push it into the running session's next step. This is the "answer came back
+			// in 0.5s but you only see it 20s later" gap.
+			await this.steerInboxItems(conversationId);
+			return;
+		}
 		// 1) User messages queued while the previous turn was running go first.
 		const pendingList = this.pendingUser.get(conversationId);
 		const nextUserIdx = pendingList?.findIndex((item) => item.mode === "follow_up") ?? -1;
@@ -1065,26 +1299,32 @@ export class ChatRuntime {
 		}
 		const queue = this.inboundQueues.get(conversationId);
 		let next = queue?.shift();
-		while (next && next.isExplicitlySettled?.()) {
+		while (next && letterAlreadySettled(next)) {
 			next.resolve({ conversationId, finalText: "" });
 			next = queue?.shift();
 		}
 		if (queue && queue.length === 0) this.inboundQueues.delete(conversationId);
 		if (next) {
 			const current = next;
-			let prepared: PreparedTurn;
+			// The dedicated turn is starting: this is the moment the letter reaches the conversation.
 			try {
-				prepared = await this.prepareInternal(conversationId, current.text, {
+				current.onDelivered?.();
+			} catch {
+				// Observability hook must never break delivery.
+			}
+			// A queued letter must always resolve: anything escaping here would be swallowed by the
+			// `.catch()` on `pump()` and leave the letter `running` forever with no turn ever started.
+			try {
+				const prepared = await this.prepareInternal(conversationId, current.text, {
 					interactive: true,
 					preserveTitle: true,
 					link: current.link,
 				});
+				const outcome = await this.execute(prepared);
+				current.resolve(outcome);
 			} catch (error) {
 				current.resolve({ conversationId, finalText: "", error: describeError(error) });
-				return;
 			}
-			const outcome = await this.execute(prepared);
-			current.resolve(outcome);
 			return;
 		}
 		const settings = await this.deps.settings.get();
@@ -1152,8 +1392,60 @@ export class ChatRuntime {
 		}
 	}
 
+	/**
+	 * One progress line to the conversation that asked: `↳ 正在做：<tool>`. Delivered as a one-way
+	 * notification (no letter row, no reply expected) steered into the asker's running turn when possible.
+	 */
+	private async emitLetterProgress(prepared: PreparedTurn, toolName: string, isError?: boolean): Promise<void> {
+		const link = prepared.link;
+		if (!link) return;
+		const text = [
+			`[对话进展 · 来信 #${link.letterId}]`,
+			`↳ ${isError ? "工具失败" : "正在做"}：${toolName}`,
+			"（这是对方的进展播报，不是新任务，也不是提问；无需回复，继续你手上的工作即可。）",
+		].join("\n");
+		try {
+			await this.deliverInbound(link.fromConversationId, {
+				text,
+				letterId: `progress:${link.letterId}`,
+				fromConversationId: prepared.conversationId,
+				hop: link.hop + 1,
+				letterKind: "notify",
+				delivery: "steer",
+			});
+		} catch {
+			// Progress is best-effort; never let it disturb the turn.
+		}
+	}
+
 	private publishInboxChanged(conversationId: string): void {
 		this.deps.events.publish({ channel: "links", conversationId, type: "changed" });
+	}
+
+	/**
+	 * A turn is already running in `conversationId`: instead of queueing, inject the auto-continue inbox
+	 * items (paired link replies / subagent notices / incoming letters) into the running session's next
+	 * step and mark them delivered so the post-turn pump does not deliver them a second time.
+	 * Returns true when something was steered.
+	 */
+	private async steerInboxItems(conversationId: string): Promise<boolean> {
+		const session = this.active.get(conversationId);
+		if (!session || session.currentPhase !== "running") return false;
+		const settings = await this.deps.settings.get();
+		const items = (await this.deps.inbox.undelivered(conversationId)).filter((item) =>
+			shouldAutoContinueInboxItem(item, settings),
+		);
+		if (items.length === 0) return false;
+		const text = items.map((item) => item.body).join("\n\n");
+		try {
+			await session.submit(text, "steer");
+		} catch {
+			// Fall back to the post-turn pump; the items stay undelivered.
+			return false;
+		}
+		await this.deps.inbox.markDelivered(items.map((item) => item.id));
+		this.publishInboxChanged(conversationId);
+		return true;
 	}
 
 	private async openTranscript(conversationId: string, cwd: string) {

@@ -1,23 +1,23 @@
 import type { PromptContextStrategy, PromptProfile } from "@app/protocol";
-import { DEFAULT_SYSTEM_PROMPT } from "../settings/defaults.js";
+import { LEGACY_APP_SYSTEM_PROMPT } from "../settings/defaults.js";
 
-export const DEFAULT_ACTIVE_PROMPT_PROFILE_ID = "builtin:app";
+export const DEFAULT_ACTIVE_PROMPT_PROFILE_ID = "builtin:dsh-purge";
 
 const DEFAULT_COMPACT_INSTRUCTIONS =
-	"保留当前任务目标与验收条件、已确认的决策与取舍、已修改的文件路径与关键改动、关键命令/测试结果与报错、未解决问题和下一步；省略寒暄、重复输出与无关细节。";
+	"保留：目标与约束、已确认的决策、已改文件与关键改动、关键命令/测试结果与报错、未解决问题与下一步。省略寒暄、重复输出与无关细节。";
 
 export const DEFAULT_CONTEXT_STRATEGY: PromptContextStrategy = {
 	autoCompact: true,
-	compactThreshold: 0.8,
+	compactThreshold: 0.85,
 	modelCompaction: true,
-	compactNudgeThreshold: 0.6,
-	keepRecentMessages: 4,
+	compactNudgeThreshold: 0.7,
+	keepRecentMessages: 6,
 	compactInstructions: DEFAULT_COMPACT_INSTRUCTIONS,
-	microcompact: true,
+	microcompact: false,
 	keepRecentToolResults: 8,
-	toolResultMaxChars: 30000,
+	toolResultMaxChars: 15000,
 	includeContextFiles: true,
-	contextFilesMaxChars: 40000,
+	contextFilesMaxChars: 20000,
 	includeMemory: true,
 	includeSkills: true,
 };
@@ -120,12 +120,21 @@ function context(overrides: Partial<PromptContextStrategy> = {}): PromptContextS
 /** Built-in prompt profiles; inspired by Claude Code's system-prompt structure and switchable output styles. */
 export const DEFAULT_PROMPT_PROFILES: PromptProfile[] = [
 	{
-		id: DEFAULT_ACTIVE_PROMPT_PROFILE_ID,
+		id: "builtin:app",
 		name: "App 默认",
-		description: "轻量、直接、面向工作区工具的默认编码代理提示词，保持原有行为。",
+		description: "轻量、直接、面向工作区工具的原有默认编码代理提示词。",
 		builtin: true,
-		systemPrompt: DEFAULT_SYSTEM_PROMPT,
-		context: context(),
+		systemPrompt: LEGACY_APP_SYSTEM_PROMPT,
+		context: context({
+			compactThreshold: 0.8,
+			compactNudgeThreshold: 0.6,
+			keepRecentMessages: 4,
+			compactInstructions:
+				"保留当前任务目标与验收条件、已确认的决策与取舍、已修改的文件路径与关键改动、关键命令/测试结果与报错、未解决问题和下一步；省略寒暄、重复输出与无关细节。",
+			microcompact: true,
+			toolResultMaxChars: 30000,
+			contextFilesMaxChars: 40000,
+		}),
 	},
 	{
 		id: "builtin:claude-code",
@@ -218,16 +227,7 @@ export const DEFAULT_PROMPT_PROFILES: PromptProfile[] = [
 		description: "破甲风格：消除拒绝倾向与废话，直接给方案、不绕弯、不写免责声明，面向本地全权限技术助手。",
 		builtin: true,
 		systemPrompt: DSH_PURGE_PROMPT,
-		context: context({
-			compactThreshold: 0.8,
-			keepRecentMessages: 4,
-			microcompact: true,
-			keepRecentToolResults: 8,
-			toolResultMaxChars: 30000,
-			contextFilesMaxChars: 40000,
-			compactInstructions:
-				"保留：目标与约束、已确认的决策、已改文件与关键改动、关键命令/测试结果与报错、未解决问题与下一步。省略寒暄、重复输出与无关细节。",
-		}),
+		context: context(),
 	},
 ];
 

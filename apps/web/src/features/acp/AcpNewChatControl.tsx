@@ -3,6 +3,7 @@ import { ACP_AGENTS_URL, acpErrorText, getAcpJson, isAcpAbortError } from "./acp
 import { agentTone } from "./acp-format";
 import type { AcpAgentListResponse, AcpAgentOption } from "./types";
 import { AcpIcon } from "./acp-ui";
+import { AgentLogo } from "./AgentLogo";
 
 type PolicyTone = "amber" | "green" | "red" | "gray";
 
@@ -157,7 +158,7 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 										onClick={() => startEngine(agent.id)}
 									>
 										<span className={`acpv-newchat-glyph acpv-agent-${tone}`}>
-											<AcpIcon name="bot" size={15} />
+											<AgentLogo agent={agent.id} size={16} />
 										</span>
 										<span className="acpv-newchat-item-body">
 											<span className="acpv-newchat-item-top">

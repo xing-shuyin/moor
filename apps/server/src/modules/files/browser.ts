@@ -86,6 +86,8 @@ export interface HostFs {
 	copy(fromAbs: string, toAbs: string): Promise<void>;
 	remove(absPath: string): Promise<void>;
 	search(dir: string, query: string, includeHidden: boolean): Promise<FsSearchResult>;
+	/** File/folder probe used by compress and "reveal in file explorer". */
+	statKind(absPath: string): Promise<{ kind: "file" | "dir"; size: number }>;
 }
 
 function localCanonical(p: string): string {
@@ -228,6 +230,11 @@ export class LocalHostFs implements HostFs {
 
 	async mkdir(input: string): Promise<void> {
 		await mkdir(this.native(input), { recursive: true });
+	}
+
+	async statKind(input: string): Promise<{ kind: "file" | "dir"; size: number }> {
+		const info = await stat(this.native(input));
+		return { kind: info.isDirectory() ? "dir" : "file", size: info.isDirectory() ? 0 : info.size };
 	}
 
 	async copy(fromInput: string, toInput: string): Promise<void> {
@@ -472,6 +479,13 @@ export class SshHostFs implements HostFs {
 	async mkdir(input: string): Promise<void> {
 		const sftp = await this.conn.getSftp();
 		await remoteMkdirp(sftp, this.normalize(input));
+	}
+
+	async statKind(input: string): Promise<{ kind: "file" | "dir"; size: number }> {
+		const sftp = await this.conn.getSftp();
+		const info = await remoteStat(sftp, this.normalize(input));
+		const isDir = Boolean(info.isDirectory?.());
+		return { kind: isDir ? "dir" : "file", size: isDir ? 0 : (typeof info.size === "number" ? info.size : 0) };
 	}
 
 	async copy(fromInput: string, toInput: string): Promise<void> {

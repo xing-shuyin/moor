@@ -19,7 +19,9 @@ When you want to show a workspace file that the user can click to preview, emit 
 \`\`\`file
 path/to/file.ext
 \`\`\`
-Use a file block only when you are intentionally presenting files the user may open (e.g. files you changed, created, or key files being discussed). For ordinary filename or path mentions inside explanations, keep them as inline code in prose and do not create a file block or link.`;
+Use a file block only when you are intentionally presenting files the user may open (e.g. files you changed, created, or key files being discussed). For ordinary filename or path mentions inside explanations, keep them as inline code in prose and do not create a file block or link.
+
+Images (png/jpg/jpeg/gif/webp/bmp/avif/svg), video (mp4/m4v/webm/mov/mkv/avi/ogv) and audio (mp3/wav/ogg/flac/m4a/aac/opus) listed in a file block are rendered **inline** in the conversation: the picture is shown directly and video/audio get a player the user can play immediately. Use a file block whenever the user should actually see or hear a media file — do not describe it in prose only, and never inline base64 data instead.`;
 
 /** Fixed formatting contract for rich preview blocks (mermaid diagrams, sandboxed HTML snippets, SVG). */
 export const RICH_BLOCKS_PROMPT_SECTION = `## Rich preview blocks

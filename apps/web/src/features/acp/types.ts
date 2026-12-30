@@ -1,7 +1,16 @@
 /**
- * Local DTOs for the independent ACP sidebar, read-only task viewer and independent ACP chats.
- * Intentionally not imported from @app/protocol: this feature only talks to /api/acp/* over HTTP.
+ * DTOs for the ACP read-only task viewer and ACP chat controls.
+ * Chat turn / approval / pagination types are unified with the main protocol (`@app/protocol`).
  */
+import type {
+	AcpApprovalOption as ProtoAcpApprovalOption,
+	AcpChatApprovalView,
+	AcpTurnConfigOption,
+	AcpTurnEvent,
+	AcpToolCallRecord,
+	AcpTurnStatus,
+	AcpTurnView,
+} from "@app/protocol";
 
 export type AcpTaskStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
@@ -25,31 +34,9 @@ export interface AcpTaskSummary {
 	pendingApprovalCount: number;
 }
 
-export interface AcpToolCallRecord {
-	toolCallId: string;
-	title: string;
-	name?: string | null;
-	kind?: string | null;
-	status?: string | null;
-	rawInput?: unknown;
-	rawOutput?: unknown;
-	content?: unknown;
-	locations?: unknown;
-	updatedAt?: number;
-}
+export type { AcpToolCallRecord };
 
-export interface AcpTaskEvent {
-	seq: number;
-	at: number;
-	kind: string;
-	text?: string;
-	toolCallId?: string;
-	title?: string;
-	status?: string;
-	approvalId?: string;
-	optionId?: string;
-	raw?: unknown;
-}
+export type AcpTaskEvent = AcpTurnEvent;
 
 export interface AcpTaskDetail {
 	id: string;
@@ -75,11 +62,7 @@ export interface AcpTaskDetail {
 	finishedAt?: number;
 }
 
-export interface AcpApprovalOption {
-	optionId: string;
-	name: string;
-	kind: string;
-}
+export type AcpApprovalOption = ProtoAcpApprovalOption;
 
 export interface AcpApproval {
 	id: string;
@@ -105,58 +88,13 @@ export interface AcpTaskDetailResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Independent ACP chats (multi-turn, persistent agent session; not part of main App conversations)
+// ACP chats (unified turn/approval types from @app/protocol; metadata rows live in `conversations`)
 
 export type AcpChatStatus = "idle" | AcpTaskStatus;
-
-export interface AcpChatTurn {
-	id: string;
-	prompt: string;
-	status: AcpTaskStatus;
-	createdAt: number;
-	startedAt?: number;
-	finishedAt?: number;
-	output: string;
-	thinking: string;
-	tools: AcpToolCallRecord[];
-	plan?: unknown;
-	usage?: unknown;
-	events: AcpTaskEvent[];
-	stopReason?: string;
-	error?: string;
-	result?: string;
-}
-
-export interface AcpChatApproval {
-	id: string;
-	chatId: string;
-	turnId: string;
-	sessionId: string;
-	title: string;
-	toolCall?: unknown;
-	options: AcpApprovalOption[];
-	warning?: string;
-	createdAt: number;
-	status: "pending" | "answered" | "cancelled" | "timeout";
-	response?: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
-}
-
-export interface AcpChatConfigOptionValue {
-	value: string;
-	name: string;
-	description?: string;
-	group?: string;
-}
-
-export interface AcpChatConfigOption {
-	id: string;
-	name: string;
-	description?: string;
-	category?: string;
-	type: "select" | "boolean";
-	currentValue: string | boolean;
-	options?: AcpChatConfigOptionValue[];
-}
+export type AcpChatTurn = AcpTurnView & { seq?: number };
+export type AcpChatApproval = AcpChatApprovalView;
+export type AcpChatConfigOption = AcpTurnConfigOption;
+export type { AcpTurnStatus };
 
 export interface AcpChatRecord {
 	id: string;

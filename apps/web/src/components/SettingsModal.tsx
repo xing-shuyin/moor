@@ -82,6 +82,8 @@ interface PayloadSource {
 	linkCrossWorkspace: boolean;
 	linkAutoContinue: boolean;
 	linkReplyAutoContinue: boolean;
+	linkInterrupt: boolean;
+	linkProgress: boolean;
 	deferredTools: string[];
 	sounds: SoundSettings;
 	notifications: NotificationSettings;
@@ -159,6 +161,8 @@ function buildPayload(src: PayloadSource): SettingsPatchInput {
 		linkCrossWorkspace: src.linkCrossWorkspace,
 		linkAutoContinue: src.linkAutoContinue,
 		linkReplyAutoContinue: src.linkReplyAutoContinue !== false,
+		linkInterrupt: src.linkInterrupt !== false,
+		linkProgress: src.linkProgress === true,
 		deferredTools: [...src.deferredTools],
 		sounds: normalizeSoundSettings(src.sounds),
 		notifications: normalizeNotificationSettings(src.notifications),
@@ -243,6 +247,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [linkCrossWorkspace, setLinkCrossWorkspace] = useState(false);
 	const [linkAutoContinue, setLinkAutoContinue] = useState(true);
 	const [linkReplyAutoContinue, setLinkReplyAutoContinue] = useState(true);
+	const [linkInterrupt, setLinkInterrupt] = useState(true);
+	const [linkProgress, setLinkProgress] = useState(false);
 	/** Tools loaded on demand via tool_search (builtin + MCP names); synced with the 工具 tab. */
 	const [deferredTools, setDeferredTools] = useState<string[]>([]);
 	const [defaultDeferredTools, setDefaultDeferredTools] = useState<string[]>([]);
@@ -316,6 +322,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				linkCrossWorkspace,
 				linkAutoContinue,
 				linkReplyAutoContinue,
+				linkInterrupt,
+				linkProgress,
 				deferredTools,
 				sounds,
 				notifications,
@@ -337,6 +345,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			linkCrossWorkspace,
 			linkAutoContinue,
 			linkReplyAutoContinue,
+			linkInterrupt,
+			linkProgress,
 			deferredTools,
 			sounds,
 			notifications,
@@ -388,6 +398,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				const nextLinkCross = view.linkCrossWorkspace === true;
 				const nextLinkAuto = view.linkAutoContinue !== false;
 				const nextLinkReplyAuto = view.linkReplyAutoContinue !== false;
+				const nextLinkInterrupt = view.linkInterrupt !== false;
+				const nextLinkProgress = view.linkProgress === true;
 				const nextDeferred = [...(view.deferredTools ?? [])];
 				const nextDefaultDeferred = [...(view.defaultDeferredTools ?? [])];
 				const nextSounds = normalizeSoundSettings(view.sounds);
@@ -400,6 +412,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				setLinkCrossWorkspace(nextLinkCross);
 				setLinkAutoContinue(nextLinkAuto);
 				setLinkReplyAutoContinue(nextLinkReplyAuto);
+				setLinkInterrupt(nextLinkInterrupt);
+				setLinkProgress(nextLinkProgress);
 				setDeferredTools(nextDeferred);
 				setDefaultDeferredTools(nextDefaultDeferred);
 				setSounds(nextSounds);
@@ -426,6 +440,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						linkCrossWorkspace: nextLinkCross,
 						linkAutoContinue: nextLinkAuto,
 						linkReplyAutoContinue: nextLinkReplyAuto,
+						linkInterrupt: nextLinkInterrupt,
+						linkProgress: nextLinkProgress,
 						deferredTools: nextDeferred,
 						sounds: nextSounds,
 						notifications: nextNotifications,
@@ -1138,6 +1154,10 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							linkAutoContinue={linkAutoContinue}
 							onLinkAutoContinueChange={setLinkAutoContinue}
 							linkReplyAutoContinue={linkReplyAutoContinue}
+							linkInterrupt={linkInterrupt}
+							onLinkInterruptChange={setLinkInterrupt}
+							linkProgress={linkProgress}
+							onLinkProgressChange={setLinkProgress}
 							onLinkReplyAutoContinueChange={setLinkReplyAutoContinue}
 							query=""
 						/>

@@ -12,7 +12,7 @@ const DERIVED_STATS_VERSION = "2";
 function repairDerivedStats(db: AppDatabase): void {
 	const row = db.prepare("SELECT value FROM schema_meta WHERE key = 'derived_stats_version'").get() as { value?: string } | undefined;
 	if (row?.value === DERIVED_STATS_VERSION) return;
-	const ids = db.prepare("SELECT id FROM conversations").all() as Array<{ id: string }>;
+	const ids = db.prepare("SELECT id FROM conversations WHERE kind = 'main' OR kind IS NULL").all() as Array<{ id: string }>;
 	const repo = new TranscriptRepository(db);
 	db.transaction(() => {
 		for (const { id } of ids) repo.refreshConversationDerived(id);

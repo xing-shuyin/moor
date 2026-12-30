@@ -3,6 +3,12 @@ import {
 	anchorScrollDelta,
 	compensateAnchorScrollTop,
 	distanceFromBottom,
+	GLIDE_MAX_FRAME_MS,
+	GLIDE_MAX_SPEED_PX_PER_MS,
+	GLIDE_MIN_LIMIT_PX,
+	glideLimit,
+	glideStep,
+	PIN_INSTANTLY_PX,
 	resolveScroll,
 	STICKY_BOTTOM_THRESHOLD,
 } from "./useStickyScroll";
@@ -31,6 +37,58 @@ describe("useStickyScroll helpers", () => {
 		});
 	});
 
+	it("eases big layout leaps out over a few frames instead of teleporting", () => {
+		// One frame of a viewport-high leap covers only a fraction of it and never overshoots the goal.
+		const first = glideStep(600, 16.67);
+		expect(first).toBeGreaterThan(0);
+		expect(first).toBeLessThan(600 * 0.3);
+		// A second frame advances further but by less than the first (ease-out), and the sequence converges.
+		let remaining = 600 - first;
+		let previous = first;
+		for (let frame = 0; frame < 40; frame++) {
+			const step = glideStep(remaining, 16.67);
+			expect(step).toBeLessThanOrEqual(remaining);
+			expect(step).toBeLessThanOrEqual(previous + 0.001);
+			previous = step;
+			remaining -= step;
+		}
+		expect(remaining).toBeLessThan(PIN_INSTANTLY_PX);
+	});
+
+	it("glides the same wall-clock distance on 60Hz and 120Hz frames", () => {
+		// Two 8.33ms frames must land close to one 16.67ms frame: the ease is time-based, not frame-based.
+		const oneFrame = glideStep(600, 16.67);
+		let remaining = 600;
+		for (let i = 0; i < 2; i++) remaining -= glideStep(remaining, 8.335);
+		expect(Math.abs((600 - remaining) - oneFrame)).toBeLessThan(1.5);
+	});
+
+	it("caps the glide speed so a huge leap starts calmly, and clamps late frames", () => {
+		// 5000px in one frame is capped by the speed ceiling, not the exponential.
+		expect(glideStep(5000, 16.67)).toBeLessThanOrEqual(GLIDE_MAX_SPEED_PX_PER_MS * 16.67 + 0.001);
+		// A very late frame (tab was hidden) is clamped: it can never cover the whole jump in one frame.
+		expect(glideStep(5000, 5000)).toBeLessThanOrEqual(GLIDE_MAX_SPEED_PX_PER_MS * GLIDE_MAX_FRAME_MS);
+		expect(glideStep(0, 16.67)).toBe(0);
+		expect(glideStep(600, 0)).toBe(0);
+	});
+
+	it("keeps line-sized streamed growth inside the same-frame pin window", () => {
+		// A streamed line (~28px) or two (~56px) must stay inside the window so the tail never lags behind.
+		expect(PIN_INSTANTLY_PX).toBeGreaterThanOrEqual(40);
+		expect(PIN_INSTANTLY_PX).toBeLessThanOrEqual(80);
+		// Anything bigger than the window is a block landing, which is exactly what the glide is for.
+		expect(glideStep(PIN_INSTANTLY_PX * 4, 16.67)).toBeGreaterThan(0);
+	});
+
+	it("glides a screenful of layout at most and snaps when a whole page lands", () => {
+		// A card/message landing (a few hundred px) is inside the glide window.
+		expect(glideLimit(0)).toBe(GLIDE_MIN_LIMIT_PX);
+		expect(glideLimit(400)).toBe(GLIDE_MIN_LIMIT_PX);
+		// One viewport of growth still glides; a whole page behind the viewport snaps instead of crawling.
+		expect(glideLimit(900)).toBe(900);
+		expect(PIN_INSTANTLY_PX).toBeLessThan(glideLimit(900));
+	});
+
 	it("leaves following on any upward scroll, even within the bottom threshold", () => {
 		expect(resolveScroll({ distance: 10, scrollTop: 590, previousTop: 600, following: true })).toEqual({
 			following: false,
@@ -53,9 +111,16 @@ describe("useStickyScroll helpers", () => {
 		});
 	});
 
-	it("treats reaching the exact bottom or content clamping as following again", () => {
-		expect(resolveScroll({ distance: 0, scrollTop: 580, previousTop: 600, following: false })).toEqual({
+	it("treats reaching the exact bottom as following again only after moving down", () => {
+		// Scrolled down onto the bottom: following resumes.
+		expect(resolveScroll({ distance: 0, scrollTop: 620, previousTop: 600, following: false })).toEqual({
 			following: true,
+			pin: false,
+		});
+		// Content above the viewport shrank and the browser clamped scrollTop down to the new maximum: an
+		// upward move, so the reader's escape stands instead of the view yanking back to live output.
+		expect(resolveScroll({ distance: 0, scrollTop: 580, previousTop: 600, following: false })).toEqual({
+			following: false,
 			pin: false,
 		});
 	});

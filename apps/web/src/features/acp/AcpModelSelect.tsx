@@ -5,7 +5,7 @@ import type {
 	AcpMagpieModelMode,
 	AcpMagpieSettings,
 } from "@app/protocol";
-import type { AcpChatRecord } from "./types";
+import type { AcpChatConfigOption } from "./types";
 import { Icon } from "../../components/Icon";
 
 interface MagpieModelEntry {
@@ -14,8 +14,15 @@ interface MagpieModelEntry {
 	free?: boolean;
 }
 
+/** Minimal session model metadata for the ACP model picker (works with paged AcpTurnsPage.meta). */
+export interface AcpModelSessionMeta {
+	agent: string;
+	model?: string;
+	configOptions?: AcpChatConfigOption[];
+}
+
 export interface AcpModelSelectProps {
-	chat: AcpChatRecord;
+	chat: AcpModelSessionMeta;
 	magpie: { supported: boolean; currentModel: string | null; models: MagpieModelEntry[] } | null;
 	busy: boolean;
 	saving: boolean;

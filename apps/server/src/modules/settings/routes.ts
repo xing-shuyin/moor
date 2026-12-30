@@ -68,6 +68,8 @@ function toSettingsView(stored: StoredSettings, skills: SkillInfo[] = []): Setti
 		linkCrossWorkspace: stored.linkCrossWorkspace,
 		linkAutoContinue: stored.linkAutoContinue,
 		linkReplyAutoContinue: stored.linkReplyAutoContinue,
+		linkInterrupt: stored.linkInterrupt,
+		linkProgress: stored.linkProgress,
 		deferredTools: resolveDeferredTools(stored),
 		defaultDeferredTools: [...DEFAULT_DEFERRED_TOOLS],
 		sounds: stored.sounds,

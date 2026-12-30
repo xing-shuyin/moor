@@ -91,6 +91,30 @@ describe("QuestionCard 交互", () => {
 		expect(onSubmit).toHaveBeenCalledWith({ framework: "React", features: ["SSR模式"] });
 	});
 
+	it("极简问卷：只渲染问题与选项文字，旧数据里的 header / 选项 description 一律不显示", () => {
+		const legacy = {
+			id: "q-int-legacy",
+			conversationId: "conv-1",
+			kind: "question",
+			createdAt: 1,
+			questions: [
+				{
+					id: "framework",
+					header: "技术栈",
+					question: "选择技术栈",
+					options: [{ label: "React", description: "函数式 + 生态最大" }, { label: "Vue" }],
+					allowCustom: false,
+				},
+			],
+		} as unknown as InteractionView;
+		render(<QuestionCard interaction={legacy} onSubmit={vi.fn()} onSkip={vi.fn()} />);
+
+		expect(screen.getByText("选择技术栈")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /React/ })).toBeInTheDocument();
+		expect(screen.queryByText("技术栈")).not.toBeInTheDocument();
+		expect(screen.queryByText("函数式 + 生态最大")).not.toBeInTheDocument();
+	});
+
 	it("单选「其他」输入自定义答案后回上一题再回来，草稿保留", async () => {
 		const onSubmit = vi.fn();
 		const user = userEvent.setup();

@@ -130,7 +130,8 @@ describe("ConversationLinkService (paired collaboration)", () => {
 		await new Promise((r) => setTimeout(r, 20));
 		expect(h.turns).toHaveLength(1);
 		expect(h.turns[0]!.letterKind).toBe("ask");
-		expect(h.turns[0]!.delivery).toBe("queue");
+		// ask 与 notify 一样默认 steer（插进目标当前回合）；显式 delivery:"queue" 才排队。
+		expect(h.turns[0]!.delivery).toBe("steer");
 		const letterId = h.turns[0]!.text.match(/对话来信 #(msg_\w+)/)?.[1];
 		expect(letterId).toBeTruthy();
 

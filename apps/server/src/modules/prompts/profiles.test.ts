@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTEXT_STRATEGY, normalizeContextStrategy, normalizePromptProfiles } from "./profiles.js";
 
 describe("context strategy normalization (model compaction)", () => {
-	it("enables model compaction with a 0.6 nudge threshold by default", () => {
+	it("enables model compaction with a 0.7 nudge threshold by default", () => {
 		expect(DEFAULT_CONTEXT_STRATEGY.modelCompaction).toBe(true);
-		expect(DEFAULT_CONTEXT_STRATEGY.compactNudgeThreshold).toBe(0.6);
+		expect(DEFAULT_CONTEXT_STRATEGY.compactNudgeThreshold).toBe(0.7);
 	});
 
 	it("fills the new fields for legacy stored strategies that lack them", () => {
@@ -23,7 +23,7 @@ describe("context strategy normalization (model compaction)", () => {
 		};
 		const normalized = normalizeContextStrategy(legacy as never);
 		expect(normalized.modelCompaction).toBe(true);
-		expect(normalized.compactNudgeThreshold).toBe(0.6);
+		expect(normalized.compactNudgeThreshold).toBe(0.7);
 		const profiles = normalizePromptProfiles([{ id: "builtin:app", context: legacy }]);
 		expect(profiles[0]!.context.modelCompaction).toBe(true);
 		expect(profiles[0]!.context.compactNudgeThreshold).toBe(0.6);

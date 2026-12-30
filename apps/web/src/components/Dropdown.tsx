@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { armClickSwallow } from "../click-swallow";
 
 export interface DropdownProps {
 	trigger: ReactNode;
@@ -12,6 +13,8 @@ export interface DropdownProps {
 	direction?: "up" | "down";
 	disabled?: boolean;
 	className?: string;
+	/** `icon` renders a bare icon button (no chevron) — used by the top-bar menus. */
+	variant?: "chip" | "icon";
 }
 
 /**
@@ -20,7 +23,17 @@ export interface DropdownProps {
  * can never clip it; the wrapper keeps the trigger's className so variant rules like
  * `.project-select .dropdown-menu` still match. It flips to the side with more room when needed.
  */
-export function Dropdown({ trigger, children, title, tipAlign, align = "left", direction = "up", disabled, className }: DropdownProps) {
+export function Dropdown({
+	trigger,
+	children,
+	title,
+	tipAlign,
+	align = "left",
+	direction = "up",
+	disabled,
+	className,
+	variant = "chip",
+}: DropdownProps) {
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -31,18 +44,23 @@ export function Dropdown({ trigger, children, title, tipAlign, align = "left", d
 
 	useEffect(() => {
 		if (!open) return;
-		const onDown = (event: MouseEvent) => {
+		const onDown = (event: MouseEvent | TouchEvent) => {
 			const target = event.target as Node;
 			if (ref.current?.contains(target) || menuRef.current?.contains(target)) return;
+			// A touch that dismisses the menu must not also activate whatever sits behind it
+			// (in the chat view that is the conversation itself, so an outside tap easily misfires).
+			if (event.type === "touchstart") armClickSwallow();
 			setOpen(false);
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === "Escape") setOpen(false);
 		};
 		document.addEventListener("mousedown", onDown);
+		document.addEventListener("touchstart", onDown, true);
 		document.addEventListener("keydown", onKey);
 		return () => {
 			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("touchstart", onDown, true);
 			document.removeEventListener("keydown", onKey);
 		};
 	}, [open]);
@@ -90,15 +108,16 @@ export function Dropdown({ trigger, children, title, tipAlign, align = "left", d
 			<button
 				ref={triggerRef}
 				type="button"
-				className="chip"
+				className={variant === "icon" ? `icon-btn${open ? " active" : ""}` : "chip"}
 				aria-label={typeof title === "string" ? title : undefined}
+				aria-expanded={open}
 				disabled={disabled}
 				data-tip={open ? undefined : title}
 				data-tip-align={tipAlign}
 				onClick={() => setOpen((o) => !o)}
 			>
 				{trigger}
-				<Icon name="chevron-down" size={11} />
+				{variant === "icon" ? null : <Icon name="chevron-down" size={11} />}
 			</button>
 			{open &&
 				createPortal(

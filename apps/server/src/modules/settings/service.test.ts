@@ -15,7 +15,7 @@ describe("SettingsService prompt profiles", () => {
 	it("provides built-in switchable profiles by default", async () => {
 		const service = new SettingsService(await tempDirWithSettings(undefined));
 		const settings = await service.get();
-		expect(settings.activePromptProfileId).toBe("builtin:app");
+		expect(settings.activePromptProfileId).toBe("builtin:dsh-purge");
 		const ids = settings.promptProfiles.map((p) => p.id);
 		expect(ids).toEqual([
 			"builtin:app",

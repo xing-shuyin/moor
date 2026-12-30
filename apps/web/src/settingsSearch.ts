@@ -200,6 +200,8 @@ function staticEntries(): SettingSearchEntry[] {
 		{ title: "子代理自动续跑", section: "collab", selector: `${attr("collab-row", "subagent-auto")}`, keywords: ["子代理续跑", "subagent", "自动继续", "autoContinue", "多代理"] },
 		{ title: "跨工作区协作", section: "collab", selector: `${attr("collab-row", "link-cross")}`, keywords: ["跨工作区", "跨项目", "cross workspace", "对话协作", "linkCrossWorkspace"] },
 		{ title: "跨工作区收到消息后自动执行", section: "collab", selector: `${attr("collab-row", "link-auto")}`, keywords: ["自动执行", "自动回复", "linkAutoContinue", "跨会话消息"] },
+		{ title: "允许对话来信打断正在运行的回合", section: "collab", selector: `${attr("collab-row", "link-interrupt")}`, keywords: ["打断", "插队", "steer", "linkInterrupt", "回合中"] },
+		{ title: "把对方正在做的步骤回传给我", section: "collab", selector: `${attr("collab-row", "link-progress")}`, keywords: ["进展", "进度", "progress", "linkProgress", "播报"] },
 		{ title: "子代理最大委派深度", section: "collab", selector: `${attr("collab-row", "subagent-depth")}`, keywords: ["委派深度", "最大深度", "子代理嵌套", "subagentMaxDepth", "深度"] },
 		{ title: "子代理最大步数", section: "collab", selector: `${attr("collab-row", "subagent-max-steps")}`, keywords: ["步数", "步数上限", "最大步数", "maxSteps", "subagentMaxSteps"] },
 

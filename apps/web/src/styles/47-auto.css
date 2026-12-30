@@ -645,13 +645,6 @@
 .auto-c-q-opt-label {
 	font-weight: 600;
 }
-.auto-c-q-opt-desc {
-	font-size: 11.5px;
-	font-weight: 400;
-	color: var(--text-dim);
-	white-space: pre-wrap;
-	word-break: break-word;
-}
 .auto-c-q-row {
 	display: flex;
 	gap: 6px;

@@ -422,6 +422,10 @@
 	.model-menu {
 		max-height: 60dvh !important;
 	}
+	.model-menu-close {
+		min-width: 34px !important;
+		min-height: 34px !important;
+	}
 	.selector-thinking-footer {
 		flex-wrap: wrap !important;
 		gap: 6px !important;

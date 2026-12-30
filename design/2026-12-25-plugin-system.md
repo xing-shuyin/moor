@@ -89,6 +89,8 @@ apps/web/src/plugins/
 ```
 
 > 物理分目录原因：避免「重装/覆盖插件目录即覆盖用户数据」的风险，使「替换代码」与「清除数据」在文件系统层面天然互不误伤。
+>
+> **运行位置约定（易踩坑）**：运行时只从 `<dataDir>/plugins/<id>/` 动态 import 插件代码，仓库里的源码目录（如 `plugins/qq/`、`examples/plugins/*`）不在加载路径里；`/api/plugins/install` 只是把源码目录复制过去，热重载（disable/enable/reload）也只重读该副本。改源码后必须停用 → 重新安装或复制覆盖 → 重载。
 
 插件打包约定：
 

@@ -36,6 +36,11 @@ export interface CoreEventMap {
 		readonly contextTokens: number | null;
 		readonly contextWindow?: number;
 	};
+	/** 插话队列被回合循环排空（即将写入消息历史与转录）时触发。 */
+	"session:steer_drained": {
+		readonly sessionId: string;
+		readonly messages: readonly CoreMessage[];
+	};
 }
 
 /**

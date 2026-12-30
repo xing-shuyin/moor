@@ -10,7 +10,10 @@ import type {
 	UserMessage,
 } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { BlockPreview, LiveBlockPreview } from "./BlockPreview";
+import { type LiveTextBuffer, useLiveText } from "./live-stream";
 import { BashCloseButton } from "./bash-close";
+import { QuestionReanswerControl } from "./question-reanswer";
 import { copyText } from "../../clipboard";
 import { ImageLightbox } from "../attachments/ImageLightbox";
 import { formatDuration } from "../../format";
@@ -32,7 +35,7 @@ import {
 	writeContentOfToolCall,
 } from "./tool-detail";
 import { ToolDiffBlock, ToolResultView } from "./ToolResultView";
-import { ThinkingMarkdown } from "./ThinkingMarkdown";
+import { LiveThinkingText, ThinkingMarkdown } from "./ThinkingMarkdown";
 import { toolDisplayName, toolVisual } from "./tool-meta";
 import { nonZeroExitCodeOfToolResult } from "./tool-result";
 
@@ -189,10 +192,11 @@ function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
 }
 
 /** Full-width card used by the "normal" conversation mode. */
-function BlockCard({
+export function BlockCard({
 	icon,
 	label,
 	meta,
+	preview,
 	extra,
 	tone,
 	body,
@@ -204,6 +208,8 @@ function BlockCard({
 	icon: string;
 	label: string;
 	meta?: string;
+	/** Content preview shown on the single header line while the card is collapsed. */
+	preview?: ReactNode;
 	/** Small trailing chips in the header (e.g. call duration badge). */
 	extra?: ReactNode;
 	tone?: "err" | "warn" | "thinking";
@@ -227,11 +233,20 @@ function BlockCard({
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
 			>
-				<Icon name={icon} size={12} />
+				<Icon optical name={icon} size={12} />
 				<span className="block-label">{label}</span>
 				{meta && <span className="block-meta">{meta}</span>}
-				{extra}
-				<span className="spacer" />
+				{preview ? (
+					<>
+						{preview}
+						{extra}
+					</>
+				) : (
+					<>
+						{extra}
+						<span className="spacer" />
+					</>
+				)}
 				<Icon name="chevron-down" size={12} className={`block-chevron${open ? " open" : ""}`} />
 			</button>
 			{open && (
@@ -622,18 +637,15 @@ function questionItemsOf(call: ToolCallBlock): QuestionItem[] {
 		out.push({
 			id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : `q${i + 1}`,
 			question,
-			...(typeof item.header === "string" && item.header.trim() ? { header: item.header.trim() } : {}),
 			...(Array.isArray(item.options)
 				? {
 						options: (item.options as Record<string, unknown>[])
-							.map((o) => ({
-								label: String(o?.label ?? "").trim(),
-								...(typeof o?.description === "string" && o.description.trim() ? { description: o.description.trim() } : {}),
-							}))
+							.map((o) => ({ label: String(o?.label ?? "").trim() }))
 							.filter((o) => o.label),
 					}
 				: {}),
 			...(item.multiSelect === true ? { multiSelect: true } : {}),
+			...(item.allowCustom === false ? { allowCustom: false } : {}),
 		});
 	}
 	return out;
@@ -678,7 +690,7 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 				return (
 					<div className="qa-row" key={q.id}>
 						<div className="qa-q">
-							<span className="qa-label">{q.header || `问题 ${index + 1}`}</span>
+							<span className="qa-label">问题 {index + 1}</span>
 							<span>{q.question}</span>
 						</div>
 						<div className="qa-a">
@@ -704,6 +716,7 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 			{result && cancelled && rawText && questions.length > 0 && !rawText.startsWith("{") && (
 				<div className="qa-note">{rawText}</div>
 			)}
+			{result && <QuestionReanswerControl callId={call.callId} questions={questions} answers={answers} />}
 		</div>
 	);
 }
@@ -750,15 +763,19 @@ function CapsulePill({
 			onClick={onToggle}
 		>
 			<span className="capsule-icon">
-				<Icon name={icon} size={12} />
+				<Icon optical name={icon} size={12} />
 			</span>
 			<span className="capsule-name">{toolDisplayName(call.name)}</span>
 			{durationText && <span className="capsule-duration">{durationText}</span>}
 			<span className="capsule-status" aria-label={stateLabel}>
 				{running ? (
-					<Icon name="spinner" size={10} className="spin" />
+					<Icon optical name="spinner" size={12} className="spin" />
 				) : (
-					<Icon name={state === "err" ? "x" : state === "warn" ? "alert" : state === "ok" ? "check" : "minus"} size={10} />
+					<Icon
+						optical
+						name={state === "err" ? "x" : state === "warn" ? "alert" : state === "ok" ? "check" : "minus"}
+						size={12}
+					/>
 				)}
 			</span>
 		</button>
@@ -786,12 +803,12 @@ function ThinkingPill({
 			onClick={onToggle}
 		>
 			<span className="capsule-icon">
-				<Icon name="cpu" size={12} />
+				<Icon optical name="cpu" size={12} />
 			</span>
 			<span className="capsule-name">思考</span>
 			{durationMs !== undefined && <span className="capsule-duration">{formatDuration(durationMs)}</span>}
 			<span className="capsule-status" aria-label="已完成">
-				<Icon name="check" size={10} />
+				<Icon optical name="check" size={12} />
 			</span>
 		</button>
 	);
@@ -911,7 +928,7 @@ export function CapsuleFlow({
 									aria-expanded={true}
 									onClick={() => toggle(key)}
 								>
-									<Icon name="feather" size={12} />
+									<Icon optical name="feather" size={12} />
 									<span className="block-label">思考过程</span>
 									<span className="block-meta">
 										{text.length} 字 · {text.split(/\r?\n/).length} 行
@@ -956,14 +973,15 @@ export function CapsuleFlow({
 								onClick={() => toggle(key)}
 							>
 								<span className="capsule-icon">
-									<Icon name="layers" size={12} />
+									<Icon optical name="layers" size={12} />
 								</span>
 								<span className="capsule-name">子代理 · {run.title}</span>
 								{run.depth > 1 && <span className="capsule-duration">深度 {run.depth}</span>}
 								<span className="capsule-status" aria-label={subagentStatusLabel(run.status)}>
 									<Icon
+										optical
 										name={subagentStatusIcon(run.status)}
-										size={10}
+										size={12}
 										className={run.status === "running" ? "spin" : undefined}
 									/>
 								</span>
@@ -1343,6 +1361,7 @@ function AssistantView({
 						icon="feather"
 						label="思考过程"
 						meta={`${thinkingText.length} 字 · ${thinkingText.split(/\r?\n/).length} 行`}
+						preview={<BlockPreview text={thinkingText} markdown />}
 						extra={
 							thinkingDurationMs !== undefined ? (
 								<span className="tool-duration" data-tip="思考耗时">
@@ -1372,12 +1391,14 @@ function AssistantView({
 						return <SubagentCard key={call.callId} run={run} onOpen={onOpenSubagent} onCancel={onCancelSubagent} />;
 					}
 					const stateText = result ? (result.isError ? "失败" : "已完成") : running ? "执行中" : "调用中";
+					const argPreview = toolMetaText(call);
 					return (
 						<BlockCard
 							key={call.callId}
 							icon={toolVisual(call.name).icon}
 							label={toolDisplayName(call.name)}
-							meta={toolMetaText(call) || stateText}
+							meta={stateText}
+							preview={argPreview ? <BlockPreview text={argPreview} mono /> : undefined}
 							extra={
 								durationMs !== undefined ? (
 									<span className={`tool-duration${result?.isError ? " err" : " ok"}`} data-tip="调用耗时">
@@ -1455,6 +1476,7 @@ function ToolResultCard({ message }: { message: ToolResultMessage }) {
 			icon={toolVisual(message.toolName).icon}
 			label={toolDisplayName(message.toolName)}
 			meta={nonZeroExit !== null ? `退出码 ${nonZeroExit}` : message.isError ? "执行失败" : `${lines} 行`}
+			preview={<BlockPreview text={output} mono />}
 			tone={nonZeroExit !== null ? "warn" : message.isError ? "err" : undefined}
 			body={output}
 			bodyClassName="tool-result-body"
@@ -1482,11 +1504,11 @@ function ToolResultPill({ message }: { message: ToolResultMessage }) {
 				onClick={() => setOpen((o) => !o)}
 			>
 				<span className="capsule-icon">
-					<Icon name={icon} size={12} />
+					<Icon optical name={icon} size={12} />
 				</span>
 				<span className="capsule-name">{message.toolName}</span>
 				<span className="capsule-status" aria-label={statusLabel}>
-					<Icon name={nonZeroExit !== null ? "alert" : message.isError ? "x" : "check"} size={10} />
+					<Icon optical name={nonZeroExit !== null ? "alert" : message.isError ? "x" : "check"} size={12} />
 				</span>
 			</button>
 			{open && (
@@ -1740,15 +1762,15 @@ export function LiveToolCapsule({
 			title={exitCode !== undefined ? `退出码 ${exitCode}` : undefined}
 		>
 			<span className="capsule-icon">
-				<Icon name={icon} size={12} />
+				<Icon optical name={icon} size={12} />
 			</span>
 			<span className="capsule-name">{toolDisplayName(name) || "工具"}</span>
 			{ms !== undefined && <span className="capsule-duration">{formatDuration(ms)}</span>}
 			<span className="capsule-status">
 				{state === "running" ? (
-					<Icon name="spinner" size={10} className="spin" />
+					<Icon optical name="spinner" size={12} className="spin" />
 				) : (
-					<Icon name={state === "err" ? "x" : state === "warn" ? "alert" : "check"} size={10} />
+					<Icon optical name={state === "err" ? "x" : state === "warn" ? "alert" : "check"} size={12} />
 				)}
 			</span>
 			{name === "bash" && state === "running" && callId && (
@@ -1765,44 +1787,70 @@ export function LiveThinkingCapsule({ startedAt, durationMs }: { startedAt?: num
 	return (
 		<span className={`capsule thinking ${done ? "ok" : "run"}`} style={{ cursor: "default" }}>
 			<span className="capsule-icon">
-				<Icon name="cpu" size={12} />
+				<Icon optical name="cpu" size={12} />
 			</span>
 			<span className="capsule-name">思考</span>
 			{ms !== undefined && <span className="capsule-duration">{formatDuration(ms)}</span>}
 			<span className="capsule-status">
-				<Icon name={done ? "check" : "spinner"} size={10} className={done ? undefined : "spin"} />
+				<Icon optical name={done ? "check" : "spinner"} size={12} className={done ? undefined : "spin"} />
 			</span>
 		</span>
 	);
 }
 
-/** Full-width live block used while streaming in normal mode. */
-export function LiveBlock({
-	icon,
-	label,
-	meta,
-	extra,
-	tone,
-	children,
+/**
+ * Streaming thinking body of the live card: subscribes to the live thinking buffer itself, so new
+ * thinking characters re-render only this text (and never the chat view).
+ */
+function LiveThinkingBody({ buffer }: { buffer: LiveTextBuffer }) {
+	const text = useLiveText(buffer);
+	return <LiveThinkingText text={text} />;
+}
+
+/**
+ * Normal-mode live thinking card. Everything stays collapsed (the newest block is no longer auto-expanded
+ * — an expanding/re-collapsing card made the transcript jump for no readable gain); instead the header
+ * rolls the streaming thinking text so the newest thought is always visible in place.
+ */
+export function LiveThinkingCard({
+	buffer,
+	startedAt,
+	durationMs,
 }: {
-	icon: string;
-	label: string;
-	meta?: string;
-	extra?: ReactNode;
-	tone?: "thinking" | "err" | "warn";
-	children?: ReactNode;
+	buffer: LiveTextBuffer;
+	startedAt?: number;
+	durationMs?: number;
 }) {
 	return (
-		<div className={`block-card${children ? " open" : ""} live${tone === "thinking" ? " thinking" : ""}${tone === "err" || tone === "warn" ? ` ${tone}` : ""}`}>
-			<div className="block-head">
-				<Icon name={icon} size={12} className={tone === "thinking" ? "spin-slow" : undefined} />
-				<span className="block-label">{label}</span>
-				{meta && <span className="block-meta">{meta}</span>}
-				{extra}
-			</div>
-			{children && <div className={`block-body detail-body${tone === "thinking" ? " thinking" : ""}`}>{children}</div>}
-		</div>
+		<BlockCard
+			icon="feather"
+			label="思考中…"
+			preview={<LiveBlockPreview buffer={buffer} markdown />}
+			extra={<LiveElapsed startedAt={startedAt} durationMs={durationMs} />}
+			tone="thinking"
+			defaultOpen={false}
+			bodyClassName="detail-body"
+			title="思考过程（实时）"
+		>
+			<LiveThinkingBody buffer={buffer} />
+		</BlockCard>
 	);
+}
+
+/**
+ * Streaming answer text of the in-flight step. Subscribes to the live answer buffer on its own so
+ * streamed characters re-render one markdown body instead of the whole chat view.
+ */
+export function LiveAnswerTail({
+	buffer,
+	onPreviewFile,
+}: {
+	buffer: LiveTextBuffer;
+	onPreviewFile?: (path: string) => void;
+}) {
+	const text = useLiveText(buffer);
+	if (!text) return null;
+	return <MarkdownBody className="text-block md-body live-md" text={text} onPreviewFile={onPreviewFile} streaming />;
 }
 
 export { argsSummary, copyText, plainTextOfMessage };

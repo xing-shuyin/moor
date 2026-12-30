@@ -22,7 +22,10 @@ export interface LinkServiceDeps {
 	readonly dataDir: string;
 	readonly db: AppDatabase;
 	readonly chat: ChatRuntime;
-	readonly conversations: ConversationsService;
+	readonly conversations: ConversationsService & {
+		requireMain?: (id: string) => Promise<Conversation>;
+		isMainSync?: (id: string) => boolean;
+	};
 	readonly workspaces: WorkspaceService;
 	readonly settings: SettingsService;
 	readonly events: EventBus;
@@ -40,6 +43,8 @@ export interface LetterRecord {
 	error?: string;
 	createdAt: number;
 	repliedAt?: number;
+	/** When the letter actually reached the target conversation (steered in, or its turn started). */
+	deliveredAt?: number;
 	kind: "ask" | "notify";
 	threadId?: string;
 	replyMode: "auto" | "inbox";
@@ -98,6 +103,17 @@ export class ConversationLinkService implements ConversationLinkFacade {
 		this.db = deps.db;
 	}
 
+	private requireMain(id: string): Promise<Conversation> {
+		const c = this.deps.conversations;
+		return c.requireMain ? c.requireMain(id) : c.require(id);
+	}
+
+	private isMainConversation(id: string): boolean {
+		const c = this.deps.conversations;
+		if (c.isMainSync) return c.isMainSync(id);
+		return Boolean(this.db.prepare("SELECT 1 FROM conversations WHERE id = ? AND COALESCE(kind, 'main') != 'acp'").get(id));
+	}
+
 	// ---- tools ----
 
 	private initialized = false;
@@ -107,7 +123,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 
 	async list(input: ConversationLinkListInput, caller: LinkCallerContext): Promise<ToolResult> {
 		this.ensureInitialized();
-		const callerConv = await this.deps.conversations.require(caller.conversationId);
+		const callerConv = await this.requireMain(caller.conversationId);
 		const settings = await this.deps.settings.get();
 		const [summaries, workspaces] = await Promise.all([this.deps.conversations.list(), this.deps.workspaces.list()]);
 		const wsById = new Map(workspaces.map((ws) => [ws.id, ws]));
@@ -159,8 +175,8 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			return textResult("read_conversation is for other conversations; your own history is already in your context.", true);
 		}
 		const settings = await this.deps.settings.get();
-		const callerConv = await this.deps.conversations.require(caller.conversationId);
-		const target = await this.deps.conversations.require(input.conversationId).catch(() => null);
+		const callerConv = await this.requireMain(caller.conversationId);
+		const target = await this.requireMain(input.conversationId).catch(() => null);
 		if (!target) return textResult(`Conversation "${input.conversationId}" was not found. Use list_conversations to see valid ids.`, true);
 		const denied = this.accessError(callerConv, target, settings);
 		if (denied) return textResult(denied, true);
@@ -204,10 +220,10 @@ export class ConversationLinkService implements ConversationLinkFacade {
 		const replyMode = input.replyMode === "inbox" ? "inbox" : "auto";
 		const wait = kind === "notify" || replyMode === "inbox" ? false : input.wait;
 		const [callerConv, settings] = await Promise.all([
-			this.deps.conversations.require(caller.conversationId),
+			this.requireMain(caller.conversationId),
 			this.deps.settings.get(),
 		]);
-		const target = await this.deps.conversations.require(input.conversationId).catch(() => null);
+		const target = await this.requireMain(input.conversationId).catch(() => null);
 		if (!target) return textResult(`Conversation "${input.conversationId}" was not found. Use list_conversations to see valid ids.`, true);
 		const denied = this.accessError(callerConv, target, settings);
 		if (denied) return textResult(denied, true);
@@ -237,6 +253,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			timeoutMs: input.timeoutMs,
 			hop: caller.hop,
 			signal,
+			interrupt: settings.linkInterrupt !== false,
 		});
 	}
 
@@ -286,7 +303,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			await this.persistLetter(letter);
 			this.publishChanged(letter.fromConversationId, letter.toConversationId);
 			this.publishChanged(letter.toConversationId, letter.fromConversationId);
-			const targetConv = (await this.deps.conversations.require(letter.toConversationId).catch(() => null)) ?? { id: letter.toConversationId, title: letter.toConversationId };
+			const targetConv = (await this.requireMain(letter.toConversationId).catch(() => null)) ?? { id: letter.toConversationId, title: letter.toConversationId };
 			await this.deliverReplyToInbox(letter.fromConversationId, targetConv as Conversation, letter, outcomeStatus);
 		}
 		return textResult(
@@ -366,6 +383,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			...(row.reply !== null && row.reply !== undefined ? { reply: String(row.reply) } : {}),
 			...(row.error !== null && row.error !== undefined ? { error: String(row.error) } : {}),
 			createdAt: Number(row.created_at ?? 0),
+			...(row.delivered_at !== null && row.delivered_at !== undefined ? { deliveredAt: Number(row.delivered_at) } : {}),
 			...(row.replied_at !== null && row.replied_at !== undefined ? { repliedAt: Number(row.replied_at) } : {}),
 			kind: row.kind === "notify" ? "notify" : "ask",
 			...(row.thread_id ? { threadId: String(row.thread_id) } : {}),
@@ -382,7 +400,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			return textResult("Conversation link hop limit reached (" + LINK_MAX_HOPS + "). Do not create further conversations from this letter.", true);
 		}
 		const [callerConv, settings] = await Promise.all([
-			this.deps.conversations.require(caller.conversationId),
+			this.requireMain(caller.conversationId),
 			this.deps.settings.get(),
 		]);
 		const callerWs = await this.deps.workspaces.getRecord(callerConv.workspaceId);
@@ -416,6 +434,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			timeoutMs: input.timeoutMs,
 			hop: caller.hop,
 			signal,
+			interrupt: settings.linkInterrupt !== false,
 		});
 		const first = res.content.find((b) => b.type === "text");
 		const prefix = `Created conversation 《${created.title}》 (${created.id}) in workspace ${targetWs.name}.\n`;
@@ -444,6 +463,8 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			readonly timeoutMs?: number;
 			readonly hop: number;
 			readonly signal: AbortSignal;
+			/** False when the user disabled link interruption (ask falls back to a dedicated turn). */
+			readonly interrupt: boolean;
 		},
 	): Promise<ToolResult> {
 		const { kind, delivery, replyMode, hop, signal } = options;
@@ -463,14 +484,36 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			replyMode,
 			...(options.threadId ? { threadId: options.threadId } : {}),
 		};
+		// Ask used to queue behind the target's whole turn ("minutes"), notify steered ("seconds").
+		// Now both steer by default (an ask lands at the target's next tool boundary) unless the caller
+		// explicitly asked for a queue or the user disabled interruption in Settings → 协作.
+		const effectiveDelivery: "queue" | "steer" =
+			options.interrupt && delivery !== "queue" ? "steer" : "queue";
+
 		await this.persistLetter(letter, options.dedupeKey);
-		const envelope = this.buildEnvelope(letter, callerConv, callerWs);
+		const envelope = this.buildEnvelope(letter, callerConv, callerWs, effectiveDelivery);
 		this.publishChanged(callerConv.id, target.id);
 
-		const effectiveDelivery =
-			kind === "notify"
-				? delivery === "queue" ? "queue" : "steer"
-				: delivery === "steer" ? "steer" : "queue";
+		// `deliverInbound` starts its queue pump synchronously (the promise executor runs before this call
+		// returns) and that pump calls `isExplicitlySettled()` right away — so the bindings the closure
+		// reads MUST already be initialised here, otherwise the whole delivery throws a TDZ
+		// ReferenceError inside the pump, gets swallowed by its `.catch()`, and the letter stays
+		// `running` forever while the target conversation never runs a turn.
+		let settled = false;
+		let syncWaiting = wait;
+		let resolveSettled!: (record: LetterRecord) => void;
+		const settledPromise = new Promise<LetterRecord>((resolve) => {
+			resolveSettled = resolve;
+		});
+
+		// Observability: record when the letter really reached the target (steered into its running turn,
+		// or the moment its dedicated turn started) so results can report deliveryMs / replyMs.
+		const markDelivered = (): void => {
+			if (letter.deliveredAt !== undefined) return;
+			letter.deliveredAt = Date.now();
+			void this.persistLetter(letter, options.dedupeKey).catch(() => {});
+			this.publishChanged(callerConv.id, target.id);
+		};
 
 		const deliveryPromise = this.deps.chat.deliverInbound(target.id, {
 			text: envelope,
@@ -480,13 +523,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			letterKind: kind,
 			delivery: effectiveDelivery,
 			isExplicitlySettled: () => settled,
-		});
-
-		let settled = false;
-		let syncWaiting = wait;
-		let resolveSettled!: (record: LetterRecord) => void;
-		const settledPromise = new Promise<LetterRecord>((resolve) => {
-			resolveSettled = resolve;
+			onDelivered: markDelivered,
 		});
 
 		// Settle once: either explicit reply_to_conversation (via pendingSettlers) or turn completion.
@@ -548,7 +585,16 @@ export class ConversationLinkService implements ConversationLinkFacade {
 			},
 		);
 
-		const baseMeta = { letterId: letter.id, toConversationId: target.id, toTitle: target.title, kind, hop };
+		const deliveryMs = (): number | undefined =>
+			letter.deliveredAt !== undefined ? letter.deliveredAt - letter.createdAt : undefined;
+		const baseMeta = {
+			letterId: letter.id,
+			toConversationId: target.id,
+			toTitle: target.title,
+			kind,
+			hop,
+			...(deliveryMs() !== undefined ? { deliveryMs: deliveryMs() } : {}),
+		};
 
 		if (kind === "notify") {
 			// One-way notification: return as soon as it is accepted (steered or queued) — never block on the
@@ -583,6 +629,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 				...baseMeta,
 				reply: done.reply,
 				status: done.status,
+				...(done.deliveredAt !== undefined ? { deliveryMs: done.deliveredAt - done.createdAt } : {}),
 				durationMs: done.repliedAt !== undefined ? done.repliedAt - done.createdAt : undefined,
 			});
 		}
@@ -608,11 +655,18 @@ export class ConversationLinkService implements ConversationLinkFacade {
 		return row ? this.mapRow(row) : null;
 	}
 
-	private buildEnvelope(letter: LetterRecord, callerConv: Conversation, callerWs: WorkspaceRecord): string {
+	private buildEnvelope(
+		letter: LetterRecord,
+		callerConv: Conversation,
+		callerWs: WorkspaceRecord,
+		delivery: "queue" | "steer" = "queue",
+	): string {
 		const rule =
 			letter.kind === "notify"
 				? "这是一条单向通知（mode=notify），不需要你回复；请阅读后继续当前工作或保持安静，不要回传确认。"
-				: `完成后你的本轮最终回复会作为答案自动返回给发送方，请务必针对这封提问作答；若需提前给出结论或明确回复这封信，可调用 reply_to_conversation（letterId="${letter.id}"），调用后本轮 finalText 不会重复回信。回答时直接给结论与依据。`;
+				: delivery === "steer"
+					? `这封提问已插入你当前的回合：请在本轮**下一步**就用 reply_to_conversation（letterId="${letter.id}"，reply=你的答案）作答，然后继续你手上的工作。本轮结束时没有显式回信的话，这封信会在你回合结束后单独再跑一轮，浪费一次模型调用。直接给结论与依据。`
+					: `完成后你的本轮最终回复会作为答案自动返回给发送方，请务必针对这封提问作答；若需提前给出结论或明确回复这封信，可调用 reply_to_conversation（letterId="${letter.id}"），调用后本轮 finalText 不会重复回信。回答时直接给结论与依据。`;
 		return [
 			`[对话来信 #${letter.id} · 来自《${callerConv.title}》(${callerConv.id}) · 工作区 ${callerWs.name}${callerWs.kind === "ssh" ? "（远程 SSH）" : ""} · 类型 ${letter.kind === "notify" ? "通知/无需回复" : "提问/需要回复"}${letter.threadId ? ` · threadId ${letter.threadId}` : ""}]`,
 			letter.message,
@@ -627,7 +681,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 		letter: LetterRecord,
 		statusLabel?: string,
 	): Promise<void> {
-		const exists = await this.deps.conversations.exists(callerId);
+		const exists = await this.isMainConversation(callerId);
 		if (!exists) return;
 		const dedupeSource = `reply:${letter.id}`;
 		const existing = this.db
@@ -700,9 +754,9 @@ export class ConversationLinkService implements ConversationLinkFacade {
 		this.db.transaction(() => {
 			this.db
 				.prepare(
-					`INSERT INTO letters(id, from_conversation_id, to_conversation_id, message, wait, hop, status, reply, error, created_at, replied_at, kind, thread_id, dedupe_key, reply_mode, explicit_reply)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-					 ON CONFLICT(id) DO UPDATE SET status=excluded.status, reply=excluded.reply, error=excluded.error, replied_at=excluded.replied_at, explicit_reply=excluded.explicit_reply`,
+					`INSERT INTO letters(id, from_conversation_id, to_conversation_id, message, wait, hop, status, reply, error, created_at, replied_at, delivered_at, kind, thread_id, dedupe_key, reply_mode, explicit_reply)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					 ON CONFLICT(id) DO UPDATE SET status=excluded.status, reply=excluded.reply, error=excluded.error, replied_at=excluded.replied_at, delivered_at=COALESCE(excluded.delivered_at, letters.delivered_at), explicit_reply=excluded.explicit_reply`,
 				)
 				.run(
 					letter.id,
@@ -716,6 +770,7 @@ export class ConversationLinkService implements ConversationLinkFacade {
 					letter.error ?? null,
 					letter.createdAt,
 					letter.repliedAt ?? null,
+					letter.deliveredAt ?? null,
 					letter.kind,
 					letter.threadId ?? null,
 					dedupeKey ?? null,

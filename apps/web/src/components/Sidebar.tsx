@@ -5,9 +5,9 @@ import { Icon } from "./Icon";
 import { formatRelativeTime } from "../format";
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from "../context-menu";
 import { SubagentTree } from "./SubagentTree";
-import { AcpSidebarSection } from "../features/acp/AcpSidebarSection";
 import { AcpNewChatControl } from "../features/acp/AcpNewChatControl";
-import type { AcpOpenTarget } from "../features/acp/types";
+import { AgentLogo } from "../features/acp/AgentLogo";
+
 
 export /** Long-press (>=480ms, no >10px move) triggers the context menu on touch screens. */
 function longPressHandlers(open: (x: number, y: number) => void) {
@@ -72,13 +72,7 @@ interface SidebarProps {
 	autoOpen?: boolean;
 	onOpenArchive: () => void;
 	archiveOpen: boolean;
-	/** ACP task/chat/new draft currently shown in the main column (highlighted in the ACP list). */
-	activeAcp?: AcpOpenTarget | null;
-	/** Show one read-only ACP task in the main column. */
-	onOpenAcpTask?: (taskId: string) => void;
-	/** Open one independent ACP chat in the main column. */
-	onOpenAcpChat?: (chatId: string) => void;
-	/** Open a blank independent ACP chat for one engine profile from the "新建对话" split menu. */
+	/** Open a blank ACP chat for one engine profile from the "新建对话" split menu (creates in current workspace). */
 	onNewAcpChat?: (agentId: string) => void;
 	onOpenSettings: () => void;
 	settingsOpen: boolean;
@@ -162,9 +156,6 @@ export function Sidebar({
 	autoOpen,
 	onOpenArchive,
 	archiveOpen,
-	activeAcp,
-	onOpenAcpTask,
-	onOpenAcpChat,
 	onNewAcpChat,
 	onOpenSettings,
 	settingsOpen,
@@ -303,7 +294,8 @@ export function Sidebar({
 		armedAction: "delete" | "delete-subagents" | null = null,
 	) => {
 		const hasWorkspace = workspaces.some((w) => w.id === conv.workspaceId);
-		const hasAnySubagents = (subagents ?? []).some((run) => run.parentConversationId === conv.id);
+		const isAcp = conv.kind === "acp";
+		const hasAnySubagents = !isAcp && (subagents ?? []).some((run) => run.parentConversationId === conv.id);
 		const items: ContextMenuItem[] = [
 			{
 				id: "new-chat",
@@ -317,18 +309,22 @@ export function Sidebar({
 				icon: "edit",
 				onClick: () => startRename(conv),
 			},
-			{
-				id: "reference-conversation",
-				label: "引用",
-				icon: "message-quote",
-				onClick: () => onReferenceConversation?.(conv.id),
-			},
-			{
-				id: "fork-conversation",
-				label: "分支",
-				icon: "link",
-				onClick: () => onFork(conv.id),
-			},
+			...(!isAcp
+				? [
+						{
+							id: "reference-conversation",
+							label: "引用",
+							icon: "message-quote",
+							onClick: () => onReferenceConversation?.(conv.id),
+						},
+						{
+							id: "fork-conversation",
+							label: "分支",
+							icon: "link",
+							onClick: () => onFork(conv.id),
+						},
+					]
+				: []),
 			{
 				id: "archive-conversation",
 				label: "归档",
@@ -464,12 +460,17 @@ export function Sidebar({
 		const displayTitle = display.title;
 		const convKey = `conv:${conv.id}`;
 		const deleteArmed = confirmDel === convKey;
+		// ACP conversations carry their engine profile id → show that provider's logo.
+		const rowIcon =
+			conv.kind === "acp" && conv.agent ? (
+				<AgentLogo agent={conv.agent} size={14} className="conv-ico" />
+			) : (
+				<Icon name="chat" size={14} className="conv-ico" />
+			);
 		if (editingId === conv.id) {
 			return (
 				<div key={conv.id} className={`conv-row ${active ? "active" : ""}`}>
-					<span className="sidebar-ico-slot">
-						<Icon name="chat" size={14} className="conv-ico" />
-					</span>
+					<span className="sidebar-ico-slot">{rowIcon}</span>
 					<input
 						className="conv-edit-input"
 						value={editingTitle}
@@ -531,11 +532,10 @@ export function Sidebar({
 							/>
 						</button>
 					) : (
-						<span className="sidebar-ico-slot">
-							<Icon name="chat" size={14} className="conv-ico" />
-						</span>
+						<span className="sidebar-ico-slot">{rowIcon}</span>
 					)}
 					<span className="conv-title">{displayTitle}</span>
+					{conv.kind === "acp" && conv.agent && <span className="conv-tag acp" title={`ACP · ${conv.agent}`}>{conv.agent}</span>}
 					{display.scheduled && <span className="conv-tag schedule">定时</span>}
 					<span className="conv-meta">
 						{hasSubagents && (
@@ -683,9 +683,6 @@ export function Sidebar({
 			</div>
 
 			<div className="project-list">
-				{!collapsed && onOpenAcpTask && onOpenAcpChat && (
-					<AcpSidebarSection activeTarget={activeAcp ?? null} onOpenTask={onOpenAcpTask} onOpenChat={onOpenAcpChat} />
-				)}
 				{groups.length === 0 && (
 					<div className="sidebar-empty">
 						{filter === "all" ? "还没有打开任何项目" : filter === "ssh" ? "还没有打开远程 SSH 项目" : "还没有打开本地项目"}

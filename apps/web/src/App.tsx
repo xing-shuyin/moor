@@ -15,6 +15,7 @@ import { SettingsModal, type SettingsSection } from "./components/SettingsModal"
 import { BgTasksModal } from "./components/BgTasksModal";
 import { ArchiveModal } from "./components/ArchiveModal";
 import { ImportConversationsModal } from "./features/import/ImportConversationsModal";
+import { ConversationAnalysisModal } from "./features/analysis/ConversationAnalysisModal";
 import { PanelResizer } from "./components/PanelResizer";
 import { Icon } from "./components/Icon";
 import { type SlotEntry } from "./slots";
@@ -28,7 +29,6 @@ import { loadNotificationSettings, notifyEvent } from "./notify";
 import { autoAlertNotification, autoSoundEvent, type AutoAlertState } from "./features/auto/auto-alerts";
 import { classifyShortcutTarget, getShortcutSettings, loadShortcutSettings, matchShortcutAction, shortcutsAllowedInContext } from "./shortcuts";
 import { collectRunningConversationTargets, pickRunningSwitchTarget, type RunningSwitchDirection } from "./running-conversations";
-import { useAcpLists } from "./features/acp/acp-list-store";
 import { loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from "./display";
 import { ChatView } from "./features/chat/ChatView";
 import { SubagentConversation } from "./features/chat/SubagentConversation";
@@ -133,8 +133,10 @@ export function App() {
 	const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
-	/** ACP target shown in the main column instead of ChatView/SubagentConversation (null = normal views). */
+	/** Read-only ACP task or blank new-ACP draft shown in the main column (ACP chats use activeConversationId). */
 	const [viewedAcp, setViewedAcp] = useState<AcpOpenTarget | null>(null);
+	/** Latest confirmed kind of the active conversation when not in loaded sidebar pages (URL deep links). */
+	const [activeConversationKind, setActiveConversationKind] = useState<"main" | "acp" | null>(null);
 	/** Undelivered agent-notification counts per conversation (sidebar unread dots). */
 	const [inboxCounts, setInboxCounts] = useState<Record<string, number>>({});
 	/** All subagent runs (any conversation) for the sidebar tree + conversation-style subagent view. */
@@ -156,6 +158,13 @@ export function App() {
 	const [bgTasksOpen, setBgTasksOpen] = useState(false);
 	const [archiveOpen, setArchiveOpen] = useState(false);
 	const [importOpen, setImportOpen] = useState(false);
+	/** Conversation whose analysis dialog is open (owned here, not by the top-bar menu row, which unmounts on close). */
+	const [analysisTarget, setAnalysisTarget] = useState<{ id: string; title?: string } | null>(null);
+	// Switching conversations (or entering a subagent / ACP view) closes the analysis dialog.
+	useEffect(() => {
+		if (!analysisTarget) return;
+		if (viewedSubagentId || viewedAcp || analysisTarget.id !== activeConversationId) setAnalysisTarget(null);
+	}, [analysisTarget, activeConversationId, viewedSubagentId, viewedAcp]);
 	const [bgTaskRunning, setBgTaskRunning] = useState(0);
 	const [toast, setToast] = useState<{ id: number; kind: ToastKind; text: string } | null>(null);
 	/** Reference handed to the chat composer from "引用到对话" (files/folders/line ranges) — new id triggers a token insert. */
@@ -169,7 +178,7 @@ export function App() {
 	/** Request to preview a referenced file in the right sidebar inline preview pane. */
 	const [filePreviewRequest, setFilePreviewRequest] = useState<FilePreviewRequest | null>(null);
 	/** Shared read-only ACP task/chat list (also drives the sidebar section): running ACP chats join shortcuts. */
-	const acpLists = useAcpLists();
+	// ACP chats live directly in `conversations` (`kind === "acp"`), so no separate ACP list polling is needed.
 
 	const conversationsRef = useRef(conversations);
 	conversationsRef.current = conversations;
@@ -199,11 +208,32 @@ export function App() {
 		else if (target.kind === "chat") writeHashRoute({ type: "acp-chat", id: target.id }, replaceUrl);
 	}, []);
 	const openAcpTask = useCallback((taskId: string) => openAcp({ kind: "task", id: taskId }), [openAcp]);
-	const openAcpChat = useCallback(
-		(chatId: string, replace = false) => openAcp({ kind: "chat", id: chatId }, replace),
-		[openAcp],
-	);
-	const newAcpChat = useCallback((agentId: string) => openAcp({ kind: "new", agent: agentId }), [openAcp]);
+	const openAcpChat = useCallback((chatId: string, replace = false) => {
+		// Unified selection: an ACP chat is selected exactly like a main conversation.
+		setMobileDrawer("none");
+		setViewedSubagentId(null);
+		setViewedAcp(null);
+		localStorage.removeItem(storageKey("subagent"));
+		setActiveConversationId(chatId);
+		activeConversationIdRef.current = chatId;
+		setActiveConversationKind("acp");
+		localStorage.setItem(storageKey("conversation"), chatId);
+		writeHashRoute({ type: "conversation", id: chatId }, replace);
+		void api.get<ConversationSummary>(`/api/conversations/${encodeURIComponent(chatId)}`).then((meta) => {
+			if (meta.workspaceId) {
+				setActiveWorkspaceId(meta.workspaceId);
+				localStorage.setItem(storageKey("workspace"), meta.workspaceId);
+			}
+			setConversations((prev) => (prev.some((c) => c.id === meta.id) ? prev : [meta, ...prev]));
+		}).catch(() => {});
+	}, []);
+	const newAcpChat = useCallback((agentId: string) => {
+		setActiveConversationId(null);
+		activeConversationIdRef.current = null;
+		setActiveConversationKind(null);
+		localStorage.removeItem(storageKey("conversation"));
+		openAcp({ kind: "new", agent: agentId });
+	}, [openAcp]);
 	useEffect(() => {
 		if (!mobileDrawer || mobileDrawer === "none") return;
 		const prevOverflow = document.body.style.overflow;
@@ -425,7 +455,7 @@ export function App() {
 				const results = await Promise.all(
 					targets.map((id, index) =>
 						api.get<ConversationSummary[]>(
-							`/api/conversations?workspaceId=${encodeURIComponent(id)}&limit=${limits[index]}`,
+							`/api/conversations?workspaceId=${encodeURIComponent(id)}&limit=${limits[index]}&kind=all`,
 						),
 					),
 				);
@@ -486,7 +516,7 @@ export function App() {
 	const openArchiveConversations = useCallback(async () => {
 		setArchiveOpen(true);
 		try {
-			const list = await api.get<ConversationSummary[]>("/api/conversations");
+			const list = await api.get<ConversationSummary[]>("/api/conversations?kind=all");
 			setArchiveConversations(list);
 		} catch (err) {
 			notify(`读取归档对话失败：${errorText(err)}`, "error");
@@ -563,7 +593,18 @@ export function App() {
 
 	const selectConversation = useCallback((id: string, replaceUrl = false) => {
 		setMobileDrawer("none");
-		socket.subscribe(id);
+		setActiveConversationKind(conversationsRef.current.find((c) => c.id === id)?.kind === "acp" ? "acp" : null);
+		const known = conversationsRef.current.find((c) => c.id === id);
+		if (!known) {
+			void api.get<ConversationSummary>(`/api/conversations/${encodeURIComponent(id)}`).then((meta) => {
+				setActiveConversationKind(meta.kind === "acp" ? "acp" : "main");
+				setConversations((prev) => (prev.some((c) => c.id === meta.id) ? prev : [meta, ...prev]));
+				if (meta.workspaceId) {
+					setActiveWorkspaceId(meta.workspaceId);
+					localStorage.setItem(storageKey("workspace"), meta.workspaceId);
+				}
+			}).catch(() => {});
+		}
 		setActiveConversationId(id);
 		setViewedSubagentId(null);
 		setViewedAcp(null);
@@ -582,6 +623,7 @@ export function App() {
 	const newChat = useCallback((replaceUrl = false) => {
 		setMobileDrawer("none");
 		setActiveConversationId(null);
+		setActiveConversationKind(null);
 		setViewedSubagentId(null);
 		setViewedAcp(null);
 		localStorage.removeItem(storageKey("conversation"));
@@ -705,7 +747,9 @@ export function App() {
 			model: activeModel,
 			...(permission ? { permission } : {}),
 		});
-		socket.subscribe(conv.id);
+			socket.subscribe(conv.id);
+		setActiveConversationKind("main");
+		setViewedAcp(null);
 		setActiveConversationId(conv.id);
 		localStorage.setItem(storageKey("conversation"), conv.id);
 		void refreshConversations();
@@ -731,6 +775,7 @@ export function App() {
 				socket.unsubscribe(id);
 				localStorage.removeItem(storageKey("conversation"));
 				setActiveConversationId((prev) => (prev === id ? null : prev));
+				if (activeConversationIdRef.current === id || activeConversationId === id) setActiveConversationKind(null);
 				clearRecentDone(id);
 				await refreshConversations();
 				notify("对话已彻底删除", "info");
@@ -927,20 +972,18 @@ export function App() {
 		const targets = collectRunningConversationTargets({
 			workspaces,
 			conversations,
-			activeConversationId,
-			activeStreaming: streaming,
-			acpChats: acpLists.chats,
+			activeConversationId: viewedAcp || viewedSubagentId ? null : activeConversationId,
+			activeStreaming: !activeIsAcp && streaming,
 		});
 		const current =
-			viewedAcp?.kind === "chat"
-				? { kind: "acpChat" as const, id: viewedAcp.id }
-				: !viewedAcp && !viewedSubagentId && activeConversationId
-					? { kind: "conversation" as const, id: activeConversationId }
-					: null;
+			!viewedAcp && !viewedSubagentId && activeConversationId
+				? activeIsAcp
+					? { kind: "acpChat" as const, id: activeConversationId }
+					: { kind: "conversation" as const, id: activeConversationId }
+				: null;
 		const target = pickRunningSwitchTarget(targets, current, direction);
 		if (!target) return false;
-		if (target.kind === "acpChat") openAcpChat(target.id);
-		else selectConversation(target.id);
+		selectConversation(target.id);
 		return true;
 	};
 
@@ -1014,8 +1057,8 @@ export function App() {
 			try {
 				const initialWs = initialWorkspaceIdRef.current;
 				const listUrl = initialWs
-					? `/api/conversations?workspaceId=${encodeURIComponent(initialWs)}&limit=${CONVERSATION_PAGE_SIZE}`
-					: `/api/conversations?limit=${CONVERSATION_PAGE_SIZE}`;
+					? `/api/conversations?workspaceId=${encodeURIComponent(initialWs)}&limit=${CONVERSATION_PAGE_SIZE}&kind=all`
+					: `/api/conversations?limit=${CONVERSATION_PAGE_SIZE}&kind=all`;
 				const list = await api.get<ConversationSummary[]>(listUrl);
 				if (cancelled) return;
 				setConversations(list);
@@ -1026,7 +1069,7 @@ export function App() {
 						return;
 					}
 					if (hashRoute.type === "acp-chat") {
-						openAcp({ kind: "chat", id: hashRoute.id }, true);
+						openAcpChat(hashRoute.id, true);
 						return;
 					}
 					if (hashRoute.type === "subagent") {
@@ -1057,6 +1100,7 @@ export function App() {
 								setActiveWorkspaceId(targetConv.workspaceId);
 								localStorage.setItem(storageKey("workspace"), targetConv.workspaceId);
 							}
+							setActiveConversationKind(targetConv.kind === "acp" ? "acp" : "main");
 							setConversations((prev) =>
 								prev.some((c) => c.id === targetConv.id) ? prev : [...prev, targetConv],
 							);
@@ -1096,6 +1140,7 @@ export function App() {
 					: undefined;
 				if (cancelled) return;
 				if (savedConv && !savedConv.archivedAt) {
+					setActiveConversationKind(savedConv.kind === "acp" ? "acp" : "main");
 					setConversations((prev) => (prev.some((c) => c.id === savedConv.id) ? prev : [...prev, savedConv]));
 					socket.subscribe(savedConv.id);
 					setActiveConversationId(savedConv.id);
@@ -1124,7 +1169,7 @@ export function App() {
 			} else if (route.type === "acp-task") {
 				openAcp({ kind: "task", id: route.id }, true);
 			} else if (route.type === "acp-chat") {
-				openAcp({ kind: "chat", id: route.id }, true);
+				if (activeConversationIdRef.current !== route.id) selectConversation(route.id, true);
 			} else if (route.type === "subagent") {
 				const run = allSubagents.find((r) => r.id === route.id);
 				if (run) {
@@ -1158,6 +1203,12 @@ export function App() {
 		},
 		[refreshConversations],
 	);
+
+	useEffect(() => {
+		const onAcpChanged = () => void refreshLoadedConversations(true);
+		window.addEventListener("app-acp-changed", onAcpChanged);
+		return () => window.removeEventListener("app-acp-changed", onAcpChanged);
+	}, [refreshLoadedConversations]);
 
 	// Keep the sidebar fresh for background subagents and running state of non-active conversations.
 	useEffect(() => {
@@ -1258,7 +1309,18 @@ export function App() {
 	}, [activeWorkspace?.name]);
 
 	// ---- UI slots: assembled from per-slot feature modules (topbar.primary + bottombar) ----
-	const slotEntries = useMemo<SlotEntry[]>(
+	const activeConversationSummary = useMemo(
+		() => conversations.find((c) => c.id === activeConversationId),
+		[conversations, activeConversationId],
+	);
+	const activeIsAcp = Boolean(
+		!viewedAcp &&
+		!viewedSubagentId &&
+		activeConversationId &&
+		(activeConversationSummary ? activeConversationSummary.kind === "acp" : activeConversationKind === "acp"),
+	);
+
+	const slotEntries = useMemo(
 		() => [
 			...topBarSlotEntries({
 				leftCollapsed: isMobile ? mobileDrawer !== "left" : leftCollapsed,
@@ -1272,13 +1334,16 @@ export function App() {
 					setMobileDrawer("none");
 					newChat();
 				},
+				conversationId: viewedSubagentId || viewedAcp || activeIsAcp ? null : activeConversationId,
+				conversationTitle: conversations.find((c) => c.id === activeConversationId)?.title,
+				onOpenAnalysis: (id, title) => setAnalysisTarget({ id, title }),
 			}),
 			...bottomBarSlotEntries({
 				wsConnected,
 				streaming,
 				display,
 				onApplyDisplay: applyDisplay,
-				stats: viewedSubagentId || viewedAcp ? EMPTY_SESSION_STATS : sessionStats,
+				stats: viewedSubagentId || viewedAcp || activeIsAcp ? EMPTY_SESSION_STATS : sessionStats,
 			}),
 		],
 		[
@@ -1298,6 +1363,9 @@ export function App() {
 			sessionStats,
 			viewedSubagentId,
 			viewedAcp,
+			activeIsAcp,
+			activeConversationId,
+			conversations,
 		],
 	);
 
@@ -1362,9 +1430,6 @@ export function App() {
 						autoOpen={autoOpen}
 						onOpenArchive={() => void openArchiveConversations()}
 						archiveOpen={archiveOpen}
-						activeAcp={viewedAcp}
-						onOpenAcpTask={openAcpTask}
-						onOpenAcpChat={openAcpChat}
 						onNewAcpChat={newAcpChat}
 						onOpenSettings={() => openSettings(isMobile ? undefined : "prompts")}
 						settingsOpen={settingsOpen}
@@ -1381,7 +1446,7 @@ export function App() {
 						onDeleteSubagent={(run) => void deleteSubagent(run)}
 						onDeleteSubagents={(conversationId) => void deleteAllSubagents(conversationId)}
 						activeSubagentId={viewedSubagentId}
-						activeStreaming={streaming}
+						activeStreaming={!activeIsAcp && streaming}
 						recentDoneIds={recentDoneIds}
 					/>
 					</div>
@@ -1391,14 +1456,14 @@ export function App() {
 					<main className="main">
 						<div
 							style={{
-								display: viewedSubagentId || viewedAcp ? "none" : "flex",
+								display: viewedSubagentId || viewedAcp || activeIsAcp ? "none" : "flex",
 								flex: 1,
 								minHeight: 0,
 								flexDirection: "column",
 							}}
 						>
 							<ChatView
-								conversationId={activeConversationId}
+								conversationId={activeIsAcp ? null : activeConversationId}
 								workspace={activeWorkspace}
 								activeModel={activeModel}
 								models={magpie?.models ?? []}
@@ -1447,14 +1512,29 @@ export function App() {
 						{viewedAcp?.kind === "task" && (
 							<AcpConversationView taskId={viewedAcp.id} onSelectTask={openAcpTask} onBack={closeAcp} />
 						)}
-						{viewedAcp && viewedAcp.kind !== "task" && (
+						{viewedAcp?.kind === "new" && (
 							<AcpChatView
-								key={viewedAcp.kind === "chat" ? viewedAcp.id : `new:${viewedAcp.agent}`}
-								chatId={viewedAcp.kind === "chat" ? viewedAcp.id : null}
-								newAgent={viewedAcp.kind === "new" ? viewedAcp.agent : undefined}
-								defaultCwd={viewedAcp.kind === "new" ? activeWorkspace?.path : undefined}
-								onOpenChat={openAcpChat}
+								key={`new:${viewedAcp.agent}`}
+								chatId={null}
+								newAgent={viewedAcp.agent}
+								defaultCwd={activeWorkspace?.path}
+								workspaceId={activeWorkspace?.id}
+								onOpenChat={(createdId, replace) => {
+									setViewedAcp(null);
+									openAcpChat(createdId, replace);
+									void refreshConversations(false, [activeWorkspace?.id ?? ""]).then(() => {
+										void refreshConversations(true, [activeWorkspace?.id ?? ""]);
+									});
+								}}
 								onBack={closeAcp}
+							/>
+						)}
+						{activeIsAcp && activeConversationId && (
+							<AcpChatView
+								key={activeConversationId}
+								chatId={activeConversationId}
+								onOpenChat={openAcpChat}
+								onBack={() => newChat()}
 							/>
 						)}
 					</main>
@@ -1544,6 +1624,13 @@ export function App() {
 							const run = allSubagents.find((item) => item.id === id);
 							if (run) void deleteSubagent(run);
 						}}
+					/>
+				)}
+				{analysisTarget && (
+					<ConversationAnalysisModal
+						conversationId={analysisTarget.id}
+						conversationTitle={analysisTarget.title}
+						onClose={() => setAnalysisTarget(null)}
 					/>
 				)}
 				{importOpen && (

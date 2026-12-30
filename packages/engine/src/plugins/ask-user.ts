@@ -4,13 +4,11 @@ import { textResult } from "../runtime/tool-registry.js";
 
 export interface AskUserQuestionOption {
 	readonly label: string;
-	readonly description?: string;
 }
 
 export interface AskUserQuestionItem {
 	readonly id: string;
 	readonly question: string;
-	readonly header?: string;
 	readonly options?: readonly AskUserQuestionOption[];
 	readonly multiSelect?: boolean;
 	/** When true (default), the UI also offers a free-text "其他" answer. */
@@ -57,15 +55,11 @@ function normalizeQuestions(raw: unknown): AskUserQuestionItem[] {
 			const label = String(o.label ?? "").trim();
 			if (!label || seenLabels.has(label)) continue;
 			seenLabels.add(label);
-			options.push({
-				label,
-				...(typeof o.description === "string" && o.description.trim() ? { description: o.description.trim() } : {}),
-			});
+			options.push({ label });
 		}
 		out.push({
 			id,
 			question,
-			...(typeof item.header === "string" && item.header.trim() ? { header: item.header.trim() } : {}),
 			...(options.length > 0 ? { options } : {}),
 			...(item.multiSelect === true ? { multiSelect: true } : {}),
 			...(item.allowCustom === false ? { allowCustom: false } : { allowCustom: true }),
@@ -104,7 +98,6 @@ export function createAskUserPlugin(options: AskUserPluginOptions): PluginDef {
 									type: "object",
 									properties: {
 										id: { type: "string" },
-										header: { type: "string" },
 										question: { type: "string" },
 										multiSelect: { type: "boolean" },
 										allowCustom: { type: "boolean" },
@@ -114,7 +107,6 @@ export function createAskUserPlugin(options: AskUserPluginOptions): PluginDef {
 												type: "object",
 												properties: {
 													label: { type: "string" },
-													description: { type: "string" },
 												},
 												required: ["label"],
 											},

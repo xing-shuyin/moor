@@ -884,8 +884,8 @@ export class AutoRunner {
 				{
 					question: `冻结的验收工件/冻结闭包文件被修改：${files.join(", ")}。宿主检查会在临时副本用宿主快照还原这些文件，并检测影子中的修改。`,
 					options: [
-						{ id: "keep_frozen", label: "还原为宿主冻结版本并继续", reversible: true, description: "把被改的验收工件/闭包文件恢复为确认时快照的内容；执行者的其它改动保留" },
-						{ id: "accept", label: "接受修改并刷新快照", reversible: false, description: "认可新版本并更新宿主 bundle/冻结快照（会写入事件日志）" },
+						{ id: "keep_frozen", label: "还原为宿主冻结版本并继续", reversible: true },
+						{ id: "accept", label: "接受修改并刷新快照", reversible: false },
 						{ id: "stop", label: "停止运行", reversible: false },
 					],
 					blocking: true,
@@ -1261,8 +1261,8 @@ export class AutoRunner {
 				{
 					question: `运行前预检未通过（${report.blocking.length} 项阻塞）：\n${lines.join("\n")}\n\n请先修复环境/检查定义，然后选「重新预检」；若确认是已知基线问题且可以带病运行，可选「忽略并继续」（写入事件与报告 caveat）。`,
 					options: [
-						{ id: "retry", label: "已修复，重新预检", reversible: true, description: "重新运行基线检查并按结果分类；通过后才进入执行迭代" },
-						{ id: "waive", label: "忽略并继续（记入报告）", reversible: true, description: "将当前阻塞项记为已豁免（写入事件日志与交付 caveat）" },
+						{ id: "retry", label: "已修复，重新预检", reversible: true },
+						{ id: "waive", label: "忽略并继续（记入报告）", reversible: true },
 						{ id: "stop", label: "停止运行", reversible: false },
 					],
 					blocking: true,
@@ -1408,8 +1408,8 @@ export class AutoRunner {
 					{
 						question: `阶段「${current.def.title}」连续 ${STAGNANT_STREAK} 次迭代无改善，且失败属于环境/协议/配置或 keep-green 基线类问题（执行者改代码无法解决）：\n${lines.join("\n")}\n\n请修复环境/检查后重新预检（继续当前阶段），或忽略该检查继续（记入报告 caveat）。`,
 						options: [
-							{ id: "retry", label: "已修复，继续当前阶段", reversible: true, description: "继续迭代并重新运行当前阶段检查" },
-							{ id: "waive", label: "忽略该检查并继续（记入报告）", reversible: true, description: "把阻塞检查记为已豁免，不再参与阶段门/交付门" },
+							{ id: "retry", label: "已修复，继续当前阶段", reversible: true },
+							{ id: "waive", label: "忽略该检查并继续（记入报告）", reversible: true },
 							{ id: "stop", label: "停止运行", reversible: false },
 						],
 						blocking: true,
@@ -1939,7 +1939,6 @@ export class AutoRunner {
 											{
 												id: "apply_amendment",
 												label: `采纳审计修订并继续（${amendment.summary}）`,
-												description: "按审计建议更新章程检查/约束（charterRev+1），重置本阶段审计计数后继续迭代",
 												reversible: true,
 											},
 										]
@@ -1976,7 +1975,6 @@ export class AutoRunner {
 									{
 										id: "apply_amendment",
 										label: `采纳审计修订并继续（${needsHumanAmendment.summary}）`,
-										description: "按审计建议更新章程检查/约束（charterRev+1）后继续迭代",
 										reversible: true,
 									},
 								]
@@ -2083,13 +2081,8 @@ export class AutoRunner {
 				{
 					question: `阶段 ${current.def.id}「${current.def.title}」已完成（审计 met，验收检查文件已冻结）。是否继续下一阶段${next ? ` ${next.id}「${next.title}」` : ""}？`,
 					options: [
-						{
-							id: "continue",
-							label: "确认并继续下一阶段",
-							description: "按章程进入下一阶段；本阶段已冻结的验收检查不会被改动",
-							reversible: false,
-						},
-						{ id: "stop", label: "停止运行", description: "停止后续阶段；已完成的阶段保持完成", reversible: false },
+						{ id: "continue", label: "确认并继续下一阶段", reversible: false },
+						{ id: "stop", label: "停止运行", reversible: false },
 					],
 					blocking: true,
 				},

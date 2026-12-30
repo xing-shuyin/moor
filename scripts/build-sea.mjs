@@ -9,13 +9,13 @@
  *
  * Options:
  *   --skip-web-build   Reuse existing apps/web/dist
- *   --out-dir <dir>    Output directory (default: dist-sea)
+ *   --out-dir <dir>    Output directory (default: dist)
  *   --skip-smoke       Do not execute smoke check on current-platform binary
  *   --node-version vX  Node runtime version to download for foreign targets (default: current process version)
  *
  * Output:
- *   dist-sea/moor-<platform>-<arch>[.exe]
- *   dist-sea/SHA256SUMS
+ *   dist/moor-<platform>-<arch>[.exe]
+ *   dist/SHA256SUMS
  *
  * Cross-building notes:
  *   postject is pure JS/WASM and injects blobs into ELF/Mach-O/PE regardless of host OS.
@@ -46,7 +46,7 @@ const TARGET_MATRIX = [
 function parseArgs(argv) {
 	const opts = {
 		skipWebBuild: false,
-		outDir: path.join(ROOT, "dist-sea"),
+		outDir: path.join(ROOT, "dist"),
 		skipSmoke: false,
 		allPlatforms: false,
 		targets: null,

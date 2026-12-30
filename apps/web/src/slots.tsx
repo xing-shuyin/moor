@@ -6,6 +6,7 @@ import { createContext, Fragment, useContext, type ReactNode } from "react";
  */
 export type SlotName =
 	| "topbar.primary"
+	| "topbar.menu"
 	| "bottombar"
 	| "composer.actions"
 	| "message.actions"

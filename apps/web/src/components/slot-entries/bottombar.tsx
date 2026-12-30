@@ -14,7 +14,8 @@ export interface BottomBarSlotParams {
 	readonly stats: SessionStats;
 }
 
-/** Contributions for the `bottombar` slot: connection, generating state, display mode menu and live stats. */
+/** Contributions for the `bottombar` slot: connection, generating state, display mode menu and live stats.
+ *  Conversation analysis and plugin entries live in the top-bar "more" menu (`topbar.menu`), not here. */
 export function bottomBarSlotEntries(params: BottomBarSlotParams): SlotEntry[] {
 	const { wsConnected, streaming, display, onApplyDisplay, stats } = params;
 	return [

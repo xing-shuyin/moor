@@ -41,7 +41,7 @@ export const ACP_EXECUTOR_CONTRACT = `## 自动模式 · 执行者角色（ACP A
 {"handover":{"status":"continue|milestone_ready|blocked","summary":"本轮做了什么（≤600字）","decisions":["重要决定"],"nextSteps":["下一步"],"openQuestions":["待确认问题"]}}
 \`\`\`
 - status 语义：\`continue\` 还有工作未做完；\`milestone_ready\` 你认为当前阶段检查已全部通过；\`blocked\` 需要人工决定。
-- 如需人工裁决，可在同一 JSON 对象里加入 \`"question": {"question":"……","options":[{"id":"...","label":"...","reversible":true,"description":"..."}],"blocking":true,"defaultOptionId":"..."}\`；非阻塞提问（blocking:false）必须提供 defaultOptionId 指向 reversible 选项。若想让人工选中某个选项时更新章程里的现有检查（例如修正结构性不可达的检查命令），在该选项里加 \`"checkChange": {…完整替换的 AutoCheck 对象，id 必须等于现有检查 id…}\`（仅 blocking:true 且不能是 defaultOptionId）。blocking 省略时：给了 defaultOptionId 视为非阻塞，否则视为阻塞。
+- 如需人工裁决，可在同一 JSON 对象里加入 \`"question": {"question":"……","options":[{"id":"...","label":"...","reversible":true}],"blocking":true,"defaultOptionId":"..."}\`；非阻塞提问（blocking:false）必须提供 defaultOptionId 指向 reversible 选项。若想让人工选中某个选项时更新章程里的现有检查（例如修正结构性不可达的检查命令），在该选项里加 \`"checkChange": {…完整替换的 AutoCheck 对象，id 必须等于现有检查 id…}\`（仅 blocking:true 且不能是 defaultOptionId）。blocking 省略时：给了 defaultOptionId 视为非阻塞，否则视为阻塞。
 - 工作要收在一致状态：不要留半截改动、不要留脏的临时文件。`;
 
 export const AUDITOR_CONTRACT = `## 自动模式 · 审计者角色（IMPORTANT）
@@ -333,7 +333,7 @@ export function buildExecutorPrompt(input: ExecutorPromptInput): string {
 		`- 本轮时间上限约 ${input.iterationTimeoutMin ?? 60} 分钟；临近上限时宿主会提醒你立即收尾，届时不要再开新的探索，把当前可工作的改动做完并调用 finish_iteration（未完成事项写进 nextSteps）。`,
 		"- 在当前阶段范围内完成一个完整的工作段：直接修改工作区文件并自行验证。",
 		"- 结束时调用 `finish_iteration`：status 用 `milestone_ready` 表示你认为当前阶段验收全部达成，`continue` 表示还有工作未完成，`blocked` 表示被阻塞。",
-		"- 需要人工决定时调用 `raise_question`：有可回退默认值时必须优先 `blocking:false` + `defaultOptionId` 继续；只有必须等人工（例如修改章程里的检查命令/判据、越权或无法安全继续）才用 `blocking:true` 并结束本轮。问题用 1–3 行写清「遇到什么问题 / 关键证据 / 要人决定什么」，选项 label 简短、细节写进 description（会显示在按钮下方）。若某个选项会修改章程检查，在选项里提供 `checkChange`（完整替换的检查对象，id 为现有检查 id）；只把「更新章程」写在 label 里不会生效，宿主也不会自动应用答案。若冻结文件是任务必须修改的仓库自带守卫/测试，在 `checkChange` 里把该检查的 `freeze` 设为 `\"review-on-change\"`（人工选中后宿主会更新章程并重算冻结快照）；不要在选项里只写「解冻/刷新快照」——没有 `checkChange` 的选项只是备注，不会改变宿主状态。不要把已有人工回答的问题再问一遍；先看「人工对问题的回答」和当前章程。",
+		"- 需要人工决定时调用 `raise_question`：有可回退默认值时必须优先 `blocking:false` + `defaultOptionId` 继续；只有必须等人工（例如修改章程里的检查命令/判据、越权或无法安全继续）才用 `blocking:true` 并结束本轮。问题用 1–3 行写清「遇到什么问题 / 关键证据 / 要人决定什么」，选项 label 简短（界面只显示问题和选项文字，没有选项说明，取舍与后果写进问题文本）。若某个选项会修改章程检查，在选项里提供 `checkChange`（完整替换的检查对象，id 为现有检查 id）；只把「更新章程」写在 label 里不会生效，宿主也不会自动应用答案。若冻结文件是任务必须修改的仓库自带守卫/测试，在 `checkChange` 里把该检查的 `freeze` 设为 `\"review-on-change\"`（人工选中后宿主会更新章程并重算冻结快照）；不要在选项里只写「解冻/刷新快照」——没有 `checkChange` 的选项只是备注，不会改变宿主状态。不要把已有人工回答的问题再问一遍；先看「人工对问题的回答」和当前章程。",
 		...(process.platform === "win32"
 			? [
 					"- Windows 环境提示：在 bash 里丢弃输出请用 `/dev/null`（如 `2>/dev/null`）；不要写 `> nul` / `2>nul`，MSYS bash 会把它创建成名为 `nul` 的真实文件（git 无法索引，其它工具也容易踩到）。",

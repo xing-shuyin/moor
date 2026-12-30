@@ -475,3 +475,44 @@ describe("AgentSession.continueTurn", () => {
 		}
 	});
 });
+
+describe("AgentSession steer withdrawal", () => {
+	it("removes only unconsumed steers by object reference and emits steer_drained once consumed", async () => {
+		const releaseTool = () => {};
+		const h = await createHarness({
+			scripts: [
+				toolUseStep([{ callId: "c1", name: "echo", args: {} }]),
+				finalStep("done"),
+			],
+			settings: { softCapTokens: 950, modelCompactionEnabled: false, keepRecent: 1 },
+		});
+		try {
+			expect(h.session.enqueueSteer("early")).toBeNull();
+			const keepMsg = h.session.submit("start", "prompt");
+			// startTurn flips phase synchronously before its first await
+			expect(h.session.currentPhase).toBe("running");
+			const withdrawn = h.session.enqueueSteer("withdraw me");
+			const kept = h.session.enqueueSteer("keep me");
+			expect(withdrawn).not.toBeNull();
+			expect(kept).not.toBeNull();
+			const drained: CoreMessage[][] = [];
+			h.session.ctx.on("session:steer_drained", (payload) => {
+				drained.push([...payload.messages]);
+			});
+			expect(h.session.removeSteer(withdrawn!)).toBe(true);
+			expect(h.session.removeSteer(withdrawn!)).toBe(false);
+			releaseTool();
+			await keepMsg;
+			expect(drained.flat()).toContain(kept);
+			expect(drained.flat()).not.toContain(withdrawn);
+			const allUserText = h.requests.at(-1)!.messages
+				.filter((m) => m.role === "user")
+				.map((m) => (typeof m.content === "string" ? m.content : m.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("")));
+			expect(allUserText.join("\n")).toContain("keep me");
+			expect(allUserText.join("\n")).not.toContain("withdraw me");
+		} finally {
+			releaseTool();
+			await h.dispose();
+		}
+	});
+});

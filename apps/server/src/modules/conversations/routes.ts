@@ -4,10 +4,14 @@ import { handle, param } from "../../http/handle.js";
 import { badRequest } from "../../infra/errors.js";
 import type { ConversationsService } from "./service.js";
 
-/** Optional liveness probe (ChatRuntime.isBusy) so the sidebar can show running status for every conversation. */
+/** Optional liveness probe (ChatRuntime.isBusy / ACP running check) and ACP metadata sync hooks. */
 export interface ConversationRouteDeps {
 	readonly isBusy?: (conversationId: string) => boolean;
 	readonly wasInterrupted?: (conversationId: string) => boolean;
+	/** Called after host-side title rename so in-memory ACP ledgers stay in sync. */
+	readonly onRenamed?: (conversationId: string, title: string) => void;
+	/** Called after host-side workspace binding changes. */
+	readonly onWorkspaceChanged?: (conversationId: string, workspaceId: string) => void;
 }
 
 function parseImageIndex(raw: string): number {
@@ -37,10 +41,13 @@ export function registerConversationRoutes(app: Express, conversations: Conversa
 		const workspaceId = typeof req.query.workspaceId === "string" && req.query.workspaceId ? req.query.workspaceId : undefined;
 		const limit = req.query.limit !== undefined ? parseLimit(req.query.limit, 5) : undefined;
 		const excludeArchived = req.query.excludeArchived === "1" || workspaceId !== undefined;
+		// Default stays engine-only for backwards compatibility; sidebar passes `kind=all` for mixed lists.
+		const kindParam = req.query.kind === "all" || req.query.kind === "acp" ? req.query.kind : "main";
 		const list = await conversations.list({
 			...(workspaceId ? { workspaceId } : {}),
 			...(limit !== undefined ? { limit } : {}),
 			...(excludeArchived ? { excludeArchived } : {}),
+			kind: kindParam,
 		});
 		if (!deps.isBusy) return list;
 		return list.map((c) => ({ ...c, running: deps.isBusy!(c.id) }));
@@ -50,6 +57,21 @@ export function registerConversationRoutes(app: Express, conversations: Conversa
 
 	app.get("/api/conversations/:id", handle(async (req) => {
 		const id = param(req, "id");
+		const meta = await conversations.require(id);
+		if (meta.kind === "acp") {
+			const running = deps.isBusy ? deps.isBusy(id) : false;
+			return {
+				...meta,
+				messages: [],
+				entries: [],
+				preview: "",
+				hasEarlier: false,
+				nextBeforeSeq: null,
+				leafId: null,
+				stats: null,
+				running,
+			};
+		}
 		const includeEntries = req.query.includeEntries === "1" || req.query.slim !== undefined;
 		if (includeEntries) {
 			const page = conversations.getDetailPage(id, {
@@ -60,7 +82,6 @@ export function registerConversationRoutes(app: Express, conversations: Conversa
 			if (!deps.isBusy) return payload;
 			return { ...payload, running: deps.isBusy(page.id) };
 		}
-		const meta = await conversations.require(id);
 		const summary = conversations.getDetailPage(id, { limit: 1 });
 		const payload = {
 			...meta,
@@ -80,7 +101,10 @@ export function registerConversationRoutes(app: Express, conversations: Conversa
 
 	app.get("/api/conversations/:id/entries", handle(async (req) => {
 		const id = param(req, "id");
-		await conversations.require(id);
+		const meta = await conversations.require(id);
+		if (meta.kind === "acp") {
+			return { entries: [], compactions: [], hasEarlier: false, nextBeforeSeq: null, totalEntries: 0, leafId: null, messageCount: 0, preview: "", stats: null };
+		}
 		const page = conversations.transcripts.getEntryPage(id, {
 			limit: parseLimit(req.query.limit),
 			beforeSeq: parseBeforeSeq(req.query.beforeSeq),
@@ -132,9 +156,15 @@ export function registerConversationRoutes(app: Express, conversations: Conversa
 		return { query: q, results };
 	}));
 
-	app.patch("/api/conversations/:id", handle(async (req) =>
-		conversations.update(param(req, "id"), UpdateConversationInput.parse(req.body)),
-	));
+	app.patch("/api/conversations/:id", handle(async (req) => {
+		const id = param(req, "id");
+		const input = UpdateConversationInput.parse(req.body);
+		const updated = await conversations.update(id, input);
+		if (updated.kind === "acp") {
+			if (input.title !== undefined) deps.onRenamed?.(id, updated.title);
+		}
+		return updated;
+	}));
 
 	app.post("/api/conversations/:id/fork", handle(async (req) =>
 		conversations.fork(param(req, "id"), ForkConversationInput.parse(req.body ?? {})),

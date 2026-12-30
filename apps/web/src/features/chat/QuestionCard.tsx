@@ -63,6 +63,8 @@ export interface QuestionCardProps {
 	submitting?: boolean;
 	onSubmit: (answers: QuestionAnswers) => void;
 	onSkip: () => void;
+	/** Re-answer mode: prefill the drafts from the answers that were submitted last time. */
+	initialAnswers?: QuestionAnswers;
 }
 
 interface AnswerDraft {
@@ -72,6 +74,23 @@ interface AnswerDraft {
 
 const EMPTY_DRAFT: AnswerDraft = { selected: [], custom: "" };
 const AUTO_SUBMIT_KEY = storageKey("question-auto-submit-last");
+
+/** Turn stored answers back into drafts: option labels preselect, anything else lands in the "其他" row. */
+function draftsFromAnswers(questions: readonly QuestionItem[], answers?: QuestionAnswers): Record<string, AnswerDraft> {
+	if (!answers) return {};
+	const out: Record<string, AnswerDraft> = {};
+	for (const item of questions) {
+		const value = answers[item.id];
+		if (value === undefined) continue;
+		const values = Array.isArray(value) ? value : [value];
+		const labels = new Set((item.options ?? []).map((option) => option.label));
+		const selected = values.filter((value) => labels.has(value));
+		const custom = item.allowCustom === false ? "" : values.filter((value) => !labels.has(value)).join("，");
+		if (selected.length === 0 && custom.length === 0) continue;
+		out[item.id] = { selected, custom };
+	}
+	return out;
+}
 
 function readAutoSubmitLast(): boolean {
 	try {
@@ -83,13 +102,14 @@ function readAutoSubmitLast(): boolean {
 
 /**
  * Pending `question` tool call in the original project's minimalist wizard style: one question per
- * step, numbered option rows, header tag, collapse / dismiss controls, stepper for multiple questions,
+ * step, numbered option rows, collapse / dismiss controls, stepper for multiple questions,
  * optional free-text "其他" row, auto-advance on single choice, optional auto-submit on the last pick.
+ * The question carries only its text and its option labels — no header tag, no per-option description.
  */
-export function QuestionCard({ interaction, submitting, onSubmit, onSkip }: QuestionCardProps) {
+export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initialAnswers }: QuestionCardProps) {
 	const questions = interaction.questions;
 	const total = questions.length;
-	const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>({});
+	const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>(() => draftsFromAnswers(questions, initialAnswers));
 	const [step, setStep] = useState(0);
 	const [collapsed, setCollapsed] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -97,10 +117,11 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip }: Ques
 
 	// A new pending interaction (even in the same mounted card) starts fresh.
 	useEffect(() => {
-		setDrafts({});
+		setDrafts(draftsFromAnswers(questions, initialAnswers));
 		setStep(0);
 		setError(null);
 		setCollapsed(false);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the interaction identity changes
 	}, [interaction.id]);
 
 	const currentStep = Math.min(step, Math.max(0, total - 1));
@@ -320,10 +341,9 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip }: Ques
 
 			{!collapsed && (
 				<>
-					{(q.header || isMulti) && (
+					{isMulti && (
 						<div className="q-meta-row">
-							{q.header && <span className="q-header-tag">{q.header}</span>}
-							{isMulti && <span className="q-header-tag subtle">可多选</span>}
+							<span className="q-header-tag subtle">可多选</span>
 						</div>
 					)}
 
@@ -347,7 +367,6 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip }: Ques
 										)}
 										<span className="q-opt-body">
 											<span className="q-opt-label">{opt.label}</span>
-											{opt.description && <span className="q-opt-desc">{opt.description}</span>}
 										</span>
 										{isMulti && (
 											<span className={`q-check${active ? " active" : ""}`} aria-hidden="true">

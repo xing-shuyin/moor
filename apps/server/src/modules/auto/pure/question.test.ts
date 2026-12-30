@@ -38,12 +38,22 @@ describe("parseQuestionDraft defaults & checkChange", () => {
 		expect(nonBlockingWithoutDefault.ok).toBe(false);
 	});
 
+	it("keeps only id/label/reversible(/checkChange) on options — a stray description is dropped", () => {
+		const parsed = parseQuestionDraft({
+			question: "可以继续吗？",
+			options: [{ id: "ok", label: "可以", reversible: true, description: "旧字段，应当被丢弃" }],
+			blocking: true,
+		});
+		expect(parsed.ok).toBe(true);
+		if (parsed.ok) expect(parsed.draft.options[0]).toEqual(baseOption);
+	});
+
 	it("accepts checkChange only on blocking options and never as defaultOptionId", () => {
 		const checkChange: AutoCheck = { id: "C1", desc: "新描述", cmd: "npx vitest run --reporter=json", reporter: "json", minTests: 1 };
 		const ok = parseQuestionDraft({
 			question: "更新 C1？",
 			options: [
-				{ id: "fix", label: "更新 C1", description: "改成新的 C1 定义", reversible: true, checkChange },
+				{ id: "fix", label: "更新 C1", reversible: true, checkChange },
 				{ id: "keep", label: "保持现状", reversible: true },
 			],
 			blocking: true,

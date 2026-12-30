@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 13;
 
 /**
  * Versioned schema migrations. Each entry upgrades from version (index) to version (index + 1).
@@ -584,6 +584,67 @@ CREATE INDEX idx_auto_decisions_run ON auto_decisions(run_id, at);
 			db.exec("ALTER TABLE letters ADD COLUMN explicit_reply INTEGER NOT NULL DEFAULT 0");
 		}
 		db.exec("CREATE INDEX IF NOT EXISTS idx_letters_dedupe ON letters(from_conversation_id, to_conversation_id, dedupe_key)");
+	},
+	(db) => {
+		// v12: link delivery observability — when the letter actually reached the target conversation
+		// (steered into its running turn, or when its dedicated turn started).
+		const cols = db.prepare("PRAGMA table_info(letters)").all() as Array<{ name: string }>;
+		if (!cols.some((c) => c.name === "delivered_at")) {
+			db.exec("ALTER TABLE letters ADD COLUMN delivered_at INTEGER");
+		}
+	},
+	(db) => {
+		// v13: ACP chats share conversations metadata/list (kind='acp'); their turns & approvals
+		// live in dedicated child tables keyed by conversations.id (transcript_entries stays engine-only).
+		const cols = db.prepare("PRAGMA table_info(conversations)").all() as Array<{ name: string }>;
+		if (!cols.some((c) => c.name === "kind")) {
+			db.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'main'");
+		}
+		if (!cols.some((c) => c.name === "acp_json")) {
+			db.exec("ALTER TABLE conversations ADD COLUMN acp_json TEXT");
+		}
+		db.exec(`
+CREATE TABLE IF NOT EXISTS acp_turns (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  output TEXT NOT NULL DEFAULT '',
+  thinking TEXT NOT NULL DEFAULT '',
+  tools_json TEXT NOT NULL DEFAULT '[]',
+  plan_json TEXT,
+  usage_json TEXT,
+  events_json TEXT NOT NULL DEFAULT '[]',
+  stop_reason TEXT,
+  error TEXT,
+  result TEXT,
+  reply_to_json TEXT,
+  hops INTEGER,
+  delivery_mode TEXT,
+  created_at INTEGER NOT NULL,
+  started_at INTEGER,
+  finished_at INTEGER,
+  PRIMARY KEY (conversation_id, seq),
+  UNIQUE (conversation_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_acp_turns_chat_id ON acp_turns(conversation_id, id);
+
+CREATE TABLE IF NOT EXISTS acp_approvals (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  tool_call_json TEXT,
+  options_json TEXT NOT NULL DEFAULT '[]',
+  warning TEXT,
+  status TEXT NOT NULL,
+  response_json TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_acp_approvals_chat ON acp_approvals(conversation_id, status, turn_id);
+`);
 	},
 ];
 

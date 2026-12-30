@@ -199,6 +199,15 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 				)}
 			</div>
 			<input ref={tree.fileInputRef} type="file" multiple style={{ display: "none" }} onChange={(e) => void tree.handleUploadPicked(e)} />
+			{/* Fallback for browsers without `showDirectoryPicker`: <input webkitdirectory> yields files only. */}
+			<input
+				ref={tree.folderInputRef}
+				type="file"
+				multiple
+				style={{ display: "none" }}
+				{...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+				onChange={(e) => void tree.handleUploadFolderPicked(e)}
+			/>
 			<ContextMenu state={tree.menu} onClose={tree.closeMenu} />
 		</>
 	);

@@ -10,3 +10,4 @@ export {
 	type AcpMagpieModel,
 } from "./service.js";
 export { registerAcpChatRoutes } from "./routes.js";
+export { SqliteAcpChatStore } from "./store.js";

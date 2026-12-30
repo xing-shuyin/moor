@@ -1,14 +1,24 @@
 import type { Express, Request } from "express";
+import { CreateAcpConversationInput } from "@app/protocol";
 import { badRequest } from "../../infra/errors.js";
 import { handle, param } from "../../http/handle.js";
 import { AcpChatService, type AcpChatMagpieBridge, type AcpChatSource } from "./service.js";
+import type { SqliteAcpChatStore } from "./store.js";
 
 const CHAT_LIMIT_MAX = 500;
 
 function parseLimit(raw: unknown, fallback = 100): number {
-	const value = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : Number.NaN;
+	if (raw === undefined || raw === "") return fallback;
+	const value = Number(raw);
 	if (!Number.isFinite(value)) return fallback;
 	return Math.min(Math.max(Math.floor(value), 1), CHAT_LIMIT_MAX);
+}
+
+function parseBeforeSeq(raw: unknown): number | null {
+	if (raw === undefined || raw === "") return null;
+	const value = Number(raw);
+	if (!Number.isFinite(value) || value <= 0) throw badRequest("Invalid beforeSeq");
+	return Math.floor(value);
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -38,11 +48,16 @@ function optionalBoolean(body: Record<string, unknown>, key: string): boolean | 
 }
 
 /**
- * Independent ACP chat API (create / follow-up / cancel / approvals + agent list).
- * Wired only to AcpComponent; the main App conversation engine and event bus are not involved.
+ * ACP chat API (create / follow-up / cancel / approvals + paginated turns).
+ * `store` is supplied by the server composition root so ACP rows persist into `conversations` (kind='acp').
  */
-export function registerAcpChatRoutes(app: Express, acp: AcpChatSource, magpie?: AcpChatMagpieBridge): void {
-	const chat = new AcpChatService(acp, magpie);
+export function registerAcpChatRoutes(
+	app: Express,
+	acp: AcpChatSource,
+	magpie?: AcpChatMagpieBridge,
+	store?: SqliteAcpChatStore,
+): void {
+	const chat = new AcpChatService(acp, magpie, store);
 
 	app.get(
 		"/api/acp/agents",
@@ -74,17 +89,31 @@ export function registerAcpChatRoutes(app: Express, acp: AcpChatSource, magpie?:
 		handle(async (req) => chat.get(param(req, "id"))),
 	);
 
+	app.get(
+		"/api/acp/chats/:id/turns",
+		handle(async (req) =>
+			chat.turnsPage(param(req, "id"), {
+				limit: parseLimit(req.query.limit, 20),
+				beforeSeq: parseBeforeSeq(req.query.beforeSeq),
+			}),
+		),
+	);
+
+	app.get(
+		"/api/acp/chats/:id/summary",
+		handle(async (req) => chat.summary(param(req, "id"))),
+	);
+
 	app.post(
 		"/api/acp/chats",
 		handle(async (req, res) => {
-			const body = bodyObject(req);
-			const cwd = optionalString(body, "cwd");
-			const input = {
-				agent: requiredString(body, "agent"),
-				...(optionalString(body, "prompt") !== undefined ? { prompt: optionalString(body, "prompt") } : {}),
-				...(cwd !== undefined ? { cwd } : {}),
-			};
-			const result = await chat.create(input);
+			const parsed = CreateAcpConversationInput.parse(bodyObject(req));
+			const result = await chat.create({
+				agent: parsed.agent,
+				...(parsed.cwd !== undefined ? { cwd: parsed.cwd } : {}),
+				...(parsed.workspaceId !== undefined ? { workspaceId: parsed.workspaceId } : {}),
+				...(parsed.prompt !== undefined ? { prompt: parsed.prompt } : {}),
+			});
 			res.status(201);
 			return result;
 		}),

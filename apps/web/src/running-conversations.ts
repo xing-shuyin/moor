@@ -3,10 +3,8 @@ import type { ConversationSummary, Workspace } from "@app/protocol";
 /**
  * "Running conversation" list used by the next/previous running conversation shortcuts.
  *
- * Targets mirror the sidebar order: independent ACP chats (top ACP section) first, then normal conversations
- * grouped by project in sidebar order, with conversations of removed projects in the trailing "其他" group.
- * Archived projects / conversations are skipped. Subagents and read-only ACP tasks are not top-level
- * conversations and are intentionally excluded.
+ * ACP chats share `ConversationSummary` (`kind === 'acp'`) and live inside their project groups in the
+ * sidebar, so ordering mirrors sidebar groups directly. Read-only ACP tasks are excluded.
  */
 
 export type RunningTargetKind = "conversation" | "acpChat";
@@ -19,39 +17,27 @@ export interface RunningConversationTarget {
 
 export type RunningSwitchDirection = "previous" | "next";
 
-export interface RunningAcpChatLike {
-	id: string;
-	title: string;
-	status: string;
-}
-
 export interface RunningTargetsInput {
 	workspaces: readonly Workspace[];
 	conversations: readonly ConversationSummary[];
-	/** The normal conversation currently selected (if any). */
+	/** The conversation currently selected in the main view (if any). */
 	activeConversationId: string | null;
-	/** True while the active conversation is streaming (immediate, before the server poll catches up). */
+	/** True while the active main conversation is streaming (before server poll catches up). */
 	activeStreaming: boolean;
-	acpChats: readonly RunningAcpChatLike[];
-}
-
-export function isRunningAcpChat(chat: Pick<RunningAcpChatLike, "status">): boolean {
-	return chat.status === "running" || chat.status === "queued";
 }
 
 export function collectRunningConversationTargets(input: RunningTargetsInput): RunningConversationTarget[] {
 	const targets: RunningConversationTarget[] = [];
-	for (const chat of input.acpChats) {
-		if (!isRunningAcpChat(chat)) continue;
-		targets.push({ kind: "acpChat", id: chat.id, title: chat.title.trim() || "ACP 对话" });
-	}
-
 	const visibleWorkspaces = input.workspaces.filter((workspace) => !workspace.archivedAt);
 	const activeConversations = input.conversations.filter((conversation) => !conversation.archivedAt);
 	const isRunning = (conversation: ConversationSummary) =>
 		Boolean(conversation.running) || (conversation.id === input.activeConversationId && input.activeStreaming);
 	const pushConversation = (conversation: ConversationSummary) => {
-		targets.push({ kind: "conversation", id: conversation.id, title: conversation.title || "新对话" });
+		targets.push({
+			kind: conversation.kind === "acp" ? "acpChat" : "conversation",
+			id: conversation.id,
+			title: conversation.title || (conversation.kind === "acp" ? "ACP 对话" : "新对话"),
+		});
 	};
 
 	for (const workspace of visibleWorkspaces) {

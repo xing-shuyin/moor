@@ -1,4 +1,5 @@
 import { basenamePosix, formatPathReference } from "../../format";
+import { parseTextRefs } from "./text-refs";
 
 /**
  * Composer references: files, folders or future reference objects inserted into the chat input as one
@@ -159,6 +160,26 @@ export function serializeEditor(root: HTMLElement): string {
 	const out: string[] = [];
 	for (const child of Array.from(root.childNodes)) serializeNode(child, out);
 	return out.join("");
+}
+
+/** Rebuild ComposerRef objects from `@path` / `@path#L1-3` / `@conv:id` tokens in plain text (e.g. withdrawn queue items). */
+export function composerRefsFromText(text: string): ComposerRef[] {
+	const out: ComposerRef[] = [];
+	const seen = new Set<string>();
+	for (const parsed of parseTextRefs(text)) {
+		const ref =
+			parsed.kind === "conversation"
+				? makeConversationRef(parsed.path.slice(CONVERSATION_REF_PREFIX.length))
+				: parsed.kind === "lines" && parsed.ranges?.length
+					? makeLineRef(parsed.path, parsed.ranges)
+					: makeComposerRef(parsed.path, parsed.kind === "dir" ? "dir" : "file");
+		if (!ref) continue;
+		const key = refKey(ref);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(ref);
+	}
+	return out;
 }
 
 export function refIdsInEditor(root: HTMLElement): Set<string> {

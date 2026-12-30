@@ -356,7 +356,7 @@ export class SchedulesService {
 		if (schedule.reuseConversation && schedule.conversationId) {
 			try {
 				const existing = await this.deps.conversations.require(schedule.conversationId);
-				if (existing.workspaceId === schedule.workspaceId) return existing;
+				if (existing.kind !== "acp" && existing.workspaceId === schedule.workspaceId) return existing;
 			} catch {
 				// Deleted conversation → fall through and create a fresh persistent one.
 			}

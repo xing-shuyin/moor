@@ -41,8 +41,8 @@ describe("buildSessionContextHooks", () => {
 			modelCompactionEnabled: true,
 		});
 		expect(hooks.getContextSettings()).toEqual({
-			softCapTokens: 160_000,
-			nudgeTokens: 120_000,
+			softCapTokens: 170_000,
+			nudgeTokens: 140_000,
 			modelCompactionEnabled: true,
 			keepRecent: DEFAULT_CONTEXT_STRATEGY.keepRecentMessages,
 			autoCompactionInstructions: DEFAULT_CONTEXT_STRATEGY.compactInstructions.trim(),
@@ -69,7 +69,7 @@ describe("buildSessionContextHooks", () => {
 			modelCompactionEnabled: false,
 		});
 		const settings = noNudge.getContextSettings();
-		expect(settings.softCapTokens).toBe(160_000);
+		expect(settings.softCapTokens).toBe(170_000);
 		expect(settings.nudgeTokens).toBeUndefined();
 		expect(settings.modelCompactionEnabled).toBe(false);
 

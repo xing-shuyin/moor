@@ -113,9 +113,9 @@ export function buildCapsuleRenderItems(entries: readonly MessageEntryRef[]): Ca
 /**
  * 进行中（还没写进 assistant entry）的胶囊落在哪里。
  *
- * 落盘顺序见 buildCapsuleRenderItems：思考胶囊跟前面的胶囊并进同一条胶囊流，正文才开始新的一段。
- * 所以正文开始流式输出后，思考胶囊必须继续留在胶囊流末尾；只有这一步正文之后才发起的工具调用
- * 才单独成行显示在正文下方。两者搞反就会出现「正文开始 → 落盘」之间来回跳一次，整段对话上下抖动。
+ * 落盘顺序见 buildCapsuleRenderItems：同一条 assistant entry 里「正文在前、胶囊在后」，所以本步一旦开始
+ * 输出正文，本步的思考胶囊和工具胶囊都要排到正文下方（落盘后它们就在正文下面），否则落盘瞬间整行会跳一下。
+ * 正文还没开始（只有思考 / 工具）时，本步胶囊继续并入末尾那条胶囊流，落盘时它们本来就是并进同一条流的。
  */
 export function placeLiveCapsules<TThinking, TTool>(input: {
 	readonly thinking?: TThinking;
@@ -133,13 +133,16 @@ export function placeLiveCapsules<TThinking, TTool>(input: {
 	readonly rowTools: boolean;
 } {
 	const { thinking, tools, hasText, flowAvailable } = input;
-	const flowTools = hasText ? [] : tools;
+	if (hasText) {
+		// 正文已经开始：本步胶囊一律排到正文下方（思考在前、工具在后，与落盘顺序一致）。
+		return { ...(thinking !== undefined ? { rowThinking: thinking } : {}), rowTools: tools.length > 0 };
+	}
 	const flow =
-		flowAvailable && (thinking !== undefined || flowTools.length > 0)
-			? { ...(thinking !== undefined ? { thinking } : {}), tools: flowTools }
+		flowAvailable && (thinking !== undefined || tools.length > 0)
+			? { ...(thinking !== undefined ? { thinking } : {}), tools }
 			: undefined;
-	if (flow) return { flow, rowTools: hasText && tools.length > 0 };
-	return { rowThinking: thinking, rowTools: tools.length > 0 };
+	if (flow) return { flow, rowTools: false };
+	return { ...(thinking !== undefined ? { rowThinking: thinking } : {}), rowTools: tools.length > 0 };
 }
 
 /** Ids of the last assistant message before each user message (or at the end): the only assistant messages that get fork buttons. */

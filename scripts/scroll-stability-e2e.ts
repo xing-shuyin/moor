@@ -1,138 +1,40 @@
 /**
- * Real-browser scroll stability E2E (Chrome headless + CDP, no extra npm dependencies).
+ * Real-browser scroll stability E2E (真浏览器，走 scripts/e2e-kit：系统 Chrome headless + 原生 CDP)。
  *
  * Seeds a temporary SQLite data dir with a long multi-turn conversation, starts the real server,
  * opens the real built web app in headless Chrome and verifies viewport anchors across:
  *  1. loading an older page above the current reading position (including async height growth above it);
  *  2. growth below the anchor while reading history (streaming / turn end must not pull the viewport);
- *  3. following mode at the bottom (streaming output stays pinned to the bottom).
+ *  3. following mode at the bottom (streaming output stays pinned to the bottom);
+ *  4. quiet fold mode upward pagination keeps the anchor too.
  *
- * Run with: npm run test:scroll
+ * Run with: npm run test:scroll  (or npx tsx scripts/scroll-stability-e2e.ts)
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
 import { openAppDatabase } from "../apps/server/src/infra/db/index.js";
 import { ConversationsService } from "../apps/server/src/modules/conversations/service.js";
 import type { WorkspaceService } from "../apps/server/src/modules/workspaces/index.js";
+import { assert, near, REPO_ROOT, runE2E, sleep } from "./e2e-kit/index.js";
 
-const repoRoot = resolve(import.meta.dirname, "..");
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function assert(condition: unknown, message: string): asserts condition {
-	if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
-}
-
-function near(actual: number, expected: number, tolerance = 2): boolean {
-	return Math.abs(actual - expected) <= tolerance;
-}
-
-async function freePort(): Promise<number> {
-	return new Promise((resolvePort, reject) => {
-		const srv = createServer();
-		srv.listen(0, "127.0.0.1", () => {
-			const addr = srv.address();
-			const port = typeof addr === "object" && addr ? addr.port : 0;
-			srv.close(() => resolvePort(port));
-		});
-		srv.on("error", reject);
-	});
-}
-
-function chromePath(): string {
-	const candidates =
-		process.platform === "win32"
-			? [
-					"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-					"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-					"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-					"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-				]
-			: process.platform === "darwin"
-				? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
-				: ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
-	for (const candidate of candidates) if (existsSync(candidate)) return candidate;
-	throw new Error(`Chrome/Edge not found (looked at: ${candidates.join(", ")})`);
-}
-
-class CdpClient {
-	private nextId = 1;
-	private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
-	readonly events: Array<{ method: string; params?: any }> = [];
-
-	private constructor(private readonly ws: WebSocket) {
-		ws.addEventListener("message", (event) => {
-			const msg = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message?: string }; method?: string; params?: unknown };
-			if (typeof msg.id !== "number") {
-				if (msg.method) this.events.push({ method: msg.method, params: msg.params });
-				return;
-			}
-			const waiter = this.pending.get(msg.id);
-			if (!waiter) return;
-			this.pending.delete(msg.id);
-			if (msg.error) waiter.reject(new Error(msg.error.message ?? "CDP error"));
-			else waiter.resolve(msg.result);
-		});
-		ws.addEventListener("close", () => {
-			for (const waiter of this.pending.values()) waiter.reject(new Error("CDP socket closed"));
-			this.pending.clear();
-		});
+/**
+ * 跟随底部的平滑滚动与锚点补偿都在 rAF 内渐进收敛：等数值稳定后再断言，
+ * 否则会把指数缓动的尾巴（动画中间帧）误判成「没有钉住」的回归。
+ */
+async function settleValue(read: () => Promise<number>, label: string, timeoutMs = 2_500): Promise<number> {
+	let previous = await read();
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		await sleep(80);
+		const next = await read();
+		if (Math.abs(next - previous) < 0.5) return next;
+		previous = next;
 	}
-
-	static async connect(url: string): Promise<CdpClient> {
-		const ws = new WebSocket(url);
-		await new Promise<void>((resolveOpen, reject) => {
-			ws.addEventListener("open", () => resolveOpen(), { once: true });
-			ws.addEventListener("error", () => reject(new Error(`Failed to connect to ${url}`)), { once: true });
-		});
-		return new CdpClient(ws);
-	}
-
-	send(method: string, params: Record<string, unknown> = {}): Promise<any> {
-		const id = this.nextId++;
-		return new Promise((resolveCall, rejectCall) => {
-			this.pending.set(id, { resolve: resolveCall, reject: rejectCall });
-			this.ws.send(JSON.stringify({ id, method, params }));
-		});
-	}
-
-	async evaluate<T>(expression: string): Promise<T> {
-		const result = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-		if (result?.exceptionDetails) {
-			throw new Error(`Page evaluation failed: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
-		}
-		return result?.result?.value as T;
-	}
-
-	async waitFor<T>(expression: string, timeoutMs = 10_000, label = expression): Promise<T> {
-		const deadline = Date.now() + timeoutMs;
-		let lastError: unknown;
-		while (Date.now() < deadline) {
-			try {
-				const value = await this.evaluate<T>(expression);
-				if (value) return value;
-			} catch (error) {
-				lastError = error;
-			}
-			await sleep(80);
-		}
-		throw new Error(`Timed out waiting for ${label}: ${lastError instanceof Error ? lastError.message : ""}`);
-	}
-
-	close(): void {
-		try {
-			this.ws.close();
-		} catch {}
-	}
+	throw new Error(`Value never settled: ${label} (last=${previous})`);
 }
 
 async function seedConversation(dataDir: string): Promise<{ conversationId: string }> {
 	const { db } = openAppDatabase(dataDir);
 	const workspaces = {
-		getRecord: async () => ({ id: "ws_roll", name: "roll", kind: "local", path: repoRoot, createdAt: 1 }),
+		getRecord: async () => ({ id: "ws_roll", name: "roll", kind: "local", path: REPO_ROOT, createdAt: 1 }),
 	} as unknown as WorkspaceService;
 	const conversations = new ConversationsService(db, workspaces);
 	const conv = await conversations.create({ title: "滚动稳定性测试", workspaceId: "ws_roll", model: null });
@@ -194,101 +96,22 @@ async function seedConversation(dataDir: string): Promise<{ conversationId: stri
 	return { conversationId: conv.id };
 }
 
-async function main(): Promise<void> {
-	const tempRoot = await mkdtemp(join(tmpdir(), "app-scroll-e2e-"));
-	const dataDir = join(tempRoot, "data");
-	await mkdir(dataDir, { recursive: true });
-	const profileDir = join(tempRoot, "chrome-profile");
-	await mkdir(profileDir, { recursive: true });
+let seeded: { conversationId: string } | undefined;
 
-	let server: ChildProcess | null = null;
-	let chrome: ChildProcess | null = null;
-	let cdp: CdpClient | null = null;
-
-	try {
-		const { conversationId } = await seedConversation(dataDir);
-		const port = await freePort();
-		const cdpPort = await freePort();
-		const baseUrl = `http://127.0.0.1:${port}`;
-
-		server = spawn(
-			process.execPath,
-			[
-				"--import",
-				"tsx",
-				join(repoRoot, "apps/server/src/main.ts"),
-				"--port",
-				String(port),
-				"--host",
-				"127.0.0.1",
-				"--data-dir",
-				dataDir,
-				"--web-dist",
-				join(repoRoot, "apps/web/dist"),
-			],
-			{ cwd: repoRoot, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${process.env.PATH ?? ""}${delimiter}` } },
-		);
-		let serverLog = "";
-		server.stdout?.on("data", (d) => (serverLog += String(d)));
-		server.stderr?.on("data", (d) => (serverLog += String(d)));
-
-		const healthDeadline = Date.now() + 15_000;
-		let healthy = false;
-		while (Date.now() < healthDeadline) {
-			try {
-				const res = await fetch(`${baseUrl}/api/health`);
-				if (res.ok) {
-					healthy = true;
-					break;
-				}
-			} catch {}
-			await sleep(120);
-		}
-		assert(healthy, `test server failed to start on ${baseUrl}\n${serverLog}`);
-
-		const executable = chromePath();
-		chrome = spawn(
-			executable,
-			[
-				"--headless=new",
-				"--disable-gpu",
-				"--no-sandbox",
-				"--disable-extensions",
-				"--no-first-run",
-				"--no-default-browser-check",
-				"--hide-scrollbars",
-				`--remote-debugging-port=${cdpPort}`,
-				`--user-data-dir=${profileDir}`,
-				"--window-size=1200,800",
-				"about:blank",
-			],
-			{ stdio: "ignore" },
-		);
-
-		const versionDeadline = Date.now() + 15_000;
-		let browserWs = "";
-		while (Date.now() < versionDeadline) {
-			try {
-				const res = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
-				if (res.ok) {
-					const info = (await res.json()) as { webSocketDebuggerUrl?: string };
-					if (info.webSocketDebuggerUrl) {
-						browserWs = info.webSocketDebuggerUrl;
-						break;
-					}
-				}
-			} catch {}
-			await sleep(120);
-		}
-		assert(browserWs, "Chrome headless did not expose CDP");
-		// Create a fresh page target via the browser endpoint.
-		const newTarget = await fetch(`http://127.0.0.1:${cdpPort}/json/new?about:blank`, { method: "PUT" });
-		const target = (await newTarget.json()) as { webSocketDebuggerUrl: string };
-		cdp = await CdpClient.connect(target.webSocketDebuggerUrl);
-		await cdp.send("Page.enable");
-		await cdp.send("Runtime.enable");
-		await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
-
+await runE2E(
+	{
+		label: "scroll",
+		device: "desktop",
+		server: {
+			prepare: async (dataDir) => {
+				seeded = await seedConversation(dataDir);
+			},
+		},
+	},
+	async (e2e) => {
+		const baseUrl = e2e.baseUrl;
+		const cdp = e2e.page.cdp;
+		const { conversationId } = seeded!;
 		// First load establishes the origin, then preselect the seeded conversation and reload.
 		await cdp.send("Page.navigate", { url: baseUrl });
 		await cdp.waitFor(`document.readyState === "complete"`, 10_000, "initial page load");
@@ -362,6 +185,7 @@ async function main(): Promise<void> {
 			"older page loaded",
 		);
 		await sleep(700); // allow async images / rich blocks / layout to settle
+		await settleValue(() => cdp.evaluate<number>(`window.__scrollAnchor.getBoundingClientRect().top`), "anchor top after loading older page");
 		const afterLoad = await cdp.evaluate<{ top: number; scrollTop: number; scrollHeight: number; msgs: number; connected: boolean; anchorText: string }>(
 			`(() => {
 				const s = document.querySelector(".chat-scroll");
@@ -420,20 +244,16 @@ async function main(): Promise<void> {
 		await cdp.evaluate(
 			`(() => { const inner = document.querySelector(".chat-inner"); const d = document.createElement("div"); d.id = "e2e-stream"; d.style.height = "0px"; inner.appendChild(d); window.__stream = d; return true; })()`,
 		);
+		const distanceNow = () =>
+			cdp.evaluate<number>(`(() => { const s = document.querySelector(".chat-scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`);
 		for (let step = 1; step <= 6; step++) {
 			await cdp.evaluate(`(() => { window.__stream.style.height = "${step * 90}px"; return true; })()`);
-			await sleep(100);
-			const distance = await cdp.evaluate<number>(
-				`(() => { const s = document.querySelector(".chat-scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`,
-			);
-			assert(distance <= 3, `following bottom should stay pinned during downward growth (step ${step}, distance=${distance})`);
+			const distance = await settleValue(distanceNow, `follow bottom (step ${step})`);
+			assert(distance <= 1, `following bottom should converge to the bottom during downward growth (step ${step}, distance=${distance})`);
 		}
 		// Turn end: after streaming stops and final layout settles, still pinned at the bottom.
-		await sleep(250);
-		const finalDistance = await cdp.evaluate<number>(
-			`(() => { const s = document.querySelector(".chat-scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`,
-		);
-		assert(finalDistance <= 3, `following bottom should stay pinned at turn end (distance=${finalDistance})`);
+		const finalDistance = await settleValue(distanceNow, "follow bottom (turn end)");
+		assert(finalDistance <= 1, `following bottom should stay pinned at turn end (distance=${finalDistance})`);
 
 		// ---- Scenario 4: quiet fold mode upward pagination also preserves the reading anchor ----
 		await cdp.evaluate(`localStorage.setItem("app.displayMode", JSON.stringify({ mode: "quiet", quietStyle: "fold" })); true`);
@@ -481,24 +301,6 @@ async function main(): Promise<void> {
 		console.log("PASS: reading history stays still when content grows below (streaming / turn end)");
 		console.log("PASS: following mode stays pinned to the bottom during downward streaming and at turn end");
 		console.log("PASS: quiet fold mode upward pagination keeps the anchor stable too");
-	} finally {
-		cdp?.close();
-		if (chrome && !chrome.killed) {
-			try {
-				chrome.kill();
-			} catch {}
-		}
-		if (server && !server.killed) {
-			try {
-				server.kill();
-			} catch {}
-		}
-		await sleep(400);
-		await rm(tempRoot, { recursive: true, force: true }).catch(() => {});
-	}
-}
-
-main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+		await e2e.page.screenshot("final");
+	},
+);

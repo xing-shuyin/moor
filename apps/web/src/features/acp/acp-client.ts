@@ -16,8 +16,12 @@ export function acpChatDetailUrl(chatId: string): string {
 	return `/api/acp/chats/${encodeURIComponent(chatId)}`;
 }
 
-export function acpChatTurnsUrl(chatId: string): string {
-	return `/api/acp/chats/${encodeURIComponent(chatId)}/turns`;
+export function acpChatTurnsUrl(chatId: string, options?: { limit?: number; beforeSeq?: number | null }): string {
+	const params = new URLSearchParams();
+	if (options?.limit !== undefined) params.set("limit", String(options.limit));
+	if (options?.beforeSeq !== undefined && options.beforeSeq !== null) params.set("beforeSeq", String(options.beforeSeq));
+	const qs = params.toString();
+	return `/api/acp/chats/${encodeURIComponent(chatId)}/turns${qs ? `?${qs}` : ""}`;
 }
 
 export function acpChatCancelUrl(chatId: string): string {

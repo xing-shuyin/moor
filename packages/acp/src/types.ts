@@ -156,6 +156,8 @@ export interface ChatPromptOptions {
 
 export interface ChatTurnRecord {
 	id: string;
+	/** Monotonic 1-based position assigned on first persistence (used for keyset paging). */
+	seq?: number;
 	prompt: string;
 	status: TaskStatus;
 	createdAt: number;
@@ -203,6 +205,12 @@ export interface AcpChatRecord {
 	cwd: string;
 	createdAt: number;
 	updatedAt: number;
+	/** Host project (workspace) this chat belongs to when listed alongside main conversations. */
+	workspaceId?: string;
+	/** Persisted per-chat permission policy override (survives restarts). */
+	permissionPolicy?: PermissionPolicy;
+	/** Persisted per-chat turn timeout override in ms (survives restarts). */
+	timeoutMs?: number;
 	/** Main conversation that spawned this chat (used by bridge tools to reach the main conversation). */
 	originConversationId?: string;
 	sessionId?: string;

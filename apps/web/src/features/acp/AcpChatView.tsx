@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import type { AcpTurnsPage } from "@app/protocol";
 import {
 	ACP_AGENTS_URL,
 	ACP_CHANGED_EVENT,
@@ -25,7 +26,6 @@ import type {
 	AcpAgentOption,
 	AcpChatApproval,
 	AcpChatDetailResponse,
-	AcpChatRecord,
 	AcpChatTurn,
 	AcpMagpieAgentResponse,
 } from "./types";
@@ -44,19 +44,23 @@ export interface AcpChatViewProps {
 	newAgent?: string;
 	/** Working directory used when the new chat is created (normally the active workspace path). */
 	defaultCwd?: string;
+	/** Host project (workspace) id for the new chat so it appears inside that project group. */
+	workspaceId?: string;
 	/** Called when the pre-created chat session is ready (switches the main column to that chat). */
 	onOpenChat: (chatId: string, replace?: boolean) => void;
 	onBack: () => void;
 }
 
+const TURN_PAGE_LIMIT = 20;
+
 /**
- * Independent multi-turn ACP chat component (fresh blank chat or existing chat), rendered in the main
- * column instead of ChatView. It talks only to /api/acp/chats and /api/acp/agents, has its own composer,
- * approvals and Markdown rendering, and shares no state with the main App conversation engine.
+ * Multi-turn ACP chat component rendered in the main column for `Conversation.kind === "acp"` (or a blank new draft).
+ * Turns are loaded by keyset pages from `/api/acp/chats/:id/turns`; polling only refreshes the latest page
+ * and merges it into already-loaded earlier pages.
  */
-export function AcpChatView({ chatId, newAgent, defaultCwd, onOpenChat, onBack }: AcpChatViewProps) {
+export function AcpChatView({ chatId, newAgent, defaultCwd, workspaceId, onOpenChat, onBack }: AcpChatViewProps) {
 	if (chatId === null) {
-		return <AcpNewChat key={`new:${newAgent ?? ""}`} agentId={newAgent ?? ""} defaultCwd={defaultCwd} onCreated={onOpenChat} onBack={onBack} />;
+		return <AcpNewChat key={`new:${newAgent ?? ""}`} agentId={newAgent ?? ""} defaultCwd={defaultCwd} workspaceId={workspaceId} onCreated={onOpenChat} onBack={onBack} />;
 	}
 	return <AcpChatSession key={chatId} chatId={chatId} initialDraft={initialChatDrafts.get(chatId)} onBack={onBack} />;
 }
@@ -249,11 +253,13 @@ function ChatComposer({
 function AcpNewChat({
 	agentId,
 	defaultCwd,
+	workspaceId,
 	onCreated,
 	onBack,
 }: {
 	agentId: string;
 	defaultCwd?: string;
+	workspaceId?: string;
 	onCreated: (chatId: string, replace?: boolean) => void;
 	onBack: () => void;
 }) {
@@ -297,6 +303,7 @@ function AcpNewChat({
 				const created = await postAcpJson<AcpChatDetailResponse>("/api/acp/chats", {
 					agent: selected.id,
 					...(defaultCwd?.trim() ? { cwd: defaultCwd.trim() } : {}),
+					...(workspaceId?.trim() ? { workspaceId: workspaceId.trim() } : {}),
 				});
 				const ready = await postAcpJson<AcpChatDetailResponse>(
 					`/api/acp/chats/${encodeURIComponent(created.chat.id)}/prepare`,
@@ -315,7 +322,7 @@ function AcpNewChat({
 		return () => {
 			active = false;
 		};
-	}, [selected, error, defaultCwd, onCreated]);
+	}, [selected, error, defaultCwd, workspaceId, onCreated]);
 
 	const policy = policyLabel(selected?.permissionPolicy);
 	const loading = agents === null && !error;
@@ -423,7 +430,31 @@ function AcpNewChat({
 // Existing chat session
 
 function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; initialDraft?: string; onBack: () => void }) {
-	const [chat, setChat] = useState<AcpChatRecord | null>(null);
+	const [page, setPage] = useState<AcpTurnsPage | null>(null);
+	const [earlierTurns, setEarlierTurns] = useState<AcpChatTurn[]>([]);
+	const [loadingEarlier, setLoadingEarlier] = useState(false);
+	const chat = useMemo(() => {
+		if (!page) return null;
+		const map = new Map<string, AcpChatTurn>();
+		for (const t of earlierTurns) map.set(t.id, t);
+		for (const t of page.turns) map.set(t.id, t);
+		const turns = [...map.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+		const byId = new Map<string, AcpChatApproval>();
+		for (const a of page.approvals) byId.set(a.id, a);
+		return {
+			id: chatId,
+			agent: page.meta.agent,
+			title: page.meta.title,
+			cwd: page.meta.cwd,
+			createdAt: 0,
+			updatedAt: 0,
+			...(page.meta.sessionId ? { sessionId: page.meta.sessionId } : {}),
+			...(page.meta.model ? { model: page.meta.model } : {}),
+			...(page.meta.configOptions ? { configOptions: page.meta.configOptions } : {}),
+			turns,
+			approvals: [...byId.values()],
+		};
+	}, [page, earlierTurns, chatId]);
 	const [loaded, setLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [refreshTick, setRefreshTick] = useState(0);
@@ -523,7 +554,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 		};
 	}, [agentId, magpieTick]);
 
-	// Poll chat detail: fast while a turn is running or approvals are pending; slow when idle.
+	// Poll only the latest page of turns; earlier pages loaded by the user stay untouched.
 	useEffect(() => {
 		let cancelled = false;
 		let timer: number | undefined;
@@ -533,15 +564,20 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			controller = current;
 			let delay = IDLE_POLL_MS;
 			try {
-				const data = await getAcpJson<AcpChatDetailResponse>(acpChatDetailUrl(chatId), current.signal);
+				const data = await getAcpJson<AcpTurnsPage>(acpChatTurnsUrl(chatId, { limit: TURN_PAGE_LIMIT }), current.signal);
 				if (cancelled) return;
-				setChat(data.chat);
+				setPage((prev) => {
+					if (!prev) return data;
+					// Preserve the pagination cursor of older pages once the user has paged back.
+					return {
+						...data,
+						hasEarlier: prev.hasEarlier ? prev.hasEarlier : data.hasEarlier,
+						nextBeforeSeq: prev.hasEarlier && prev.nextBeforeSeq !== null ? prev.nextBeforeSeq : data.nextBeforeSeq,
+					};
+				});
 				setError(null);
 				setLoaded(true);
-				const running = data.chat.turns.some((turn) => turn.status === "queued" || turn.status === "running");
-				const pending = data.chat.approvals.some((approval) => approval.status === "pending");
-				const active = running || pending;
-				// Let the sidebar flip from running to done immediately instead of waiting for its own 2.5s poll.
+				const active = data.running || data.pendingApprovals.length > 0;
 				if (wasActiveRef.current && !active) notifyAcpChanged();
 				wasActiveRef.current = active;
 				delay = active ? ACTIVE_POLL_MS : IDLE_POLL_MS;
@@ -579,7 +615,48 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 
 	const refresh = useCallback(() => {
 		setRefreshing(true);
+		setEarlierTurns([]);
 		setRefreshTick((value) => value + 1);
+	}, []);
+
+	const loadEarlier = useCallback(async () => {
+		if (!page?.hasEarlier || page.nextBeforeSeq === null || loadingEarlier) return;
+		setLoadingEarlier(true);
+		const el = scrollRef.current;
+		const prevHeight = el?.scrollHeight ?? 0;
+		const prevTop = el?.scrollTop ?? 0;
+		try {
+			const data = await getAcpJson<AcpTurnsPage>(acpChatTurnsUrl(chatId, { limit: TURN_PAGE_LIMIT, beforeSeq: page.nextBeforeSeq }));
+			setEarlierTurns((prev) => {
+				const ids = new Set(data.turns.map((t) => t.id));
+				return [...data.turns, ...prev.filter((t) => !ids.has(t.id))];
+			});
+			setPage((prev) => (prev ? { ...prev, hasEarlier: data.hasEarlier, nextBeforeSeq: data.nextBeforeSeq } : prev));
+			requestAnimationFrame(() => {
+				const cur = scrollRef.current;
+				if (cur) cur.scrollTop = prevTop + (cur.scrollHeight - prevHeight);
+			});
+		} catch (err) {
+			setActionError("加载更早对话失败：" + acpErrorText(err));
+		} finally {
+			setLoadingEarlier(false);
+		}
+	}, [page?.hasEarlier, page?.nextBeforeSeq, loadingEarlier, chatId]);
+
+	const applyMutationChat = useCallback((updated: { turns: AcpChatTurn[]; approvals: AcpChatApproval[]; configOptions?: AcpTurnsPage["meta"]["configOptions"]; model?: string; sessionId?: string; agent: string }) => {
+		// Only used to refresh meta quickly; the tick immediately pulls the clean latest page.
+		setPage((prev) => (prev ? {
+			...prev,
+			meta: {
+				...prev.meta,
+				agent: updated.agent,
+				...(updated.sessionId ? { sessionId: updated.sessionId } : {}),
+				...(updated.model !== undefined ? { model: updated.model } : {}),
+				...(updated.configOptions ? { configOptions: updated.configOptions } : {}),
+			},
+			approvals: updated.approvals,
+		} : prev));
+		setRefreshTick((v) => v + 1);
 	}, []);
 
 	const send = useCallback(async () => {
@@ -593,7 +670,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 		stickRef.current = true;
 		try {
 			const data = await postAcpJson<AcpChatDetailResponse>(acpChatTurnsUrl(chat.id), { prompt: draft });
-			setChat(data.chat);
+			applyMutationChat(data.chat);
 			notifyAcpChanged();
 		} catch (err) {
 			setDraft(previous);
@@ -601,7 +678,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 		} finally {
 			setSending(false);
 		}
-	}, [chat, busy, sending, draft]);
+	}, [chat, busy, sending, draft, applyMutationChat]);
 
 	const cancel = useCallback(async () => {
 		if (!chat || cancelling) return;
@@ -609,14 +686,14 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 		setActionError(null);
 		try {
 			const data = await postAcpJson<AcpChatDetailResponse>(acpChatCancelUrl(chat.id), {});
-			setChat(data.chat);
+			applyMutationChat(data.chat);
 			notifyAcpChanged();
 		} catch (err) {
 			setActionError(`停止失败：${acpErrorText(err)}`);
 		} finally {
 			setCancelling(false);
 		}
-	}, [chat, cancelling]);
+	}, [chat, cancelling, applyMutationChat]);
 
 	const respond = useCallback(
 		async (approval: AcpChatApproval, body: { optionId?: string; cancel?: boolean }) => {
@@ -625,7 +702,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			setActionError(null);
 			try {
 				const data = await postAcpJson<AcpChatDetailResponse>(acpChatApprovalUrl(chat.id, approval.id), body);
-				setChat(data.chat);
+				applyMutationChat(data.chat);
 				notifyAcpChanged();
 			} catch (err) {
 				setActionError(`提交审批失败：${acpErrorText(err)}`);
@@ -633,7 +710,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				setRespondingApprovalId(null);
 			}
 		},
-		[chat, respondingApprovalId],
+		[chat, respondingApprovalId, applyMutationChat],
 	);
 
 	const setConfigOption = useCallback(
@@ -643,7 +720,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			setActionError(null);
 			try {
 				const data = await postAcpJson<AcpChatDetailResponse>(acpChatConfigUrl(chat.id), { configId, value });
-				setChat(data.chat);
+				applyMutationChat(data.chat);
 				notifyAcpChanged();
 			} catch (err) {
 				setActionError(`切换模型失败：${acpErrorText(err)}`);
@@ -651,7 +728,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				setModelSaving(false);
 			}
 		},
-		[chat, modelSaving],
+		[chat, modelSaving, applyMutationChat],
 	);
 
 	const setMagpieModel = useCallback(
@@ -661,7 +738,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			setActionError(null);
 			try {
 				const data = await postAcpJson<AcpChatDetailResponse>(acpChatMagpieModelUrl(chat.id), { model });
-				setChat(data.chat);
+				applyMutationChat(data.chat);
 				setMagpieTick((value) => value + 1);
 				notifyAcpChanged();
 			} catch (err) {
@@ -670,7 +747,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				setModelSaving(false);
 			}
 		},
-		[chat, modelSaving],
+		[chat, modelSaving, applyMutationChat],
 	);
 
 	const onComposerKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -716,7 +793,12 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 					<>
 						<div className="acpv-chat-scroll" ref={scrollRef} onScroll={onScroll}>
 							<div className="acpv-chat-flow">
-								<ChatSessionBar chat={chat} />
+								{page?.hasEarlier && (
+									<button type="button" className="acpv-btn" style={{ alignSelf: "center" }} onClick={() => void loadEarlier()} disabled={loadingEarlier}>
+										{loadingEarlier ? "加载中…" : "加载更早的对话"}
+									</button>
+								)}
+								<ChatSessionBar chat={chat} totalTurns={page?.totalTurns} />
 								{chat.turns.map((turn, index) => (
 									<ChatTurnView
 										key={turn.id}
@@ -774,7 +856,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 									/>
 									<AgentBadge agent={chat.agent} />
 									<span className="acpv-chat-composer-note">
-										{busy ? "当前回合运行中" : `${chat.turns.length} 轮 · 独立 ACP 会话`}
+										{busy ? "当前回合运行中" : `${page?.totalTurns ?? chat.turns.length} 轮 · 独立 ACP 会话`}
 									</span>
 								</>
 							}
@@ -790,7 +872,7 @@ function shortSession(sessionId: string): string {
 	return sessionId.length > 16 ? `${sessionId.slice(0, 8)}…${sessionId.slice(-4)}` : sessionId;
 }
 
-function ChatSessionBar({ chat }: { chat: AcpChatRecord }) {
+function ChatSessionBar({ chat, totalTurns }: { chat: { agent: string; sessionId?: string; cwd: string; turns: AcpChatTurn[] }; totalTurns?: number }) {
 	const last = chat.turns[chat.turns.length - 1];
 	return (
 		<div className="acpv-chat-sessionbar">
@@ -813,7 +895,7 @@ function ChatSessionBar({ chat }: { chat: AcpChatRecord }) {
 				<span>{chat.cwd}</span>
 			</span>
 			<span className="acpv-spacer" />
-			<span className="acpv-chat-sessionbar-meta">{chat.turns.length} 轮</span>
+			<span className="acpv-chat-sessionbar-meta">{totalTurns ?? chat.turns.length} 轮</span>
 		</div>
 	);
 }
@@ -839,7 +921,7 @@ function ChatTurnView({
 	respondingApprovalId,
 	onRespond,
 }: {
-	chat: AcpChatRecord;
+	chat: { agent: string; approvals: AcpChatApproval[] };
 	turn: AcpChatTurn;
 	turnNumber: number;
 	now: number;
