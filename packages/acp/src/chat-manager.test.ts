@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ChatManager } from "./chat-manager.js";
+import { ChatManager, type ChatTurnWaitResult } from "./chat-manager.js";
 import type { ChatWorkerHandle, StartChatWorkerOptions } from "./chat-runner.js";
 import type { AcpChatRecord, GatewayConfig } from "./types.js";
 
@@ -255,5 +255,159 @@ describe("ChatManager persistence", () => {
 		await m2.flushSave();
 		await m2.shutdown();
 		expect(records.has(created.id)).toBe(false);
+	});
+});
+
+/** Worker whose first `agent_message_chunk` is emitted immediately, then blocks until `release(prompt)` is called. */
+function gatedWorkerFactory() {
+	const gates = new Map<string, { promise: Promise<void>; resolve: () => void }>();
+	const gate = (key: string) => {
+		let entry = gates.get(key);
+		if (!entry) {
+			let resolve: () => void = () => {};
+			const promise = new Promise<void>((resolvePromise) => {
+				resolve = resolvePromise;
+			});
+			entry = { promise, resolve };
+			gates.set(key, entry);
+		}
+		return entry;
+	};
+	const factory = (options?: StartChatWorkerOptions): ChatWorkerHandle => {
+		let resolveClosed: () => void = () => {};
+		const closed = new Promise<void>((resolve) => {
+			resolveClosed = resolve;
+		});
+		return {
+			async prompt(job) {
+				options?.onInit?.({ protocolVersion: 1, agentInfo: { name: "fake" }, authMethods: [] });
+				options?.onSession?.(`sess_${job.prompt}`);
+				// Emit off the createChat stack so observers registered right after createChat see the stream.
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				job.onUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `working:${job.prompt}` } } as never);
+				await gate(job.prompt).promise;
+				job.onUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `done:${job.prompt}` } } as never);
+				return { stopReason: "end_turn", protocolVersion: 1 };
+			},
+			async setConfigOption() {
+				return [];
+			},
+			cancel() {},
+			close() {
+				resolveClosed();
+			},
+			closed,
+		};
+	};
+	return { factory, release: (key: string) => gate(key).resolve() };
+}
+
+describe("ChatManager event-driven waiting", () => {
+	let dir = "";
+	const config: GatewayConfig = {
+		host: "127.0.0.1",
+		port: 1,
+		token: "chat-manager-wait-test",
+		cwd: process.cwd(),
+		profiles: [{ id: "fake", command: "fake", args: [], permissionPolicy: "ask" }],
+		limits: {
+			maxDepth: 3,
+			maxConcurrent: 4,
+			taskTimeoutMs: 5000,
+			permissionTimeoutMs: 5000,
+			maxOutputChars: 10000,
+			maxEvents: 50,
+			retainTasks: 50,
+			waitMaxSec: 30,
+		},
+		delegateMcpEnabled: false,
+	};
+
+	beforeAll(async () => {
+		dir = await mkdtemp(join(tmpdir(), "app-acp-chat-wait-"));
+	});
+
+	afterAll(async () => {
+		if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+	});
+
+	it("wakes waiters and observers from turn events, and honours timeout/abort/delete", async () => {
+		const { factory, release } = gatedWorkerFactory();
+		const manager = new ChatManager(config, join(dir, "wait-1"), { workerFactory: factory });
+		await manager.init();
+		try {
+			const seen: string[] = [];
+			const chat = manager.createChat({ agent: "fake", prompt: "slow" });
+			const unsubscribe = manager.observeChat(chat.id, (_chat, _turn, event) => seen.push(event.kind));
+			let settled: ChatTurnWaitResult | null = null;
+			const waiting = manager.waitForChatTurn(chat.id, { timeoutMs: 5000 }).then((result) => {
+				settled = result;
+				return result;
+			});
+			// `task_started` fires inside createChat (before the subscriber exists); the streamed chunk proves the turn is live.
+			await waitFor(() => seen.includes("agent_message_chunk"));
+			// Parked on the event, not spinning: nothing resolves while the turn is still running.
+			await new Promise((resolve) => setTimeout(resolve, 40));
+			expect(settled).toBeNull();
+			release("slow");
+			const result = await waiting;
+			expect(result.timedOut).toBe(false);
+			expect(result.chat?.turns[result.chat.turns.length - 1]?.status).toBe("done");
+			expect(seen).toContain("task_finished");
+
+			// Already idle → resolves immediately (no waiting, no timeout flag).
+			const idle = await manager.waitForChatTurn(chat.id, { timeoutMs: 5000 });
+			expect(idle.timedOut).toBe(false);
+			expect(idle.chat?.turns[idle.chat.turns.length - 1]?.status).toBe("done");
+
+			// Timeout while busy → timedOut flag with the live (still running) chat.
+			manager.sendPrompt(chat.id, "hang", { mode: "queue" });
+			await waitFor(() => manager.getChat(chat.id)?.turns.some((turn) => turn.prompt === "hang" && turn.status === "running"));
+			const timedOut = await manager.waitForChatTurn(chat.id, { timeoutMs: 30 });
+			expect(timedOut.timedOut).toBe(true);
+			expect(timedOut.chat?.turns[timedOut.chat.turns.length - 1]?.status).toBe("running");
+
+			// AbortSignal → resolves with aborted flag.
+			const abort = new AbortController();
+			const abortedWait = manager.waitForChatTurn(chat.id, { timeoutMs: 5000, signal: abort.signal });
+			abort.abort();
+			const aborted = await abortedWait;
+			expect(aborted.aborted).toBe(true);
+
+			// deleteChat releases a pending wait with chat: null instead of hanging.
+			const deleting = manager.waitForChatTurn(chat.id, { timeoutMs: 5000 });
+			manager.deleteChat(chat.id);
+			const deleted = await deleting;
+			expect(deleted.chat).toBeNull();
+			unsubscribe();
+			release("hang");
+		} finally {
+			release("slow");
+			release("hang");
+			await manager.shutdown().catch(() => {});
+		}
+	});
+
+	it("stops delivering turn events after unsubscribe", async () => {
+		const { factory, release } = gatedWorkerFactory();
+		const manager = new ChatManager(config, join(dir, "wait-2"), { workerFactory: factory });
+		await manager.init();
+		try {
+			const seen: string[] = [];
+			const chat = manager.createChat({ agent: "fake", prompt: "fast" });
+			const unsubscribe = manager.observeChat(chat.id, (_chat, _turn, event) => seen.push(event.kind));
+			release("fast");
+			await manager.waitForChatTurn(chat.id, { timeoutMs: 5000 });
+			await waitFor(() => seen.includes("task_finished"));
+			unsubscribe();
+			const before = seen.length;
+			manager.sendPrompt(chat.id, "fast-2", { mode: "queue" });
+			release("fast-2");
+			await manager.waitForChatTurn(chat.id, { timeoutMs: 5000 });
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(seen.length).toBe(before);
+		} finally {
+			await manager.shutdown().catch(() => {});
+		}
 	});
 });

@@ -14,33 +14,26 @@ export interface BottomBarSlotParams {
 	readonly stats: SessionStats;
 }
 
-/** Contributions for the `bottombar` slot: connection, generating state, display mode menu and live stats.
+/** Contributions for the `bottombar` slot: merged connection/generating indicator, display mode menu and live stats.
  *  Conversation analysis and plugin entries live in the top-bar "more" menu (`topbar.menu`), not here. */
 export function bottomBarSlotEntries(params: BottomBarSlotParams): SlotEntry[] {
 	const { wsConnected, streaming, display, onApplyDisplay, stats } = params;
+	// One indicator for connection + generating: disconnected wins, then busy, else idle-connected.
+	const state = !wsConnected
+		? { dot: "err", label: "未连接", tip: "WebSocket 未连接，正在重试" }
+		: streaming
+			? { dot: "busy", label: "生成中", tip: "已连接 · 正在生成回复" }
+			: { dot: "ok", label: "已连接", tip: "WebSocket 已连接" };
 	return [
 		{
-			id: "bottom.conn",
+			id: "bottom.status",
 			slot: "bottombar",
 			align: "start",
 			order: 1,
 			render: () => (
-				<span className="item">
-					<span className={`status-dot ${wsConnected ? "ok" : "err"}`} />
-					{wsConnected ? "已连接" : "未连接"}
-				</span>
-			),
-		},
-		{
-			id: "bottom.working",
-			slot: "bottombar",
-			align: "start",
-			order: 5,
-			hidden: !streaming,
-			render: () => (
-				<span className="item">
-					<span className="status-dot busy" />
-					生成中
+				<span className="item" title={state.tip}>
+					<span className={`status-dot ${state.dot}`} />
+					{state.label}
 				</span>
 			),
 		},

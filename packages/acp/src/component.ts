@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type http from "node:http";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ChatManager, type CreateChatInput, type RespondChatApprovalInput } from "./chat-manager.js";
+import { ChatManager, type ChatTurnObserver, type ChatTurnWaitResult, type CreateChatInput, type RespondChatApprovalInput, type WaitForChatTurnOptions } from "./chat-manager.js";
 import type { ChatPersistence } from "./chat-persistence.js";
 import { loadConfig } from "./config.js";
 import { GatewayError, errorMessage } from "./errors.js";
@@ -12,8 +12,6 @@ import { resolveModelConfigOption } from "./session-config.js";
 import { createGatewayServer, stopGatewayServer } from "./server.js";
 import { ACP_TOOL_DEFINITIONS, ACP_TOOL_NAMES, booleanArg, numberArg, stringArg, summarizeTask, type AcpToolContext, type AcpToolDefinition, type AcpToolResult } from "./tools.js";
 import type { AcpChatRecord, ApprovalRecord, ChatTurnRecord, GatewayConfig, PublicTask } from "./types.js";
-
-const CHAT_WAIT_POLL_MS = 200;
 
 export interface AcpComponentOptions {
 	/** Directory holding config.json / tasks.json / approvals.json (App passes <dataDir>/acp). */
@@ -600,27 +598,38 @@ ${preview}
 		return this.manager;
 	}
 
-	/** Poll a persistent ACP chat until its latest turn finishes or timeout elapses. Returns partial state on timeout. */
-	private async waitForChatTurn(chatId: string, timeoutMs: number) {
-		const deadline = Date.now() + Math.max(0, timeoutMs);
-		for (;;) {
-			const chat = await this.getChat(chatId);
-			if (!chat) throw new GatewayError(404, `chat not found: ${chatId}`);
-			const last = chat.turns[chat.turns.length - 1];
-			const busy = last?.status === "queued" || last?.status === "running";
-			if (!busy || Date.now() >= deadline) {
-				return {
-					...this.compactChatDetail(chat, 5),
-					...(busy
-						? {
-								timedOut: true,
-								note: "Turn is still running (or waiting on approval); use acp_chat wait/read to poll or respond to pending approvals.",
-							}
-						: {}),
-				};
-			}
-			await new Promise((resolvePromise) => setTimeout(resolvePromise, CHAT_WAIT_POLL_MS));
-		}
+	/**
+	 * Wait (event-driven, no polling) until a chat's latest turn leaves `queued`/`running`.
+	 * `timeoutMs` bounds the wait; `signal` aborts it. See `ChatManager.waitForChatTurn`.
+	 */
+	async waitForChatTurn(chatId: string, options: WaitForChatTurnOptions = {}): Promise<ChatTurnWaitResult> {
+		const chats = await this.readyChatManager();
+		return chats.waitForChatTurn(chatId, options);
+	}
+
+	/**
+	 * Subscribe to a chat's turn events (text/tool deltas, approvals, terminal transitions) so host
+	 * drivers can follow progress and answer approvals without polling. Returns an unsubscribe function.
+	 */
+	async observeChat(chatId: string, observer: ChatTurnObserver): Promise<() => void> {
+		const chats = await this.readyChatManager();
+		return chats.observeChat(chatId, observer);
+	}
+
+	/** Event-driven wait for a turn to finish, returning the compacted chat state (partial on timeout). */
+	private async waitForChatTurnPayload(chatId: string, timeoutMs: number) {
+		const result = await this.waitForChatTurn(chatId, { timeoutMs: Math.max(0, timeoutMs) });
+		const chat = result.chat;
+		if (!chat) throw new GatewayError(404, `chat not found: ${chatId}`);
+		return {
+			...this.compactChatDetail(chat, 5),
+			...(result.timedOut
+				? {
+						timedOut: true,
+						note: "Turn is still running (or waiting on approval); use acp_chat wait/read to poll or respond to pending approvals.",
+					}
+				: {}),
+		};
 	}
 
 	private defaultReplyTo(context: AcpToolContext): import("./types.js").ChatReplyTarget | undefined {
@@ -733,7 +742,7 @@ ${preview}
 						}
 						const chats = await this.readyChatManager();
 						chats.sendPrompt(created.id, prompt, { mode: mode ?? "queue", ...(replyTo ? { replyTo } : {}), ...(hops !== undefined ? { hops } : {}) });
-						payload = wantWait ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
+						payload = wantWait ? await this.waitForChatTurnPayload(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
 					} else {
 						const created = await this.createChat({
 							agent,
@@ -744,7 +753,7 @@ ${preview}
 							mode,
 							hops,
 						});
-						payload = wantWait ? await this.waitForChatTurn(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
+						payload = wantWait ? await this.waitForChatTurnPayload(created.id, this.chatWaitTimeoutMs(args)) : { ...this.compactChatDetail(created, 5), replyTo: replyTo ?? null, note: replyTo ? "Peer reply will be delivered automatically when the peer finishes its turn. Continue working meanwhile; use read to check history." : null };
 					}
 				}
 				break;
@@ -775,7 +784,7 @@ ${preview}
 				const chats = await this.readyChatManager();
 				const updated = chats.sendPrompt(chatId, prompt, { mode, ...(replyTo ? { replyTo } : {}), hops: numberArg(args, "_hops") });
 				const shouldWait = sendWait;
-				if (shouldWait) payload = await this.waitForChatTurn(updated.id, this.chatWaitTimeoutMs(args));
+				if (shouldWait) payload = await this.waitForChatTurnPayload(updated.id, this.chatWaitTimeoutMs(args));
 				else payload = { ...this.compactChatDetail(updated, 5), replyTo: replyTo ?? null, note: replyTo ? "Reply will be delivered automatically when peer finishes. Continue working meanwhile." : null };
 				break;
 			}
@@ -785,7 +794,7 @@ ${preview}
 					const task = await manager.waitTask(main, target.task!.id, this.chatWaitTimeoutMs(args) / 1000);
 					payload = this.compactOneShotTask(task, args);
 				} else {
-					payload = await this.waitForChatTurn(target.chat!.id, this.chatWaitTimeoutMs(args));
+					payload = await this.waitForChatTurnPayload(target.chat!.id, this.chatWaitTimeoutMs(args));
 				}
 				break;
 			}
@@ -797,7 +806,7 @@ ${preview}
 					payload = this.compactOneShotTask(finished, args);
 				} else {
 					await this.cancelChat(target.chat!.id);
-					payload = await this.waitForChatTurn(target.chat!.id, 15_000);
+					payload = await this.waitForChatTurnPayload(target.chat!.id, 15_000);
 				}
 				break;
 			}
@@ -867,7 +876,7 @@ ${preview}
 						: this.compactOneShotTask(manager.getTask(main, taskId), args);
 				} else {
 					const updated = await this.respondChatApproval(target.chat!.id, approvalId, cancel ? { cancel: true } : { optionId });
-					payload = shouldWait ? await this.waitForChatTurn(updated.id, this.chatWaitTimeoutMs(args)) : this.compactChatDetail(updated, 5);
+					payload = shouldWait ? await this.waitForChatTurnPayload(updated.id, this.chatWaitTimeoutMs(args)) : this.compactChatDetail(updated, 5);
 				}
 				break;
 			}

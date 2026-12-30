@@ -71,6 +71,36 @@ interface ApprovalWaiter {
 	timer: NodeJS.Timeout;
 }
 
+/** Listener for every turn event of one chat (text/tool deltas, approvals, terminal transitions). */
+export type ChatTurnObserver = (chat: AcpChatRecord, turn: ChatTurnRecord, event: TaskEvent) => void;
+
+export interface WaitForChatTurnOptions {
+	/** Give up after this many ms (omit to wait indefinitely). */
+	timeoutMs?: number;
+	/** Abort the wait (resolves with `aborted: true`). */
+	signal?: AbortSignal;
+}
+
+export interface ChatTurnWaitResult {
+	/** Live chat record at resolution time; `null` when the chat was deleted or never existed. */
+	chat: AcpChatRecord | null;
+	timedOut: boolean;
+	aborted: boolean;
+}
+
+interface ChatWaiter {
+	/** True when the current chat state satisfies this wait. */
+	check: (chat: AcpChatRecord | null) => boolean;
+	/** Resolve the pending promise and detach (idempotent). */
+	finish: (result: ChatTurnWaitResult) => void;
+}
+
+/** Mirrors `isBusy(chat)` for the latest turn: a chat is waiting while its newest turn is queued/running. */
+function isLatestTurnBusy(chat: AcpChatRecord | null): boolean {
+	const last = chat?.turns[chat.turns.length - 1];
+	return last?.status === "queued" || last?.status === "running";
+}
+
 const CHAT_LIMIT_MAX = 500;
 const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "error", "cancelled"]);
 
@@ -133,6 +163,9 @@ export class ChatManager {
 	private readonly activeTurns = new Map<string, ActiveTurnState>();
 	private readonly steeringTurns = new Set<string>();
 	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
+	private readonly turnObservers = new Map<string, Set<ChatTurnObserver>>();
+	private readonly chatWaiters = new Map<string, Set<ChatWaiter>>();
+	private readonly pendingChatNotify = new Set<string>();
 	private readonly store: JsonStore<AcpChatRecord[]> | null;
 	private readonly persistence?: ChatPersistence;
 	private readonly dirtyIds = new Set<string>();
@@ -342,6 +375,88 @@ export class ChatManager {
 		return this.chats.get(chatId) ?? null;
 	}
 
+	/**
+	 * Subscribe to every turn event of one chat (text/tool deltas, approvals, terminal transitions).
+	 * Events are dispatched on a microtask, so subscribers may call back into ChatManager (e.g. answer
+	 * an approval) without re-entering `emitTurn`. Returns an unsubscribe function.
+	 */
+	observeChat(chatId: string, observer: ChatTurnObserver): () => void {
+		let set = this.turnObservers.get(chatId);
+		if (!set) {
+			set = new Set();
+			this.turnObservers.set(chatId, set);
+		}
+		set.add(observer);
+		return () => {
+			const current = this.turnObservers.get(chatId);
+			if (!current) return;
+			current.delete(observer);
+			if (current.size === 0) this.turnObservers.delete(chatId);
+		};
+	}
+
+	/**
+	 * Event-driven wait for a chat's latest turn to finish (`queued`/`running` → terminal). Wakes from
+	 * `emitTurn` — no polling, no sleep. Resolves immediately when the chat is already idle; reports
+	 * `timedOut` / `aborted` when the wait is cut short, and resolves with `chat: null` if the chat
+	 * was deleted while waiting.
+	 */
+	waitForChatTurn(chatId: string, options: WaitForChatTurnOptions = {}): Promise<ChatTurnWaitResult> {
+		const current = this.chats.get(chatId) ?? null;
+		if (!isLatestTurnBusy(current)) return Promise.resolve({ chat: current, timedOut: false, aborted: false });
+		if (options.signal?.aborted) return Promise.resolve({ chat: current, timedOut: false, aborted: true });
+		return new Promise<ChatTurnWaitResult>((resolvePromise) => {
+			let set = this.chatWaiters.get(chatId);
+			if (!set) {
+				set = new Set();
+				this.chatWaiters.set(chatId, set);
+			}
+			const waiters = set;
+			let timer: NodeJS.Timeout | null = null;
+			let waiter: ChatWaiter | undefined;
+			let settled = false;
+			const settle = (result: ChatTurnWaitResult) => {
+				if (settled) return;
+				settled = true;
+				if (timer) {
+					clearTimeout(timer);
+					timer = null;
+				}
+				options.signal?.removeEventListener("abort", onAbort);
+				if (waiter) waiters.delete(waiter);
+				if (waiters.size === 0) this.chatWaiters.delete(chatId);
+				resolvePromise(result);
+			};
+			const onAbort = () => settle({ chat: this.chats.get(chatId) ?? null, timedOut: false, aborted: true });
+			waiter = { check: (chat) => !isLatestTurnBusy(chat), finish: settle };
+			if (typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0) {
+				const timeoutMs = options.timeoutMs;
+				timer = setTimeout(() => settle({ chat: this.chats.get(chatId) ?? null, timedOut: true, aborted: false }), timeoutMs);
+			}
+			options.signal?.addEventListener("abort", onAbort, { once: true });
+			waiters.add(waiter);
+		});
+	}
+
+	/** Wake waiters whose predicate now holds (microtask-coalesced after any turn state change). */
+	private flushChatWaiters(chatId: string): void {
+		const waiters = this.chatWaiters.get(chatId);
+		if (!waiters) return;
+		const chat = this.chats.get(chatId) ?? null;
+		for (const waiter of [...waiters]) {
+			if (waiter.check(chat)) waiter.finish({ chat, timedOut: false, aborted: false });
+		}
+	}
+
+	private scheduleChatNotify(chatId: string): void {
+		if (this.pendingChatNotify.has(chatId)) return;
+		this.pendingChatNotify.add(chatId);
+		queueMicrotask(() => {
+			this.pendingChatNotify.delete(chatId);
+			this.flushChatWaiters(chatId);
+		});
+	}
+
 	createChat(input: CreateChatInput & { replyTo?: ChatReplyTarget; mode?: "steer" | "queue"; hops?: number }): AcpChatRecord {
 		if (this.shuttingDown) throw new GatewayError(503, "chat service is shutting down");
 		const agent = typeof input.agent === "string" ? input.agent.trim() : "";
@@ -545,6 +660,7 @@ export class ChatManager {
 		this.chatTimeouts.delete(chatId);
 		this.dirtyIds.delete(chatId);
 		this.deletedIds.add(chatId);
+		this.flushChatWaiters(chatId);
 		this.scheduleSave();
 		return true;
 	}
@@ -573,6 +689,7 @@ export class ChatManager {
 		this.chatPolicies.delete(chatId);
 		this.chatTimeouts.delete(chatId);
 		this.dirtyIds.delete(chatId);
+		this.flushChatWaiters(chatId);
 	}
 
 	/** Update display title from host metadata rename (without touching turns or starting a worker). */
@@ -846,7 +963,26 @@ export class ChatManager {
 		if (turn.events.length > maxEvents) turn.events.splice(0, turn.events.length - maxEvents);
 		chat.updatedAt = Date.now();
 		if (this.persistence) this.scheduleSave();
+		this.publishTurnEvent(chat, turn, next);
 		return next;
+	}
+
+	/** Dispatch one turn event to observers (microtask) and wake idle waiters. Never throws into emitTurn. */
+	private publishTurnEvent(chat: AcpChatRecord, turn: ChatTurnRecord, event: TaskEvent): void {
+		const observers = this.turnObservers.get(chat.id);
+		if (observers && observers.size > 0) {
+			const listeners = [...observers];
+			queueMicrotask(() => {
+				for (const listener of listeners) {
+					try {
+						listener(chat, turn, event);
+					} catch (error) {
+						console.warn(`[acp-gateway] chat observer failed: ${errorMessage(error)}`);
+					}
+				}
+			});
+		}
+		this.scheduleChatNotify(chat.id);
 	}
 
 	private upsertTool(turn: ChatTurnRecord, update: Record<string, unknown>): ToolCallRecord {
@@ -1146,6 +1282,13 @@ export class ChatManager {
 		}
 		for (const waiter of this.approvalWaiters.values()) clearTimeout(waiter.timer);
 		this.approvalWaiters.clear();
+		// Release every pending wait so host drivers never hang after shutdown.
+		for (const [chatId, waiters] of [...this.chatWaiters]) {
+			const chat = this.chats.get(chatId) ?? null;
+			for (const waiter of [...waiters]) waiter.finish({ chat, timedOut: false, aborted: false });
+		}
+		this.chatWaiters.clear();
+		this.turnObservers.clear();
 		await this.flushSave();
 	}
 }

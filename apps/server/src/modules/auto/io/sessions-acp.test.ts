@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AcpComponent, type AcpChatRecord, type ChatApprovalRecord, type ChatTurnRecord } from "@app/acp";
+import { AcpComponent, type AcpChatRecord, type ChatApprovalRecord, type ChatTurnObserver, type ChatTurnRecord, type ChatTurnWaitResult, type TaskEvent } from "@app/acp";
 import type { SettingsService } from "../../settings/index.js";
 import type { MagpieService } from "../../magpie/index.js";
 import { AutoSessions } from "./sessions.js";
@@ -53,9 +53,11 @@ class FakeAcp {
 	responses: Array<{ chatId: string; approvalId: string; optionId?: string; cancel?: boolean }> = [];
 	deleted: string[] = [];
 	canceled: string[] = [];
-	onPoll: ((chat: AcpChatRecord) => void) | null = null;
 	onRespond: ((chat: AcpChatRecord, approvalId: string, input: { optionId?: string; cancel?: boolean }) => void) | null = null;
 	pendingTurn: { chat: AcpChatRecord; turn: ChatTurnRecord } | null = null;
+	private observers = new Map<string, Set<ChatTurnObserver>>();
+	private waiters = new Map<string, Set<() => void>>();
+	private seq = 0;
 
 	async listProfiles() {
 		return [{ id: "claude", name: "Claude Code", description: "", permissionPolicy: "ask" as const, maxConcurrent: 4 }];
@@ -74,10 +76,82 @@ class FakeAcp {
 		return chat;
 	}
 	async getChat(id: string) {
-		const chat = this.chats.get(id) ?? null;
-		if (chat) this.onPoll?.(chat);
-		return chat;
+		return this.chats.get(id) ?? null;
 	}
+
+	/** Mirrors ChatManager:订阅回合事件，并补发当前待决审批（真实实现里发生在回合进行中）。 */
+	async observeChat(chatId: string, observer: ChatTurnObserver): Promise<() => void> {
+		let set = this.observers.get(chatId);
+		if (!set) {
+			set = new Set();
+			this.observers.set(chatId, set);
+		}
+		set.add(observer);
+		const chat = this.chats.get(chatId);
+		for (const approval of chat?.approvals ?? []) {
+			if (approval.status !== "pending") continue;
+			const turn = chat?.turns.find((item) => item.id === approval.turnId);
+			if (!turn) continue;
+			const event: TaskEvent = { seq: ++this.seq, at: Date.now(), kind: "approval_requested", approvalId: approval.id, title: approval.title, status: "pending" };
+			queueMicrotask(() => observer(chat!, turn, event));
+		}
+		return () => {
+			set!.delete(observer);
+			if (set!.size === 0) this.observers.delete(chatId);
+		};
+	}
+
+	/** Mirrors ChatManager:事件驱动的空闲等待（无轮询）。 */
+	async waitForChatTurn(chatId: string, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<ChatTurnWaitResult> {
+		const state = () => {
+			const chat = this.chats.get(chatId) ?? null;
+			const last = chat?.turns[chat.turns.length - 1];
+			return { chat, busy: last?.status === "queued" || last?.status === "running" };
+		};
+		if (!state().busy) return { chat: state().chat, timedOut: false, aborted: false };
+		if (options.signal?.aborted) return { chat: state().chat, timedOut: false, aborted: true };
+		return new Promise<ChatTurnWaitResult>((resolvePromise) => {
+			let timer: NodeJS.Timeout | null = null;
+			let set = this.waiters.get(chatId);
+			if (!set) {
+				set = new Set();
+				this.waiters.set(chatId, set);
+			}
+			const waiters = set;
+			const cleanup = () => {
+				if (timer) clearTimeout(timer);
+				timer = null;
+				waiters.delete(waiter);
+				options.signal?.removeEventListener("abort", onAbort);
+			};
+			const waiter = () => {
+				if (state().busy) return;
+				cleanup();
+				resolvePromise({ chat: state().chat, timedOut: false, aborted: false });
+			};
+			const onAbort = () => {
+				cleanup();
+				resolvePromise({ chat: state().chat, timedOut: false, aborted: true });
+			};
+			waiters.add(waiter);
+			options.signal?.addEventListener("abort", onAbort, { once: true });
+			if (typeof options.timeoutMs === "number") {
+				timer = setTimeout(() => {
+					cleanup();
+					resolvePromise({ chat: state().chat, timedOut: true, aborted: false });
+				}, options.timeoutMs);
+			}
+		});
+	}
+
+	private emit(chat: AcpChatRecord, turn: ChatTurnRecord | undefined, event: Omit<TaskEvent, "seq" | "at">): void {
+		const full: TaskEvent = { seq: ++this.seq, at: Date.now(), ...event };
+		if (turn) {
+			for (const observer of [...(this.observers.get(chat.id) ?? [])]) observer(chat, turn, full);
+		}
+		for (const waiter of [...(this.waiters.get(chat.id) ?? [])]) waiter();
+	}
+
 	async respondChatApproval(chatId: string, approvalId: string, input: { optionId?: string; cancel?: boolean }) {
 		this.responses.push({ chatId, approvalId, ...input });
 		const chat = this.chats.get(chatId)!;
@@ -87,6 +161,11 @@ class FakeAcp {
 			approval.response = input.optionId ? { outcome: "selected", optionId: input.optionId } : { outcome: "cancelled" };
 		}
 		this.onRespond?.(chat, approvalId, input);
+		this.emit(chat, chat.turns.find((item) => item.id === approval?.turnId) ?? chat.turns[chat.turns.length - 1], {
+			kind: "approval_resolved",
+			approvalId,
+			status: "answered",
+		});
 		return chat;
 	}
 	async cancelChat(chatId: string) {
@@ -98,6 +177,7 @@ class FakeAcp {
 					turn.status = "cancelled";
 					turn.finishedAt = Date.now();
 					turn.output = "partial output";
+					this.emit(chat, turn, { kind: "task_cancelled", status: "cancelled" });
 				}
 			}
 			for (const approval of chat.approvals) {

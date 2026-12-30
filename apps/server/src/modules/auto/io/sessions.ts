@@ -8,7 +8,7 @@ import {
 	type ThinkingLevel,
 	type TurnLoopResult,
 } from "@app/engine";
-import type { AcpChatRecord, AcpComponent, ChatTurnRecord } from "@app/acp";
+import type { AcpComponent, ChatTurnRecord } from "@app/acp";
 import { describeError } from "../../../infra/errors.js";
 import type { AutoIterationTokens, AutoRole, AutoSessionMessage } from "@app/protocol";
 import { acpAgentFromModel, acpModelSpec } from "@app/protocol";
@@ -136,10 +136,6 @@ function clipText(text: string, max: number): string {
 
 function errorMessage(error: unknown): string {
 	return describeError(error);
-}
-
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function messageText(content: readonly { type: string; text?: string }[] | string): string {
@@ -543,32 +539,52 @@ export class AutoSessions implements AutoSessionDriver {
 				requestCancel();
 			}, timeoutMs);
 			const answered = new Set<string>();
-			for (;;) {
-				const current = await acp.getChat(chatId);
+			// Approvals are answered one at a time, in arrival order (deterministic, mirrors the old loop).
+			let approvalChain: Promise<void> = Promise.resolve();
+			const answerApproval = (approvalId: string): void => {
+				if (answered.has(approvalId) || !chatId) return;
+				answered.add(approvalId);
+				const targetChatId = chatId;
+				approvalChain = approvalChain
+					.then(async () => {
+						const current = await acp.getChat(targetChatId).catch(() => null);
+						const approval = current?.approvals.find((item) => item.id === approvalId);
+						if (!approval || approval.status !== "pending") return;
+						const decision = assessAcpPermission(input.role, input.root, approval.toolCall, approval.title);
+						const optionId = pickAcpPermissionOption(approval.options, decision.allow);
+						try {
+							if (optionId) await acp.respondChatApproval(targetChatId, approval.id, { optionId });
+							else await acp.respondChatApproval(targetChatId, approval.id, { cancel: true });
+						} catch {
+							// Approval may have been resolved/timed out concurrently.
+						}
+					})
+					.catch((error) => console.warn(`[auto] ACP approval answer failed: ${errorMessage(error)}`));
+			};
+			// Event-driven: snapshots and approvals follow the chat's own turn events (no sleep polling).
+			const unsubscribe = await acp.observeChat(chat.id, (_chat, turn, event) => {
+				if (turn.id !== turnId) return;
+				entry.snapshot = { messages: acpMessages(prompt, turn, startedAt), usage: usageFromAcpTurn(turn) };
+				if (event.kind === "approval_requested" && event.approvalId) answerApproval(event.approvalId);
+			});
+			if (entry.aborted || input.signal?.aborted) requestCancel();
+			try {
+				// The hard timeout cancels the turn; the extra grace only guards against a wedged worker.
+				const finished = await acp.waitForChatTurn(chat.id, {
+					timeoutMs: timeoutMs + 30_000,
+					...(input.signal ? { signal: input.signal } : {}),
+				});
+				const current = finished.chat ?? (await acp.getChat(chat.id));
 				if (!current) throw new Error("ACP 会话记录已消失");
 				const turn = current.turns.find((item) => item.id === turnId) ?? current.turns[current.turns.length - 1];
 				if (!turn) throw new Error("ACP 会话没有轮次记录");
 				entry.snapshot = { messages: acpMessages(prompt, turn, startedAt), usage: usageFromAcpTurn(turn) };
-				for (const approval of current.approvals) {
-					if (approval.turnId !== turn.id || approval.status !== "pending" || answered.has(approval.id)) continue;
-					answered.add(approval.id);
-					const decision = assessAcpPermission(input.role, input.root, approval.toolCall, approval.title);
-					const optionId = pickAcpPermissionOption(approval.options, decision.allow);
-					try {
-						if (optionId) await acp.respondChatApproval(chatId, approval.id, { optionId });
-						else await acp.respondChatApproval(chatId, approval.id, { cancel: true });
-					} catch {
-						// Approval may have been resolved/timed out concurrently; the next poll reflects the state.
-					}
-				}
-				if (entry.aborted || input.signal?.aborted) requestCancel();
-				if (turn.status === "done" || turn.status === "error" || turn.status === "cancelled") {
-					return await this.finishAcpRun(input, turn, prompt, startedAt, {
-						timedOut,
-						aborted: entry.aborted || Boolean(input.signal?.aborted),
-					});
-				}
-				await sleep(150);
+				return await this.finishAcpRun(input, turn, prompt, startedAt, {
+					timedOut: timedOut || finished.timedOut,
+					aborted: entry.aborted || Boolean(input.signal?.aborted),
+				});
+			} finally {
+				unsubscribe();
 			}
 		} catch (caught) {
 			return {
