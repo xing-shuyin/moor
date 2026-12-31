@@ -289,6 +289,38 @@ describe("HTTP hooks, routes, client.mjs security and JsonFile", () => {
 		expect(await manager.storage.get("hello-test", "k1")).toEqual({ n: 42 });
 	});
 
+	it("serves client.mjs when pluginsDir lives inside a dot-directory (e.g. ~/.moor/plugins)", async () => {
+		const baseDir = await tempDir();
+		const dotRoot = join(baseDir, ".moor");
+		const pluginsDir = join(dotRoot, "plugins");
+		const pluginDir = join(pluginsDir, "dot-client");
+		await mkdir(pluginDir, { recursive: true });
+		await writeFile(
+			join(pluginDir, "manifest.json"),
+			JSON.stringify({ id: "dot-client", name: "Dot Client", version: "1.0.0", permissions: [] }),
+		);
+		await writeFile(join(pluginDir, "client.mjs"), `export default { activate() {} };`);
+
+		const app = express();
+		const manager = new PluginManager({ pluginsDir, dataDir: join(dotRoot, "plugin-data"), eventBus: new EventBus() });
+		registerPluginRoutes(app, manager, pluginsDir);
+		await manager.init();
+		const server = createServer(app);
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		cleanups.push(async () => {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await manager.disposeAll();
+		});
+		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+		const enabled = await fetch(`${base}/api/plugins/dot-client/enable`, { method: "POST" });
+		expect(enabled.status).toBe(200);
+		const clientRes = await fetch(`${base}/api/plugins/dot-client/client.mjs?e=1`);
+		expect(clientRes.status).toBe(200);
+		expect(clientRes.headers.get("content-type")).toContain("text/javascript");
+		expect(await clientRes.text()).toContain("export default");
+	});
+
 	it("serializes concurrent JsonFile writes atomically", async () => {
 		const dir = await tempDir();
 		const jf = new JsonFile<{ n: number }>(join(dir, "sub", "state.json"), { n: 0 });

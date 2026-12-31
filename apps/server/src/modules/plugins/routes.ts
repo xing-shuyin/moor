@@ -385,12 +385,17 @@ export function registerPluginRoutes(
 			return;
 		}
 		manager.getClientModulePath(req.params.id).then((found) => {
-			if (!found || !isSubpath(path.resolve(found.path), path.resolve(manager.pluginsDir))) {
+			const rootDir = path.resolve(manager.pluginsDir);
+			const absPath = found ? path.resolve(found.path) : "";
+			if (!found || !isSubpath(absPath, rootDir)) {
 				res.status(404).end();
 				return;
 			}
+			// Pass a relative path with root: without root, send@1.x checks every directory segment
+			// of an absolute path for leading dots, so ~/.moor/plugins (or a dot-dir data dir)
+			// gets rejected as a dotfile and client.mjs fails to load in the browser.
 			res.setHeader("x-plugin-epoch", String(found.epoch));
-			res.type("text/javascript").sendFile(found.path);
+			res.type("text/javascript").sendFile(path.relative(rootDir, absPath), { root: rootDir, dotfiles: "deny" });
 		}).catch(next);
 	});
 

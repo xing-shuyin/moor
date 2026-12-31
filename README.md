@@ -6,15 +6,21 @@
   <a href="https://github.com/xing-shuyin/moor/releases/latest"><img src="https://img.shields.io/github/v/release/xing-shuyin/moor?style=for-the-badge&color=10b981&labelColor=111827&logo=github" alt="Release" /></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node_SEA-Zero%20Dependency%20Runtime-111827?style=for-the-badge&logo=node.js&logoColor=34d399" alt="Node SEA" /></a>
   <a href="./docs/plugin-development.md"><img src="https://img.shields.io/badge/Omni_Plugin-Platform_2.0-111827?style=for-the-badge&labelColor=111827&logo=webassembly&logoColor=5eead4" alt="Omni Plugin Platform 2.0" /></a>
-  <a href="#-多agent-协作网络"><img src="https://img.shields.io/badge/Multi--Agent-ACP%20%C3%97%20Subagents%20%C3%97%20Links-111827?style=for-the-badge&logo=probot&logoColor=34d399" alt="Multi-Agent" /></a>
+  <a href="#multi-agent"><img src="https://img.shields.io/badge/Multi--Agent-ACP%20%C3%97%20Subagents%20%C3%97%20Links-111827?style=for-the-badge&logo=probot&logoColor=34d399" alt="Multi-Agent" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-MIT-111827?style=for-the-badge&labelColor=111827" alt="MIT" /></a>
 </p>
 
 **不是又一个套壳聊天框，而是一台住在本机、能让异构 AI Agent 彼此通话、并让系统自身被插件实时重塑的工作台。**
 
-[🚀 一分钟启动](#-快速开始) · [🕸️ 多 Agent 协作](#-多agent-协作网络) · [🧩 Omni 插件宇宙](#-omni-插件系统) · [🔥 自动模式](#-自动模式-·-机械验收驱动的长任务) · [📚 开发文档](#-架构与开发文档)
+[🚀 一分钟启动](#quickstart) · [🕸️ 多 Agent 协作](#multi-agent) · [🧩 Omni 插件宇宙](#plugins) · [🤖 自动模式](#auto-mode) · [📱 移动端](#mobile) · [📚 开发文档](#docs)
 
 </div>
+
+
+<p align="center">
+  <img src="./assets/screenshots/desktop-workbench.png" alt="Moor 桌面工作台实机：工具卡、子代理协同、Mermaid 架构图与插件侧栏面板" width="100%" />
+</p>
+<p align="center"><sub>▲ 实机截图：Moor 主工作台（Silk Dark 主题）—— 工具调用卡、子代理执行、Mermaid 架构图与插件插槽面板</sub></p>
 
 ---
 
@@ -29,16 +35,20 @@
 
 ### 目录速览
 
-- [✨ 全景能力](#-全景能力一览)
-- [🚀 快速开始](#-快速开始)
-- [🕸️ 多 Agent 协作网络](#-多agent-协作网络)
-- [🧩 Omni 插件系统](#-omni-插件系统)
-- [🤖 自动模式 · 机械验收驱动的长任务](#-自动模式-·-机械验收驱动的长任务)
-- [🛠️ 工程级工作台体验](#️-工程级工作台体验)
-- [🏛️ 架构与设计哲学](#️-架构与设计哲学)
-- [📚 架构与开发文档](#-架构与开发文档)
+- [✨ 全景能力](#overview)
+- [🚀 快速开始](#quickstart)
+- [🕸️ 多 Agent 协作网络](#multi-agent)
+- [🧩 Omni 插件系统](#plugins)
+- [🤖 自动模式 · 机械验收驱动的长任务](#auto-mode)
+- [📱 移动端 · 口袋里指挥整支 Agent 军团](#mobile)
+- [🛠️ 工程级工作台体验](#workbench)
+- [🏛️ 架构与设计哲学](#architecture)
+- [🌐 多语言（中英内置 + 语言包插件）](#i18n)
+- [📚 架构与开发文档](#docs)
 
 ---
+
+<a id="overview"></a>
 
 ## ✨ 全景能力一览
 
@@ -48,11 +58,14 @@
 | **🧩 Omni 插件系统** | 纯 JS ESM（`server.mjs` + `client.mjs`）免编译运行；21 项细粒度权限、16 个前端插槽；`pipeline` 全流程 waterfall / bail / around；`features` 包装或替换内置 `bash`/`read` 等工具；`services` 插件叠插件；Platform 2.0 会话驱动 / 模型直调 / 持久任务 / 加密密钥代理 / Outbox / 策略审批 / 观测诊断 |
 | **🔥 在线热开发与分发** | 在线编辑源码热重载（失败自动回滚）、内存 `hot_patch` 不落盘实验、`fs.watch` 自动重载；支持 **GitHub URL / `.zip` / `.tar.gz` 一键安装**、`manage_plugin` 一键打包、Ed25519 签名校验与权限扩大确认 |
 | **🤖 自动模式（Auto Mode）** | 一句话目标 → 章程起草与人确认 → 每轮全新执行会话 + 交接单 → **影子工作区**（独立 git）→ 宿主权威检查 + 阶段只读审计 → **终局变异反证** → 一键应用到真实工作区（可撤销、可自动推送建 PR） |
+| **📱 移动端原生体验** | 390px 自适应单列布局：左滑会话抽屉（ACP 徽标混排、Agent Mesh 卡片）、右侧全屏工作台抽屉（Git / 文件 / 终端）、**手机端直接点按 ACP 权限审批**、自动模式章程审阅与移动插件中心 |
 | **🧠 上下文与工具编排** | `codemode` QuickJS WASM 沙箱脚本批量并发调工具（内层仍走完整权限与审批链）；`tool_search` 按需提升工具；`compact_context` 模型自主压缩 + 结构化 State/Pinned 摘要；微压缩与 8 套提示词 Profile |
-| **🖥️ 全功能 IDE 级外壳** | 本地 & 远程 SSH 工作区（SFTP / 远端 Git / 远端 PTY 终端）、专业 Git/SCM 工作台（逐块暂存、冲突合并、Stash、分支图）与 **GitHub PR 评审 / 检查日志 / Issues** 集成、内嵌多标签 PTY、对话导入与全文搜索、富媒体块（`mermaid` / `echarts` / `svg` / `html` / `file`） |
+| **🖥️ 全功能 IDE 级外壳** | 本地 & 远程 SSH 工作区（SFTP / 远端 Git / 远端 PTY 终端）、专业 Git/SCM 工作台（逐块暂存、冲突合并、Stash、分支图）与 **GitHub PR 评审 / 检查日志 / Issues** 集成、**独立常驻终端工作台**（跨项目 PTY 不随切项目/断线销毁、512 KiB 输出回放、命令面板与重启守护）、对话/项目**跨项目置顶与拖拽排序**、侧栏全局搜索直达消息片段、对话导入与全文搜索、富媒体块（`mermaid` / `echarts` / `svg` / `html` / `file`） |
 | **📦 零门槛交付** | Node SEA 单文件可执行程序（内嵌 Node 运行时与前端，`node-pty` 预编译包内嵌自解包），目标机器**无需安装 Node / npm**；`curl \| sh` 注册 launchd / systemd 后台服务，支持自动检查更新 |
 
 ---
+
+<a id="quickstart"></a>
 
 ## 🚀 快速开始
 
@@ -119,6 +132,8 @@ npm run build:sea -- --all-platforms              # 一次打出 5 个平台（d
 
 ---
 
+<a id="multi-agent"></a>
+
 ## 🕸️ 多 Agent 协作网络
 
 Moor 不把「多 Agent」简化成「多开几个窗口」。它提供 **4 层互补、可互相组合的协作原语**，外加一套完整的**并行冲突避让机制**。
@@ -146,6 +161,15 @@ flowchart TB
   Peer -.-> Claims
   Claude -.-> ACPBridge
 ```
+
+<p align="center">
+  <img src="./assets/screenshots/multi-agent-live.gif" alt="多 Agent 实时协同：主对话同时派生子代理、跨对话发信并汇总配对回信（实机录制 GIF）" width="100%" />
+</p>
+<p align="center"><sub>▲ 实机 GIF：一句指令同时触发 <code>spawn_subagent</code> 子代理与 <code>send_to_conversation</code> 跨对话通信，子代理报告与前端配对回信在同一条时间线上汇合</sub></p>
+
+<p align="center">
+  <img src="./assets/screenshots/multi-agent-workbench.png" alt="多 Agent 协同作战室静态全景：子代理卡片与跨对话信件回信" width="100%" />
+</p>
 
 ### 1️⃣ 原生子代理（`spawn_subagent`）—— 可嵌套、可后台、可指定模型
 
@@ -182,12 +206,23 @@ flowchart TB
 - **混排在侧栏的一等对话体验**：点击「新建对话」右侧小三角选择引擎，即可直接打开 Claude Code / Codex 的纯对话界面（`AcpChatView`）。ACP 对话与普通对话共用 `conversations` 表（`kind='acp'`）混排在项目列表下，带引擎徽标，支持重命名/归档/删除、`Ctrl+↑/↓` 循环切换运行中对话、面板内原生权限审批与分页历史。
 - **事件驱动等待，拒绝 `sleep` 轮询**：`ChatManager.observeChat` / `waitForChatTurn` 由回合事件漏斗直接唤醒——对 Agent 和宿主代码都是硬约束（禁止 `bash sleep` 死等回话，要么结束回合让 push 唤醒，要么做一次 `wait=true` 阻塞调用）。
 
+<p align="center">
+  <img src="./assets/screenshots/acp-approval.gif" alt="ACP 原生权限审批实机：Codex 请求执行高风险命令，用户点击 Allow once 后自动续跑" width="100%" />
+</p>
+<p align="center"><sub>▲ 实机 GIF：Claude Code / Codex 的 <code>session/request_permission</code> 直接渲染成工作台原生审批卡，点击 <code>Allow once</code> 后 Worker 立即继续执行并流式回报结果</sub></p>
+
+<p align="center">
+  <img src="./assets/screenshots/acp-claude-code.png" alt="Claude Code 持久会话实机界面：计划、工具调用、测试通过摘要与模型选择器" width="100%" />
+</p>
+
 ### 🏗️  bonus：外部生态接入（MCP 与对话导入）
 
 - **标准 MCP 客户端**：支持 `stdio` 与 Streamable `http` MCP 服务器，自动发现工具并以 `mcp__<server>__<tool>` 注册进同一 `ToolRegistry`，同样支持按需加载、禁用与审批策略。
 - **历史对话无损搬家**：一键从 `pi` / `claude` / `codex` / `agy` / `opencode` / `dsh` 扫描导入历史对话（或导出 Markdown / 中性 JSONL），直接进入 SQLite 树形转录。
 
 ---
+
+<a id="plugins"></a>
 
 ## 🧩 Omni 插件系统
 
@@ -204,6 +239,11 @@ flowchart TB
 | **🛠️ 基础扩展面** | `tools`, `prompt`, `http`, `storage`, `events` | 注册模型工具（全名 `plugin__<id>__<name>`，支持按需加载或动态注册）、系统提示词槽位、参数路由 HTTP hooks、SSE 流式响应、50MB 二进制上传、私有 KV、可靠事件 Outbox |
 | **🎨 前端工作台** | `ui:slots`, `ui:commands`, `ui:notify`, `ui:pipeline` | **16 个开放插槽**（顶栏、底栏、消息操作、右键菜单、侧栏分组、全局浮层、设置面板…）、斜杠命令与 `@` 提及、跨插件命令总线、Toast/模态框/确认框、拦截 `prompt:submit` 与 `ws:inbound` |
 | **🚀 Platform 2.0 原语** | `sessions`, `models`, `jobs`, `secrets`, `blobs`, `data`, `policy`, `telemetry` | 插件直接**编程式驱动完整 Agent 会话**、**零配置调用模型网关**（含 JSON Schema 结构化抽取）、**SQLite 持久 Cron/间隔任务**、**AES-256-GCM 密钥库 + OAuth2 自动刷新凭证代理**、内容寻址 Blob、文档集合、**策略审批与脱敏审计**、自动指标与诊断包导出 |
+
+<p align="center">
+  <img src="./assets/screenshots/plugin-hot-reload.gif" alt="插件源码在线热改实机：编辑器内改写 server.mjs 保存即热重载，HTTP 接口立即返回新数据" width="100%" />
+</p>
+<p align="center"><sub>▲ 实机 GIF：「设置 → 插件 → 源码热改」直接编辑运行中的 <code>server.mjs</code>，点击「保存并热重载」<strong>无需重启进程</strong>，新注册的 HTTP 接口与工具立即生效（语法/激活错误则自动回滚）</sub></p>
 
 ### 🔥 全流程管线（`host.pipeline`）—— 把模型的每一步都变成可组合的乐高
 
@@ -296,6 +336,19 @@ export default {
 | **可信供应链治理** | `manifest.nodeModules` 声明敏感 Node 内建模块（未声明静态导入在激活前拦截）；`PLUGIN_SIG.json` **Ed25519 签名 + SHA-256 文件哈希**校验；覆盖安装若扩大权限返回 `409 PERMISSION_ESCALATION` 要求显式确认 |
 | **插件文档同步纪律** | 插件任何代码/权限/接口变动必须同轮更新插件目录内的 `README.md`（已写入开发手册与 AI 开发提示词硬约束）——文档随包分发，永不脱节 |
 
+<p align="center">
+  <img src="./assets/screenshots/plugin-center.png" alt="Omni 插件中心：能力总线自省、Policy Guardian、Plugin Observatory 与在线热补丁管理" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="100%">
+      <img src="./assets/screenshots/plugin-slots-in-workbench.png" alt="插件挂载前端插槽实机：顶栏 Mesh Pulse 胶囊与侧栏 Agent Mesh 卡片" />
+      <div align="center"><sub>插件通过 <code>ui:slots</code> 将顶栏胶囊、侧栏「⚡ Agent Mesh」面板直接挂进工作台，零改宿主源码</sub></div>
+    </td>
+  </tr>
+</table>
+
 ### 📦 内置与示例插件
 
 | 插件 | 位置 | 说明 |
@@ -377,6 +430,8 @@ curl -X POST http://127.0.0.1:8787/api/plugins/install \
 
 ---
 
+<a id="auto-mode"></a>
+
 ## 🤖 自动模式 · 机械验收驱动的长任务
 
 当你有一个「按这份迁移文档把旧接口全部迁完，并保证测试全绿」的长任务，不想守在旁边盯着模型闲聊时，用 **自动模式（Auto Mode）**：
@@ -414,7 +469,55 @@ sequenceDiagram
 - **人只在三处出现**：确认章程、回答问题卡、收尾审阅（可选开启「起草完自动确认」「完成后自动应用」「应用后自动接续下一任务」「推送并创建 PR」）。
 - **分角色混编模型与 ACP Agent**：规划（`draft`）、执行（`executor`）、审计（`auditor`）可分别指定不同模型，甚至指定 `acp:<agent>` 让 **Claude Code 当执行者、Codex 当审计员**，宿主按角色施加确定性权限白名单。
 
+<p align="center">
+  <img src="./assets/screenshots/auto-mode-charter.png" alt="自动模式章程确认界面：阶段拆解、机械验收检查、预算上限与待确认状态" width="100%" />
+</p>
+<p align="center"><sub>▲ 自动模式实机：规划会话起草的「目标 / 约束 / 阶段里程碑 / 验收命令 / 预算上限」章程，确认后才进入影子工作区迭代</sub></p>
+
 ---
+
+<a id="mobile"></a>
+
+## 📱 移动端 · 口袋里指挥整支 Agent 军团
+
+Moor 不是「电脑上跑个桌面端、手机浏览器凑合能开」。针对手机窄屏做了**原生级抽屉式工作台与触控交互**——你在电脑上让 Claude Code 跑迁移脚本，出门后在手机上收到审批卡片、看一眼命令、点一下 **Allow once**，Agent 接着干活。
+
+### 手机端实机巡礼（390 × 844 视口实拍）
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="./assets/screenshots/mobile-chat.png" alt="手机端流式对话与工具胶囊" /><br /><sub><b>📱 胶囊流对话</b><br />工具卡折叠、Markdown 与代码块</sub></td>
+    <td align="center" width="25%"><img src="./assets/screenshots/mobile-acp-approval.png" alt="手机端 ACP 权限审批卡" /><br /><sub><b>🛡️ ACP 原生审批</b><br />高风险命令一键 Allow / Reject</sub></td>
+    <td align="center" width="25%"><img src="./assets/screenshots/mobile-auto-mode.png" alt="手机端自动模式章程" /><br /><sub><b>🤖 自动模式审阅</b><br />阶段章程与验收条件随身查看</sub></td>
+    <td align="center" width="25%"><img src="./assets/screenshots/mobile-git-workbench.png" alt="手机端 Git 工作台" /><br /><sub><b>🌿 移动 Git 工作台</b><br />分支、改动列表与逐块操作</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="42%" align="center">
+      <img src="./assets/screenshots/mobile-approval.gif" alt="手机端 ACP 权限审批实机 GIF" width="300" />
+    </td>
+    <td width="58%">
+      <h4>在手机上给 Codex 批权限是什么体验？</h4>
+      <p>左侧是<strong>手机端实机录制 GIF</strong>：向 Codex 发送执行迁移脚本的请求 → 弹出 <code>session/request_permission</code> 原生审批卡 → 手指点下 <code>Allow once</code> → 工具执行完成、流式回复续写。</p>
+      <ul>
+        <li><b>不跳 App、不等电脑端</b>：ACP 持久 worker 跑在 Moor 服务端，手机浏览器只是随时接入的视图。</li>
+        <li><b>审批不超时挂死</b>：权限超时时间可配，手机离线断连不影响后台 worker 生命周期。</li>
+        <li><b>跨设备全局提问弹窗</b>：模型发起的 <code>question</code> 问卷同样支持全局弹层，在手机上直接作答。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./assets/screenshots/mobile-plugin-center.png" alt="手机端插件中心：查看插件权限、状态与在线热改" width="280" />
+</p>
+<p align="center"><sub>▲ 手机端「设置 → 插件」：在移动端也能启停插件、查看权限声明、展开源码热改</sub></p>
+
+---
+
+<a id="workbench"></a>
 
 ## 🛠️ 工程级工作台体验
 
@@ -424,10 +527,32 @@ sequenceDiagram
 - **🧠 上下文工程**：`tool_search` 按需加载工具 schema（省 token 利器）；`codemode` 让你在 QuickJS WASM 沙箱里写一段 JS `await Promise.all([...])` 批量并发调工具、过滤完再返回结果；`compact_context` 支持模型主动在阶段边界压缩上下文，结构化 `State / Pinned` 由代码确定性拼装跨次携带。
 - **🌐 本地与远程 SSH 统一体验**：打开本地文件夹或 SSH 远程目录（密码/私钥、主机指纹 TOFU 固定），文件管理（SFTP）、Git、Agent 文件/bash 工具和 PTY 终端全部透明地在远端执行，路径边界防符号链接逃逸。
 - **🌿 专业 Git / GitHub 工作台**：内嵌右侧栏（也可放大成弹窗）的完整 Git 客户端——分支上下文条（ahead/behind / PR chip）、逐块暂存/丢弃 diff、Amend、撤销提交、Stash 预览、Cherry-pick / Revert / Rebase / Merge 的 continue/skip/abort、三路冲突（ours/theirs/**both**）解决。GitHub 集成直接走工作区执行后端的 `gh` CLI（**App 不存你的 Token**），支持 PR 评审（批准/要求修改/行内评论回复/8 种表情反应）、检查失败日志内联查看、Issues 管理与「从议题建分支」、OAuth 设备流一键登录。
-- **💻 常驻多标签 PTY 终端**：本地 `node-pty`（Windows 优先 Git Bash，macOS/Linux 登录 shell）或 SSH 远端 shell；切换文件/Git 标签或收起右侧面板**不会杀掉终端进程**。
+- **💻 独立常驻终端工作台**：本地 `node-pty`（Windows 优先 Git Bash，macOS/Linux 登录 shell）或 SSH 远端 shell。PTY 会话绑定独立 `terminalId` 而非浏览器连接——**切换项目、切换标签、最小化浮窗、甚至刷新页面/断网重连都不会杀掉终端进程**，重连后自动回放 512 KiB 环形缓冲。支持浮层 / 最大化 / 侧栏内嵌三态切换、按项目过滤多标签、自定义命令面板与一键重启 Moor 服务。
+- **📌 项目与对话管理（最新升级）**：对话和项目都支持右键或悬停一键**置顶**（置顶对话跨项目聚合在顶部独立「置顶」区，项目组内不再重复出现，状态落 SQLite 刷新/多端一致）；置顶区内支持**拖拽排序**与右键「上移 / 下移」持久化顺序；侧栏**全局搜索**同时检索标题与消息全文（FTS），点击命中片段**直接跳转定位并高亮该条消息**；归档项目中的置顶对话自动隐藏、取消归档即恢复。
+- **🧠 对话级模型与思考强度记忆**：每条对话独立记住自己选择的模型与思考档位（切换对话互不串台、刷新与服务重启后保留），模型选择器支持搜索过滤、最近使用优先与已下线模型缺失保护；语言面板支持热切换中英与第三方语言包。
 - **🔔 细节拉满**：`todo_write` 实时任务清单卡片与节流提醒、危险命令审批卡（`rm -rf` / `git reset --hard` 等）、跨设备全局提问弹窗（在手机上也能回答电脑端 Agent 的问题）、Web Audio 合成提示音与系统通知、自定义全局快捷键、4 种对话显示模式（普通 / 极简 / 安静折叠 / 安静）与纯前端对话耗时/花费分析图表。
 
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./assets/screenshots/git-workbench.png" alt="Git 管理工作台：分支 feat/auth-hardening、工作区改动与差异暂存" />
+      <div align="center"><sub><b>专业 Git 工作台</b>：分支上下文、未暂存/已暂存改动与 Diff</sub></div>
+    </td>
+    <td width="50%">
+      <img src="./assets/screenshots/terminal-workbench.png" alt="独立常驻终端工作台浮层：跨项目 PTY 与命令面板" />
+      <div align="center"><sub><b>独立终端工作台浮层</b>：与侧栏共享单实例 PTY，最小化/切换项目不丢进程</sub></div>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./assets/screenshots/conversation-analysis.png" alt="对话分析弹窗：耗时分布、工具统计、Token 与花费时间线" width="90%" />
+</p>
+<p align="center"><sub>▲ 内置「对话分析」：无需外部监控即可查看本轮耗时拆解、工具调用统计、Token 缓存命中率与生成速度时间线</sub></p>
+
 ---
+
+<a id="architecture"></a>
 
 ## 🏛️ 架构与设计哲学
 
@@ -482,6 +607,8 @@ scripts/           SEA 构建、安装脚本、真机浏览器 E2E 套件
 
 ---
 
+<a id="docs"></a>
+
 ## 📚 架构与开发文档
 
 > **给人类与 AI 开发者的硬规则**：动手改代码前，先读 [`docs/README.md`](docs/README.md)。
@@ -508,10 +635,7 @@ npm run test:e2e:omni-plugins     # Omni 插件系统真机端到端断言（42 
 
 ---
 
-## License
-
-MIT License. 欢迎 Issue、PR，以及写出让你惊艳的 Omni 插件。
-
+<a id="i18n"></a>
 
 ## 多语言（中英内置 + 语言包插件）
 
@@ -523,3 +647,9 @@ MIT License. 欢迎 Issue、PR，以及写出让你惊艳的 Omni 插件。
   - 也可以在「插件开发（Plugin Dev）」提示词模式下让 AI 帮你生成其它语言的语言包插件；制作语言包时可通过 `GET /api/plugins/locales/builtin-keys` 获取完整内置键清单，或运行 `npm run i18n:report` 校验内置一致性。
   - 界面切换语言只影响界面文案与按钮提示，不会改写对话历史、用户输入、文件路径或已生成的报告；后端错误提示按错误码随当前语言渲染（QQ 等离开浏览器的外部消息在发送时按当时语言渲染并冻结）。
 - 开发者/AI 新增或修改界面文案时，必须遵守 [`docs/i18n.md`](docs/i18n.md)（内置中英同步、类型安全键名、零中文硬编码门禁）。
+
+---
+
+## License
+
+MIT License. 欢迎 Issue、PR，以及写出让你惊艳的 Omni 插件。
