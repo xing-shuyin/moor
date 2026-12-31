@@ -114,7 +114,7 @@ npm start -- start --port 9000 --data-dir D:/moor-data --workspace D:/work
 ```bash
 npm run build:sea                                 # 当前平台
 npm run build:sea -- --all-platforms              # 一次打出 5 个平台（darwin-arm64/x64, linux-arm64/x64, win32-x64）
-# 产物位于 dist/，也可推 tag 触发 GitHub Actions 云端打包：git tag v0.4.0 && git push origin v0.4.0
+# 产物位于 dist/，也可推 tag 触发 GitHub Actions 云端打包：git tag v0.5.0 && git push origin v0.5.0
 ```
 
 ---

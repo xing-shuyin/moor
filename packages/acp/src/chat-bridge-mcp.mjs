@@ -107,7 +107,7 @@ async function handleRequest(msg) {
       respond({
         protocolVersion: msg.params?.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "app-acp-chat-bridge", version: "0.4.0" },
+        serverInfo: { name: "app-acp-chat-bridge", version: "0.5.0" },
         instructions: ACP_BRIDGE_SESSION_GUIDE,
       });
       return;
