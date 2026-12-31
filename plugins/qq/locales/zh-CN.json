@@ -1,0 +1,16 @@
+{
+	"qq.truncated": "…（后续内容已省略，请在 Moor 中查看完整回复）",
+	"qq.media.image": "图片",
+	"qq.media.video": "视频",
+	"qq.media.voice": "语音",
+	"qq.media.file": "文件",
+	"qq.media.savedTo": "[{label}] 已保存到：{path}{asr}",
+	"qq.media.unsaved": "[{label}{name}]{reason}{asr}",
+	"qq.media.asr": "（语音转写：{text}）",
+	"qq.media.reason": "（{reason}）",
+	"qq.media.noAsr": "未获得平台语音转写；当前插件不提供 ASR，音频路径不代表已理解内容，请用户补充文字或使用可用的转写工具。",
+	"qq.media.videoUnparsed": "视频尚未解析；文件路径不代表已理解画面或声音。",
+	"qq.webhook.testMessage": "这是一条来自 Moor QQ 插件 Webhook 转发的测试消息",
+	"qq.config.missingCredentials": "请填写 QQ 机器人 AppID 和 AppSecret",
+	"qq.config.locked": "另一个 Moor 实例正在运行同一 QQ 机器人（单实例锁已占用），已拒绝重复连接"
+}

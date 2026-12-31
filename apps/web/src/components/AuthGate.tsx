@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
+import { useI18n } from "../i18n";
 
 export function AuthGate({ children }: { children: ReactNode }) {
+	const { t } = useI18n();
 	const [status, setStatus] = useState<"checking" | "locked" | "ok">("checking");
 	const [token, setToken] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -43,13 +45,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
 			});
 			if (!res.ok) {
 				const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-				setError(body?.error?.message || "密码不正确");
+				setError(body?.error?.message || t("shell.auth.wrongPassword"));
 				return;
 			}
 			setToken("");
 			window.location.reload();
 		} catch {
-			setError("无法连接到服务器");
+			setError(t("shell.auth.connectFailed"));
 		} finally {
 			setSubmitting(false);
 		}
@@ -61,19 +63,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
 				<div className="auth-gate-icon">
 					<Icon name="lock" size={26} />
 				</div>
-				<h1>需要访问密码</h1>
-				<p>请输入已设置的 密码继续访问</p>
+				<h1>{t("shell.auth.title")}</h1>
+				<p>{t("shell.auth.subtitle")}</p>
 				<input
 					type="password"
 					autoFocus
-					placeholder="密码"
+					placeholder={t("shell.auth.password")}
 					value={token}
 					onChange={(e) => setToken(e.target.value)}
 					disabled={status !== "locked" || submitting}
 				/>
 				{error && <div className="auth-gate-error">{error}</div>}
 				<button type="submit" className="btn primary" disabled={!token || submitting || status !== "locked"}>
-					{submitting ? "验证中…" : status === "checking" ? "检查中…" : "登录"}
+					{submitting ? t("shell.auth.verifying") : status === "checking" ? t("shell.auth.checking") : t("shell.auth.login")}
 				</button>
 			</form>
 		</div>

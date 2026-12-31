@@ -1,3 +1,5 @@
+import type { MessageKey } from "./../../i18n";
+import { tDynamic } from "./../../i18n";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type {
 	AssistantMessage,
@@ -10,6 +12,7 @@ import type {
 	UserMessage,
 } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { t, useI18n } from "../../i18n";
 import { Slot } from "../../slots";
 import { BlockPreview, LiveBlockPreview } from "./BlockPreview";
 import { type LiveTextBuffer, useLiveText } from "./live-stream";
@@ -97,16 +100,18 @@ function useElapsedMs(startedAt?: number, durationMs?: number): number | undefin
 
 /** Ticking elapsed time for running calls / thinking, or a fixed duration once finished. */
 export function LiveElapsed({ startedAt, durationMs }: { startedAt?: number; durationMs?: number }) {
+	const { t } = useI18n();
 	const ms = useElapsedMs(startedAt, durationMs);
 	if (ms === undefined) return null;
 	return (
-		<span className="tool-duration" data-tip="耗时">
+		<span className="tool-duration" data-tip={t("chat.tool.durationTip")}>
 			<Icon name="clock" size={11} /> {formatDuration(ms)}
 		</span>
 	);
 }
 
 function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
+	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const groupRef = useRef<HTMLDivElement>(null);
@@ -142,8 +147,8 @@ function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
 			<button
 				type="button"
 				className={`msg-action msg-copy-main ${copied ? "copied" : ""}`}
-				title={copied ? "已复制" : "复制 Markdown"}
-				aria-label="复制"
+				title={copied ? t("chat.common.copied") : t("chat.copy.copyMarkdown")}
+				aria-label={t("chat.common.copy")}
 				onClick={() => void copy(markdown)}
 			>
 				<Icon name={copied ? "check" : "copy"} size={13} />
@@ -151,8 +156,8 @@ function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
 			<button
 				type="button"
 				className="msg-action msg-copy-caret"
-				title="更多复制选项"
-				aria-label="更多复制选项"
+				title={t("chat.copy.moreOptions")}
+				aria-label={t("chat.copy.moreOptions")}
 				aria-expanded={menuOpen}
 				onClick={() => setMenuOpen((o) => !o)}
 			>
@@ -170,7 +175,7 @@ function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
 						}}
 					>
 						<span className="di-main">
-							<Icon name="code" size={12} /> 复制 Markdown
+							<Icon name="code" size={12} /> {t("chat.copy.copyMarkdown")}
 						</span>
 					</button>
 					<button
@@ -183,7 +188,7 @@ function CopyControl({ markdown, plain }: { markdown: string; plain: string }) {
 						}}
 					>
 						<span className="di-main">
-							<Icon name="file-text" size={12} /> 复制纯文本
+							<Icon name="file-text" size={12} /> {t("chat.copy.copyPlainText")}
 						</span>
 					</button>
 				</div>
@@ -221,6 +226,7 @@ export function BlockCard({
 	defaultOpen?: boolean;
 	title?: string;
 }) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(Boolean(defaultOpen) || tone === "err");
 	useEffect(() => {
 		if (tone === "err" || tone === "warn") setOpen(true);
@@ -230,7 +236,7 @@ export function BlockCard({
 			<button
 				type="button"
 				className="block-head"
-				title={title ?? (open ? "收起" : "展开")}
+				title={title ?? (open ? t("chat.common.collapse") : t("chat.common.expand"))}
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
 			>
@@ -264,6 +270,7 @@ const THINKING_COLLAPSED_CHARS = 520;
 
 /** Structured thinking detail: stats row (chars / lines / duration / copy) + clamped, expandable prose. */
 function ThinkingDetail({ text, durationMs }: { text: string; durationMs?: number }) {
+	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
 	const [expanded, setExpanded] = useState(() => {
 		const lines = text.split(/\r?\n/).length;
@@ -283,40 +290,40 @@ function ThinkingDetail({ text, durationMs }: { text: string; durationMs?: numbe
 	return (
 		<div className="thinking-detail">
 			<div className="thinking-detail-meta">
-				<span>{chars} 字</span>
-				<span>{lines} 行</span>
+				<span>{t("chat.unit.chars", { count: chars })}</span>
+				<span>{t("chat.unit.lines", { count: lines })}</span>
 				{durationMs !== undefined && (
-					<span className="tool-duration" data-tip="思考耗时">
+					<span className="tool-duration" data-tip={t("chat.thinking.durationTip")}>
 						<Icon name="clock" size={11} /> {formatDuration(durationMs)}
 					</span>
 				)}
 				<span className="spacer" />
 				{long && expanded && (
 					<button type="button" className="thinking-toggle-btn" onClick={() => setExpanded(false)}>
-						收起
+						{t("chat.common.collapse")}
 					</button>
 				)}
 				<button
 					type="button"
 					className={`tool-copy-btn${copied ? " copied" : ""}`}
-					data-tip={copied ? "已复制" : "复制思考"}
-					aria-label={copied ? "已复制" : "复制思考"}
+					data-tip={copied ? t("chat.common.copied") : t("chat.thinking.copyThinking")}
+					aria-label={copied ? t("chat.common.copied") : t("chat.thinking.copyThinking")}
 					onClick={() => void copy()}
 				>
-					<Icon name={copied ? "check" : "copy"} size={11} /> {copied ? "已复制" : "复制"}
+					<Icon name={copied ? "check" : "copy"} size={11} /> {copied ? t("chat.common.copied") : t("chat.common.copy")}
 				</button>
 			</div>
 			<div className="thinking-detail-body">
 				<div
 					className={`thinking-detail-text thinking-md-wrap${long && !expanded ? " clamped" : ""}`}
 					tabIndex={long && expanded ? 0 : undefined}
-					aria-label="思考内容"
+					aria-label={t("chat.thinking.contentAria")}
 				>
 					<ThinkingMarkdown text={text} />
 				</div>
 				{long && !expanded && (
 					<button type="button" className="thinking-expand-btn" aria-expanded={false} onClick={() => setExpanded(true)}>
-						<Icon name="chevron-down" size={12} /> 展开完整思考（{lines} 行 · {chars} 字）
+						<Icon name="chevron-down" size={12} /> {t("chat.thinking.expandFull", { meta: `${t("chat.unit.lines", { count: lines })} · ${t("chat.unit.chars", { count: chars })}` })}
 					</button>
 				)}
 			</div>
@@ -351,6 +358,7 @@ interface ToolDetailSectionsProps {
  * and — once a result exists — 参数 / 结果 tabs with counts and one copy button for the active tab.
  */
 function ToolDetailSections({ call, result, durationMs, title, showDuration = true, onPreviewFile, onOpenAcpTask }: ToolDetailSectionsProps) {
+	const { t } = useI18n();
 	const [copied, setCopied] = useState<"args" | "result" | null>(null);
 	const [tab, setTab] = useState<"args" | "result">(() => (result?.isError ? "result" : "args"));
 	const timerRef = useRef(0);
@@ -382,12 +390,12 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 			: argsBodyKind === "diff"
 				? "diff"
 				: argsBodyKind === "content"
-					? `${(writeContent ?? "").split(/\r?\n/).length} 行`
+					? t("chat.unit.lines", { count: (writeContent ?? "").split(/\r?\n/).length })
 					: argsBodyKind === "script"
-						? `${(codemodeCode ?? "").split(/\r?\n/).length} 行 JS`
+						? t("chat.tool.jsLines", { count: (codemodeCode ?? "").split(/\r?\n/).length })
 						: "JSON";
 	const jsonHtml = useMemo(() => (argsBodyKind === "json" ? highlightSource(argsText, "json").html : ""), [argsBodyKind, argsText]);
-	const resultText = result ? toolOutput(result) : "";
+	const resultText = result ? toolOutput(result, (k: string) => tDynamic(k)) : "";
 	const resultLines = resultText ? resultText.split(/\r?\n/).length : 0;
 	const writeLanguage = previewPath ? languageForPath(previewPath) : null;
 	const resultLanguage = call.name === "read" && previewPath ? languageForPath(previewPath) : null;
@@ -434,10 +442,10 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 				{title && <span className="tool-detail-title">{title}</span>}
 				<span className={`tool-status ${result ? (nonZeroExitCodeOfToolResult(call.name, result) !== null ? "warn" : result.isError ? "err" : "ok") : "run"}`}>
 					<Icon name={!result ? "spinner" : nonZeroExitCodeOfToolResult(call.name, result) !== null ? "alert" : result.isError ? "x" : "check"} size={11} className={result ? undefined : "spin"} />
-					{!result ? "调用中" : nonZeroExitCodeOfToolResult(call.name, result) !== null ? `退出码 ${nonZeroExitCodeOfToolResult(call.name, result)}` : result.isError ? "执行失败" : "已完成"}
+					{!result ? t("chat.tool.calling") : nonZeroExitCodeOfToolResult(call.name, result) !== null ? t("chat.status.exitCode", { code: nonZeroExitCodeOfToolResult(call.name, result)! }) : result.isError ? t("chat.status.execFailed") : t("chat.status.completed")}
 				</span>
 				{showDuration && durationMs !== undefined && (
-					<span className={`tool-duration${result?.isError ? " err" : " ok"}`} data-tip="调用耗时">
+					<span className={`tool-duration${result?.isError ? " err" : " ok"}`} data-tip={t("chat.tool.callDurationTip")}>
 						<Icon name="clock" size={11} /> {formatDuration(durationMs)}
 					</span>
 				)}
@@ -449,22 +457,22 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 							<button
 								type="button"
 								className="tool-detail-open"
-								title={`在右侧预览 ${previewPath}`}
-								aria-label={`预览文件 ${previewPath}`}
+								title={t("chat.tool.previewInSidebar", { path: previewPath })}
+								aria-label={t("chat.tool.previewFileAria", { path: previewPath })}
 								onClick={() => onPreviewFile(previewPath)}
 							>
-								<Icon name="file-text" size={11} /> 预览文件
+								<Icon name="file-text" size={11} /> {t("chat.tool.previewFile")}
 							</button>
 						)}
 						{acpTaskId && onOpenAcpTask && (
 							<button
 								type="button"
 								className="tool-detail-open"
-								title={`查看 ACP 对话 ${acpTaskId}`}
-								aria-label={`查看 ACP 对话 ${acpTaskId}`}
+								title={t("chat.tool.viewAcpWithId", { id: acpTaskId })}
+								aria-label={t("chat.tool.viewAcpWithId", { id: acpTaskId })}
 								onClick={() => onOpenAcpTask(acpTaskId)}
 							>
-								<Icon name="external" size={11} /> 查看 ACP 对话
+								<Icon name="external" size={11} /> {t("chat.tool.viewAcp")}
 							</button>
 						)}
 					</span>
@@ -472,7 +480,7 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 			</div>
 			{result ? (
 				<div className="tool-detail-section">
-					<div className="tool-detail-tabs" role="tablist" aria-label="详情内容" onKeyDown={onTabKeyDown}>
+					<div className="tool-detail-tabs" role="tablist" aria-label={t("chat.tool.detailsAria")} onKeyDown={onTabKeyDown}>
 						<button
 							type="button"
 							role="tab"
@@ -481,7 +489,7 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 							className={`tool-detail-tab${tab === "args" ? " active" : ""}`}
 							onClick={() => setTab("args")}
 						>
-							<span>参数</span>
+							<span>{t("chat.tool.argsTab")}</span>
 							<span className="tool-detail-tab-meta">{argsMeta}</span>
 						</button>
 						<button
@@ -492,20 +500,20 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 							className={`tool-detail-tab${tab === "result" ? " active" : ""}${result.isError ? " err" : ""}`}
 							onClick={() => setTab("result")}
 						>
-							<span>{result.isError && nonZeroExitCodeOfToolResult(call.name, result) === null ? "错误" : "结果"}</span>
+							<span>{result.isError && nonZeroExitCodeOfToolResult(call.name, result) === null ? t("chat.tool.errorTab") : t("chat.tool.resultTab")}</span>
 							<span className="tool-detail-tab-meta">
-								{resultLines} 行 · {resultText.length} 字
+								{t("chat.unit.lines", { count: resultLines })} · {t("chat.unit.chars", { count: resultText.length })}
 							</span>
 						</button>
 						<span className="spacer" />
 						<button
 							type="button"
 							className={`tool-copy-btn${copied === tab ? " copied" : ""}`}
-							data-tip={copied === tab ? "已复制" : tab === "args" ? "复制参数" : result.isError ? "复制错误" : "复制结果"}
-							aria-label={copied === tab ? "已复制" : tab === "args" ? "复制参数" : result.isError ? "复制错误" : "复制结果"}
+							data-tip={copied === tab ? t("chat.common.copied") : tab === "args" ? t("chat.tool.copyArgs") : result.isError ? t("chat.tool.copyError") : t("chat.tool.copyResult")}
+							aria-label={copied === tab ? t("chat.common.copied") : tab === "args" ? t("chat.tool.copyArgs") : result.isError ? t("chat.tool.copyError") : t("chat.tool.copyResult")}
 							onClick={() => void copyBlock(tab)}
 						>
-							<Icon name={copied === tab ? "check" : "copy"} size={11} /> {copied === tab ? "已复制" : "复制"}
+							<Icon name={copied === tab ? "check" : "copy"} size={11} /> {copied === tab ? t("chat.common.copied") : t("chat.common.copy")}
 						</button>
 					</div>
 					<div className={`tool-detail-pane${tab === "result" && result.isError ? " err" : ""}`} role="tabpanel">
@@ -525,17 +533,17 @@ function ToolDetailSections({ call, result, durationMs, title, showDuration = tr
 			) : (
 				<div className="tool-detail-section">
 					<div className="tool-detail-head">
-						<span>参数</span>
+						<span>{t("chat.tool.argsTab")}</span>
 						<span className="tool-detail-meta">{argsMeta}</span>
 						<span className="spacer" />
 						<button
 							type="button"
 							className={`tool-copy-btn${copied === "args" ? " copied" : ""}`}
-							data-tip={copied === "args" ? "已复制" : "复制参数"}
-							aria-label={copied === "args" ? "已复制" : "复制参数"}
+							data-tip={copied === "args" ? t("chat.common.copied") : t("chat.tool.copyArgs")}
+							aria-label={copied === "args" ? t("chat.common.copied") : t("chat.tool.copyArgs")}
 							onClick={() => void copyBlock("args")}
 						>
-							<Icon name={copied === "args" ? "check" : "copy"} size={11} /> {copied === "args" ? "已复制" : "复制"}
+							<Icon name={copied === "args" ? "check" : "copy"} size={11} /> {copied === "args" ? t("chat.common.copied") : t("chat.common.copy")}
 						</button>
 					</div>
 					{argsBody}
@@ -618,10 +626,10 @@ export const DISABLED_ACTIONS: MessageItemActions = { disabled: true };
 export const DISABLED_NOCOPY_ACTIONS: MessageItemActions = { disabled: true, canCopy: false };
 
 /** Synthetic user-role notices injected for background subagents / inter-conversation letters. */
-function noticeOf(text: string): { kind: "subagent" | "link"; label: string } | null {
-	if (text.startsWith("[后台子代理完成通知]")) return { kind: "subagent", label: "后台子代理完成" };
-	if (text.startsWith("[对话回复 ·")) return { kind: "link", label: "对话回复" };
-	if (text.startsWith("[对话来信")) return { kind: "link", label: "对话来信" };
+function noticeOf(text: string): { kind: "subagent" | "link"; labelKey: string } | null {
+	if (text.startsWith("[后台子代理完成通知]")) return { kind: "subagent", labelKey: "chat.notice.subagentDone" };
+	if (text.startsWith("[对话回复 ·")) return { kind: "link", labelKey: "chat.notice.conversationReply" };
+	if (text.startsWith("[对话来信")) return { kind: "link", labelKey: "chat.notice.conversationLetter" };
 	return null;
 }
 
@@ -652,13 +660,13 @@ function questionItemsOf(call: ToolCallBlock): QuestionItem[] {
 	return out;
 }
 
-function toolMetaText(call: ToolCallBlock): string {
+function toolMetaText(call: ToolCallBlock, t: (key: string, params?: Record<string, unknown>) => string): string {
 	if (call.name === "question") {
 		const questions = questionItemsOf(call);
 		const first = questions[0]?.question ?? "";
 		if (!first) return "";
 		const clipped = first.length > 44 ? `${first.slice(0, 44)}…` : first;
-		return questions.length > 1 ? `${clipped} 等 ${questions.length} 题` : clipped;
+		return questions.length > 1 ? t("chat.tool.questionMetaMore", { preview: clipped, count: questions.length }) : clipped;
 	}
 	if (call.name === "spawn_subagent") {
 		const candidate = (typeof call.args.title === "string" && call.args.title) || (typeof call.args.task === "string" && call.args.task) || "";
@@ -669,6 +677,7 @@ function toolMetaText(call: ToolCallBlock): string {
 
 /** Q/A summary of a `question` tool call, parsed from the JSON answers returned as the tool result text. */
 function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolResultMessage }) {
+	const { t } = useI18n();
 	const questions = questionItemsOf(call);
 	let answers: QuestionAnswers | null = null;
 	let rawText = "";
@@ -691,7 +700,7 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 				return (
 					<div className="qa-row" key={q.id}>
 						<div className="qa-q">
-							<span className="qa-label">问题 {index + 1}</span>
+							<span className="qa-label">{t("chat.question.questionNumber", { num: index + 1 })}</span>
 							<span>{q.question}</span>
 						</div>
 						<div className="qa-a">
@@ -702,7 +711,7 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 									</span>
 								))
 							) : (
-								<span className="qa-none">{!result ? "等待回答…" : cancelled ? "已跳过 / 已取消" : "未回答"}</span>
+								<span className="qa-none">{!result ? t("chat.question.waitingAnswer") : cancelled ? t("chat.question.skippedCancelled") : t("chat.question.unanswered")}</span>
 							)}
 						</div>
 					</div>
@@ -711,7 +720,7 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 			{questions.length === 0 && result && <pre className="tool-detail-pre">{rawText}</pre>}
 			{!result && questions.length > 0 && (
 				<div className="qa-waiting">
-					<Icon name="spinner" size={11} className="spin" /> 请在输入框上方回答
+					<Icon name="spinner" size={11} className="spin" /> {t("chat.question.answerAboveComposer")}
 				</div>
 			)}
 			{result && cancelled && rawText && questions.length > 0 && !rawText.startsWith("{") && (
@@ -722,9 +731,9 @@ function QuestionDetail({ call, result }: { call: ToolCallBlock; result?: ToolRe
 	);
 }
 
-function toolOutput(result: ToolResultMessage | undefined): string {
+function toolOutput(result: ToolResultMessage | undefined, translate: (key: MessageKey) => string = t): string {
 	if (!result) return "";
-	return blocksText(result.content) || "(无输出)";
+	return blocksText(result.content) || translate("chat.tool.noOutput");
 }
 
 /**
@@ -749,17 +758,18 @@ function CapsulePill({
 	expanded: boolean;
 	onToggle: () => void;
 }) {
+	const { t } = useI18n();
 	const { icon, tone } = toolVisual(call.name);
 	const ms = useElapsedMs(startedAt, durationMs);
 	const nonZeroExit = nonZeroExitCodeOfToolResult(call.name, result);
 	const state = result ? (nonZeroExit !== null ? "warn" : result.isError ? "err" : "ok") : running ? "run" : "pending";
-	const stateLabel = result ? (nonZeroExit !== null ? `退出码 ${nonZeroExit}` : result.isError ? "失败" : "已完成") : running ? "执行中" : "未返回结果";
+	const stateLabel = result ? (nonZeroExit !== null ? t("chat.status.exitCode", { code: nonZeroExit }) : result.isError ? t("chat.status.failed") : t("chat.status.completed")) : running ? t("chat.status.running") : t("chat.tool.noResult");
 	const durationText = formatDuration(ms);
 	return (
 		<button
 			type="button"
 			className={`capsule toolcall tone-${tone} ${state}${expanded ? " open" : ""}`}
-			title={`${call.name}${argsSummary(call.args) ? `(${argsSummary(call.args)})` : "()"} · ${stateLabel}${durationText ? ` · 耗时 ${durationText}` : ""} · 点击${expanded ? "收起" : "展开"}参数与结果`}
+			title={t("chat.tool.capsulePillTitle", { head: `${call.name}${argsSummary(call.args) ? `(${argsSummary(call.args)})` : "()"}`, state: stateLabel, dur: durationText ? t("chat.tool.durSuffix", { duration: durationText }) : "", action: expanded ? t("chat.common.collapse") : t("chat.common.expand") })}
 			aria-expanded={expanded}
 			onClick={onToggle}
 		>
@@ -795,20 +805,21 @@ function ThinkingPill({
 	expanded: boolean;
 	onToggle: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"
 			className={`capsule thinking ok${expanded ? " open" : ""}`}
-			title={`思考过程（${length} 字）· 已完成${durationMs !== undefined ? ` · 耗时 ${formatDuration(durationMs)}` : ""} · 点击${expanded ? "收起" : "展开"}`}
+			title={t("chat.thinking.capsulePillTitle", { count: length, dur: durationMs !== undefined ? t("chat.tool.durSuffix", { duration: formatDuration(durationMs) }) : "", action: expanded ? t("chat.common.collapse") : t("chat.common.expand") })}
 			aria-expanded={expanded}
 			onClick={onToggle}
 		>
 			<span className="capsule-icon">
 				<Icon optical name="cpu" size={12} />
 			</span>
-			<span className="capsule-name">思考</span>
+			<span className="capsule-name">{t("chat.thinking.name")}</span>
 			{durationMs !== undefined && <span className="capsule-duration">{formatDuration(durationMs)}</span>}
-			<span className="capsule-status" aria-label="已完成">
+			<span className="capsule-status" aria-label={t("chat.status.completed")}>
 				<Icon optical name="check" size={12} />
 			</span>
 		</button>
@@ -877,6 +888,7 @@ export function CapsuleFlow({
 	onPreviewFile,
 	onOpenAcpTask,
 }: CapsuleFlowProps) {
+	const { t } = useI18n();
 	const [expanded, setExpanded] = useState<Set<string>>(new Set());
 	const autoExpandedRef = useRef<Set<string>>(new Set());
 	// Failed tool calls open their detail card once automatically (user can still collapse them afterwards).
@@ -925,17 +937,17 @@ export function CapsuleFlow({
 								<button
 									type="button"
 									className="block-head"
-									title="收起思考过程"
+									title={t("chat.thinking.collapseProcess")}
 									aria-expanded={true}
 									onClick={() => toggle(key)}
 								>
 									<Icon optical name="feather" size={12} />
-									<span className="block-label">思考过程</span>
+									<span className="block-label">{t("chat.thinking.process")}</span>
 									<span className="block-meta">
-										{text.length} 字 · {text.split(/\r?\n/).length} 行
+										{t("chat.unit.chars", { count: text.length })} · {t("chat.unit.lines", { count: text.split(/\r?\n/).length })}
 									</span>
 									{block.durationMs !== undefined && (
-										<span className="tool-duration" data-tip="思考耗时">
+										<span className="tool-duration" data-tip={t("chat.thinking.durationTip")}>
 											<Icon name="clock" size={11} /> {formatDuration(block.durationMs)}
 										</span>
 									)}
@@ -969,15 +981,15 @@ export function CapsuleFlow({
 							<button
 								type="button"
 								className={`capsule toolcall tone-agent ${state}${isOpen ? " open" : ""}`}
-								title={`子代理 · ${run.title} · ${subagentStatusLabel(run.status)} · 点击${isOpen ? "收起" : "展开"}详情`}
+								title={t("chat.subagent.capsuleTitle", { title: run.title, status: subagentStatusLabel(run.status), action: isOpen ? t("chat.common.collapse") : t("chat.common.expand") })}
 								aria-expanded={isOpen}
 								onClick={() => toggle(key)}
 							>
 								<span className="capsule-icon">
 									<Icon optical name="layers" size={12} />
 								</span>
-								<span className="capsule-name">子代理 · {run.title}</span>
-								{run.depth > 1 && <span className="capsule-duration">深度 {run.depth}</span>}
+								<span className="capsule-name">{t("chat.subagent.name")} · {run.title}</span>
+								{run.depth > 1 && <span className="capsule-duration">{t("chat.subagent.depth", { depth: run.depth })}</span>}
 								<span className="capsule-status" aria-label={subagentStatusLabel(run.status)}>
 									<Icon
 										optical
@@ -1123,6 +1135,7 @@ function AssistantFlowView({
 	onOpenAcpTask,
 	actions,
 }: AssistantFlowProps) {
+	const { t } = useI18n();
 	const disabled = Boolean(actions?.disabled);
 	const canFork = Boolean(actions?.onFork) && !disabled;
 	const canCopy = actions?.canCopy !== false && Boolean(copyMarkdown?.trim());
@@ -1174,8 +1187,8 @@ function AssistantFlowView({
 						<button
 							type="button"
 							className="msg-action"
-							title="分支（从这条回复分叉出新对话）"
-							aria-label="分支"
+							title={t("chat.fork.fromReplyTitle")}
+							aria-label={t("chat.common.branch")}
 							onClick={() => actions?.onFork?.()}
 						>
 							<Icon name="link" size={13} />
@@ -1339,6 +1352,7 @@ function AssistantView({
 	onPreviewFile?: (path: string) => void;
 	onOpenAcpTask?: (taskId: string) => void;
 }) {
+	const { t } = useI18n();
 	const thinking = message.content.filter((b): b is Extract<ContentBlock, { type: "thinking" }> => b.type === "thinking");
 	const tools = message.content.filter((b): b is Extract<ContentBlock, { type: "tool_call" }> => b.type === "tool_call");
 	const texts = message.content.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text");
@@ -1360,12 +1374,12 @@ function AssistantView({
 				{thinkingText && (
 					<BlockCard
 						icon="feather"
-						label="思考过程"
-						meta={`${thinkingText.length} 字 · ${thinkingText.split(/\r?\n/).length} 行`}
+						label={t("chat.thinking.process")}
+						meta={`${t("chat.unit.chars", { count: thinkingText.length })} · ${t("chat.unit.lines", { count: thinkingText.split(/\r?\n/).length })}`}
 						preview={<BlockPreview text={thinkingText} markdown />}
 						extra={
 							thinkingDurationMs !== undefined ? (
-								<span className="tool-duration" data-tip="思考耗时">
+								<span className="tool-duration" data-tip={t("chat.thinking.durationTip")}>
 									<Icon name="clock" size={11} /> {formatDuration(thinkingDurationMs)}
 								</span>
 							) : undefined
@@ -1373,7 +1387,7 @@ function AssistantView({
 						tone="thinking"
 						bodyClassName="detail-body"
 						defaultOpen={false}
-						title="思考过程"
+						title={t("chat.thinking.process")}
 					>
 						<ThinkingDetail text={thinkingText} durationMs={thinkingDurationMs} />
 					</BlockCard>
@@ -1391,8 +1405,8 @@ function AssistantView({
 					if (run) {
 						return <SubagentCard key={call.callId} run={run} onOpen={onOpenSubagent} onCancel={onCancelSubagent} />;
 					}
-					const stateText = result ? (result.isError ? "失败" : "已完成") : running ? "执行中" : "调用中";
-					const argPreview = toolMetaText(call);
+					const stateText = result ? (result.isError ? t("chat.status.failed") : t("chat.status.completed")) : running ? t("chat.status.running") : t("chat.tool.calling");
+					const argPreview = toolMetaText(call, (k: string) => tDynamic(k));
 					return (
 						<BlockCard
 							key={call.callId}
@@ -1402,7 +1416,7 @@ function AssistantView({
 							preview={argPreview ? <BlockPreview text={argPreview} mono /> : undefined}
 							extra={
 								durationMs !== undefined ? (
-									<span className={`tool-duration${result?.isError ? " err" : " ok"}`} data-tip="调用耗时">
+									<span className={`tool-duration${result?.isError ? " err" : " ok"}`} data-tip={t("chat.tool.callDurationTip")}>
 										<Icon name="clock" size={11} /> {formatDuration(durationMs)}
 									</span>
 								) : running && live?.startedAt !== undefined ? (
@@ -1432,7 +1446,7 @@ function AssistantView({
 				{errorBlock}
 				{message.stopReason === "aborted" && !message.errorMessage && texts.length === 0 && tools.length === 0 && (
 					<div className="faint" style={{ fontSize: 12 }}>
-						已中止
+						{t("chat.status.aborted")}
 					</div>
 				)}
 			</>
@@ -1460,7 +1474,7 @@ function AssistantView({
 			{errorBlock}
 			{message.stopReason === "aborted" && !message.errorMessage && texts.length === 0 && tools.length === 0 && (
 				<div className="faint" style={{ fontSize: 12 }}>
-					已中止
+					{t("chat.status.aborted")}
 				</div>
 			)}
 		</>
@@ -1469,38 +1483,40 @@ function AssistantView({
 
 /** Standalone tool result block in normal mode (fallback for results whose tool_call is absent). */
 function ToolResultCard({ message }: { message: ToolResultMessage }) {
-	const output = toolOutput(message);
+	const { t } = useI18n();
+	const output = toolOutput(message, (k: string) => tDynamic(k));
 	const lines = output.split(/\r?\n/).length;
 	const nonZeroExit = nonZeroExitCodeOfToolResult(message.toolName, message);
 	return (
 		<BlockCard
 			icon={toolVisual(message.toolName).icon}
 			label={toolDisplayName(message.toolName)}
-			meta={nonZeroExit !== null ? `退出码 ${nonZeroExit}` : message.isError ? "执行失败" : `${lines} 行`}
+			meta={nonZeroExit !== null ? t("chat.status.exitCode", { code: nonZeroExit }) : message.isError ? t("chat.status.execFailed") : t("chat.unit.lines", { count: lines })}
 			preview={<BlockPreview text={output} mono />}
 			tone={nonZeroExit !== null ? "warn" : message.isError ? "err" : undefined}
 			body={output}
 			bodyClassName="tool-result-body"
 			defaultOpen={false}
-			title={nonZeroExit !== null ? `命令返回非零退出码 ${nonZeroExit}（点击展开查看输出）` : message.isError ? "工具执行失败（点击展开）" : "工具结果（点击展开）"}
+			title={nonZeroExit !== null ? t("chat.tool.nonZeroExitTitle", { code: nonZeroExit }) : message.isError ? t("chat.tool.resultFailed") : t("chat.tool.resultExpandTitle")}
 		/>
 	);
 }
 
 /** Standalone tool result pill (capsule mode, when no matching tool_call is visible). */
 function ToolResultPill({ message }: { message: ToolResultMessage }) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(message.isError);
-	const output = toolOutput(message);
+	const output = toolOutput(message, (k: string) => tDynamic(k));
 	const { icon, tone } = toolVisual(message.toolName);
 	const nonZeroExit = nonZeroExitCodeOfToolResult(message.toolName, message);
 	const state = nonZeroExit !== null ? "warn" : message.isError ? "err" : "ok";
-	const statusLabel = nonZeroExit !== null ? `退出码 ${nonZeroExit}` : message.isError ? "执行失败" : "已完成";
+	const statusLabel = nonZeroExit !== null ? t("chat.status.exitCode", { code: nonZeroExit }) : message.isError ? t("chat.status.execFailed") : t("chat.status.completed");
 	return (
 		<>
 			<button
 				type="button"
 				className={`capsule toolcall tone-${tone} ${state}${open ? " open" : ""}`}
-				title={`${message.toolName} · ${statusLabel} · 点击${open ? "收起" : "展开"}输出`}
+				title={t("chat.tool.resultPillTitle", { name: message.toolName, state: statusLabel, action: open ? t("chat.common.collapse") : t("chat.common.expand") })}
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
 			>
@@ -1514,7 +1530,7 @@ function ToolResultPill({ message }: { message: ToolResultMessage }) {
 			</button>
 			{open && (
 				<div className={`capsule-body${message.isError && nonZeroExit === null ? " err" : ""}`}>
-					<div className="capsule-body-title">{message.toolName} 输出</div>
+					<div className="capsule-body-title">{t("chat.tool.outputSuffix", { name: message.toolName })}</div>
 					{output}
 				</div>
 			)}
@@ -1539,6 +1555,7 @@ function MessageItemView({
 	compact,
 	imageBase,
 }: MessageItemProps) {
+	const { t } = useI18n();
 	const { message, id } = entry;
 	const [editing, setEditing] = useState(false);
 	// Keyed on the joined text (primitive), so transcript refreshes that recreate message objects with
@@ -1578,7 +1595,7 @@ function MessageItemView({
 					<>
 						{notice && (
 							<div className={`msg-notice-badge ${notice.kind}`}>
-								<Icon name={notice.kind === "subagent" ? "layers" : "chat"} size={11} /> {notice.label}
+								<Icon name={notice.kind === "subagent" ? "layers" : "chat"} size={11} /> {t((notice.labelKey) as MessageKey)}
 							</div>
 						)}
 						<div className={`msg-user-body${notice ? " notice" : ""}`}>
@@ -1595,7 +1612,7 @@ function MessageItemView({
 											<ImageLightbox
 												key={`${id}-image-${index}`}
 												src={src}
-												alt={`图片 ${index + 1}`}
+												alt={t("chat.image.alt", { num: index + 1 })}
 												className="msg-user-image"
 											/>
 										);
@@ -1609,7 +1626,7 @@ function MessageItemView({
 				{!editing && (canReask || canEdit || canFork) && (
 					<div className="msg-actions">
 						{canReask && (
-							<button type="button" className="msg-action" title="重问（不修改内容，重新生成回复）" aria-label="重问" onClick={() => actions?.onReask?.()}>
+							<button type="button" className="msg-action" title={t("chat.msg.reaskTitle")} aria-label={t("chat.msg.reaskAria")} onClick={() => actions?.onReask?.()}>
 								<Icon name="refresh" size={13} />
 							</button>
 						)}
@@ -1617,15 +1634,15 @@ function MessageItemView({
 							<button
 								type="button"
 								className="msg-action"
-								title="编辑并重问"
-								aria-label="编辑并重问"
+								title={t("chat.msg.editReask")}
+								aria-label={t("chat.msg.editReask")}
 								onClick={() => setEditing(true)}
 							>
 								<Icon name="edit" size={13} />
 							</button>
 						)}
 						{canFork && (
-							<button type="button" className="msg-action" title="分支（从这条消息分叉出新对话）" aria-label="分支" onClick={() => actions?.onFork?.()}>
+							<button type="button" className="msg-action" title={t("chat.fork.fromMessageTitle")} aria-label={t("chat.common.branch")} onClick={() => actions?.onFork?.()}>
 								<Icon name="link" size={13} />
 							</button>
 						)}
@@ -1663,7 +1680,7 @@ function MessageItemView({
 				</div>
 				<div className="msg-actions">
 					{canFork && (
-						<button type="button" className="msg-action" title="分支（从这条回复分叉出新对话）" aria-label="分支" onClick={() => actions?.onFork?.()}>
+						<button type="button" className="msg-action" title={t("chat.fork.fromReplyTitle")} aria-label={t("chat.common.branch")} onClick={() => actions?.onFork?.()}>
 							<Icon name="link" size={13} />
 						</button>
 					)}
@@ -1753,18 +1770,19 @@ export function LiveToolCapsule({
 	exitCode?: number;
 	callId?: string;
 }) {
+	const { t } = useI18n();
 	const { icon, tone } = toolVisual(name || "terminal");
 	const ms = useElapsedMs(startedAt, durationMs);
 	return (
 		<span
 			className={`capsule toolcall tone-${tone} ${state === "running" ? "run" : state}`}
 			style={{ cursor: "default" }}
-			title={exitCode !== undefined ? `退出码 ${exitCode}` : undefined}
+			title={exitCode !== undefined ? t("chat.status.exitCode", { code: exitCode }) : undefined}
 		>
 			<span className="capsule-icon">
 				<Icon optical name={icon} size={12} />
 			</span>
-			<span className="capsule-name">{toolDisplayName(name) || "工具"}</span>
+			<span className="capsule-name">{toolDisplayName(name) || t("chat.tool.fallbackName")}</span>
 			{ms !== undefined && <span className="capsule-duration">{formatDuration(ms)}</span>}
 			<span className="capsule-status">
 				{state === "running" ? (
@@ -1782,6 +1800,7 @@ export function LiveToolCapsule({
 
 /** Live thinking capsule (capsule mode): purple/accent cpu icon pulsing + spinner + elapsed time. */
 export function LiveThinkingCapsule({ startedAt, durationMs }: { startedAt?: number; durationMs?: number }) {
+	const { t } = useI18n();
 	const ms = useElapsedMs(startedAt, durationMs);
 	const done = durationMs !== undefined;
 	return (
@@ -1789,7 +1808,7 @@ export function LiveThinkingCapsule({ startedAt, durationMs }: { startedAt?: num
 			<span className="capsule-icon">
 				<Icon optical name="cpu" size={12} />
 			</span>
-			<span className="capsule-name">思考</span>
+			<span className="capsule-name">{t("chat.thinking.name")}</span>
 			{ms !== undefined && <span className="capsule-duration">{formatDuration(ms)}</span>}
 			<span className="capsule-status">
 				<Icon optical name={done ? "check" : "spinner"} size={12} className={done ? undefined : "spin"} />
@@ -1821,16 +1840,17 @@ export function LiveThinkingCard({
 	startedAt?: number;
 	durationMs?: number;
 }) {
+	const { t } = useI18n();
 	return (
 		<BlockCard
 			icon="feather"
-			label="思考中…"
+			label={t("chat.live.thinkingInProgress")}
 			preview={<LiveBlockPreview buffer={buffer} markdown />}
 			extra={<LiveElapsed startedAt={startedAt} durationMs={durationMs} />}
 			tone="thinking"
 			defaultOpen={false}
 			bodyClassName="detail-body"
-			title="思考过程（实时）"
+			title={t("chat.thinking.liveTitle")}
 		>
 			<LiveThinkingBody buffer={buffer} />
 		</BlockCard>

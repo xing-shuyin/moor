@@ -4,14 +4,15 @@ import { agentTone } from "./acp-format";
 import type { AcpAgentListResponse, AcpAgentOption } from "./types";
 import { AcpIcon } from "./acp-ui";
 import { AgentLogo } from "./AgentLogo";
+import { useI18n, tDynamic } from "../../i18n";
 
 type PolicyTone = "amber" | "green" | "red" | "gray";
 
-function shortPolicy(policy: AcpAgentOption["permissionPolicy"]): { text: string; tone: PolicyTone } {
-	if (policy === "allow") return { text: "自动允许", tone: "green" };
-	if (policy === "deny") return { text: "自动拒绝", tone: "red" };
-	if (policy === "ask") return { text: "询问", tone: "amber" };
-	return { text: "按配置", tone: "gray" };
+function shortPolicy(policy: AcpAgentOption["permissionPolicy"], t: (key: string) => string): { text: string; tone: PolicyTone } {
+	if (policy === "allow") return { text: t("acp.policy.allowShort"), tone: "green" };
+	if (policy === "deny") return { text: t("acp.policy.denyShort"), tone: "red" };
+	if (policy === "ask") return { text: t("acp.policy.askShort"), tone: "amber" };
+	return { text: t("acp.policy.configShort"), tone: "gray" };
 }
 
 export interface AcpNewChatControlProps {
@@ -31,6 +32,7 @@ export interface AcpNewChatControlProps {
  * in features/acp and only reports choices upward.
  */
 export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControlProps) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [agents, setAgents] = useState<AcpAgentOption[] | null>(null);
 	const [loading, setLoading] = useState(false);
@@ -91,7 +93,7 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 			<button
 				type="button"
 				className="acpv-newchat-main"
-				title="新建普通对话"
+				title={t("acp.newChat.normalTitle")}
 				onClick={() => {
 					setOpen(false);
 					onNewChat();
@@ -99,7 +101,7 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 			>
 				<span className="acpv-newchat-main-label">
 					<AcpIcon name="plus" size={13} />
-					<span>新建对话</span>
+					<span>{t("acp.newChat.button")}</span>
 				</span>
 				<span className="acpv-newchat-kbd">⌘</span>
 			</button>
@@ -109,18 +111,18 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 				className={`acpv-newchat-caret${open ? " open" : ""}`}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				aria-label="新建 ACP 对话"
-				title="新建 ACP 对话（选择引擎）"
+				aria-label={t("acp.newChat.acpAria")}
+				title={t("acp.newChat.acpTitle")}
 				onClick={() => setOpen((value) => !value)}
 			>
 				<AcpIcon name="chevron" size={12} className="acpv-newchat-chev" />
 			</button>
 
 			{open && (
-				<div className="acpv-newchat-menu" role="menu" aria-label="选择 ACP 引擎">
+				<div className="acpv-newchat-menu" role="menu" aria-label={t("acp.newChat.menuAria")}>
 					<div className="acpv-newchat-menu-head">
-						<span>新建 ACP 对话</span>
-						<small>选择引擎，直接进入独立的空白对话</small>
+						<span>{t("acp.newChat.title")}</span>
+						<small>{t("acp.newChat.subtitle")}</small>
 					</div>
 
 					<div className="acpv-newchat-menu-body">
@@ -128,26 +130,26 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 							<div className="acpv-newchat-state is-error" role="alert">
 								<AcpIcon name="alert" size={15} />
 								<div>
-									<strong>读取 ACP 引擎失败</strong>
+									<strong>{t("acp.newChat.loadFailed")}</strong>
 									<span>{error}</span>
 								</div>
 								<button type="button" className="acpv-newchat-retry" onClick={() => setReloadTick((value) => value + 1)}>
-									重试
+									{t("acp.common.retry")}
 								</button>
 							</div>
 						) : !agents ? (
 							<div className="acpv-newchat-state">
 								<AcpIcon name="refresh" size={14} className={loading ? "acpv-spin" : undefined} />
-								<span>正在读取可用 ACP 引擎…</span>
+								<span>{t("acp.newChat.loadingEngines")}</span>
 							</div>
 						) : agents.length === 0 ? (
 							<div className="acpv-newchat-state">
-								<span>还没有可用的 ACP 引擎，请先在 data/acp/config.json 配置 profile。</span>
+								<span>{t("acp.newChat.noEngines")}</span>
 							</div>
 						) : (
 							agents.map((agent) => {
 								const tone = agentTone(agent.id);
-								const policy = shortPolicy(agent.permissionPolicy);
+								const policy = shortPolicy(agent.permissionPolicy, (k: string) => tDynamic(k));
 								return (
 									<button
 										type="button"
@@ -175,7 +177,7 @@ export function AcpNewChatControl({ onNewChat, onNewAcpChat }: AcpNewChatControl
 						)}
 					</div>
 
-					<div className="acpv-newchat-menu-foot">点击引擎直接进入空白对话；发送第一条消息后才创建对话记录。</div>
+					<div className="acpv-newchat-menu-foot">{t("acp.newChat.footer")}</div>
 				</div>
 			)}
 		</div>

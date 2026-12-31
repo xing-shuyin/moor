@@ -22,6 +22,7 @@ export default {
     const { targetFromKey } = await imp("envelope.mjs");
     const { Inbox } = await imp("inbox.mjs");
     const { WebhookDispatcher } = await imp("webhooks.mjs");
+    const { createQqTranslator } = await import(new URL("./lib/i18n.mjs", import.meta.url).href + tag);
     const { MessageService } = await imp("pipeline.mjs");
 
     const logs = [];
@@ -56,11 +57,14 @@ export default {
       }
       return innerClient;
     }
+    const currentUiLocale = () => (typeof host.i18n?.resolve === "function" ? host.i18n.resolve() : "zh-CN");
     const sender = new QqSender({ client: liveClient, log });
+    sender.locale = currentUiLocale;
 
     // 收件箱（内存环形缓冲）+ Webhook 转发器（注册表持久化在插件 KV "webhooks"）
     const inbox = new Inbox({ capacity: config.maxInbox });
     const dispatcher = new WebhookDispatcher({
+      getLocale: currentUiLocale,
       list: await host.storage?.get("webhooks") || [],
       persist: (list) => host.storage?.set("webhooks", list),
       getConfig: () => config,

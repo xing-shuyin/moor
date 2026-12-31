@@ -1,3 +1,6 @@
+import type { MessageKey } from "./../../i18n";
+import { hasMessage, t as i18nT } from "../../i18n";
+
 export type ToolTone = "exec" | "read" | "edit" | "search" | "code" | "agent" | "default";
 
 export interface ToolVisual {
@@ -7,39 +10,54 @@ export interface ToolVisual {
 
 /**
  * Basic filesystem/shell tools intentionally keep their raw English names.
- * Every other built-in tool must have an explicit Chinese label in `TOOL_LABELS`
+ * Every other built-in tool must have an explicit localized label in `TOOL_LABELS`
  * (guarded by `tool-meta.test.ts` against the engine's built-in tool descriptions).
  */
 export const RAW_NAME_TOOLS: readonly string[] = ["read", "write", "edit", "ls", "grep", "find", "bash"];
 
-/** Short Chinese labels for the collaboration / orchestration tools. */
-export const TOOL_LABELS: Record<string, string> = {
-	question: "提问",
-	spawn_subagent: "子代理",
-	cancel_subagent: "取消子代理",
-	list_subagents: "子代理列表",
-	wait_subagent: "等待子代理",
-	list_models: "模型列表",
-	list_conversations: "对话列表",
-	read_conversation: "读取对话",
-	send_to_conversation: "对话消息",
-	reply_to_conversation: "回复会话来信",
-	start_conversation: "新建对话",
-	claim_files: "文件占用",
-	skill: "技能",
-	todo_write: "任务清单",
-	bg_task: "后台任务",
-	fetch: "网页读取",
-	memory: "记忆",
-	schedule_task: "定时任务",
-	tool_search: "工具搜索",
-	compact_context: "压缩上下文",
-	codemode: "代码模式",
-	go_to_definition: "跳转定义",
-	find_references: "查找引用",
-	get_diagnostics: "代码诊断",
-	checkpoint: "快照回滚",
-};
+/** Tool names that have a localized label in TOOL_LABELS. */
+const LABELLED_TOOLS = new Set<string>([
+	"question",
+	"spawn_subagent",
+	"cancel_subagent",
+	"list_subagents",
+	"wait_subagent",
+	"list_models",
+	"list_conversations",
+	"read_conversation",
+	"send_to_conversation",
+	"reply_to_conversation",
+	"start_conversation",
+	"claim_files",
+	"skill",
+	"todo_write",
+	"bg_task",
+	"fetch",
+	"memory",
+	"schedule_task",
+	"tool_search",
+	"compact_context",
+	"codemode",
+	"go_to_definition",
+	"find_references",
+	"get_diagnostics",
+	"checkpoint",
+]);
+
+/** Short localized labels for the collaboration / orchestration tools (resolved dynamically). */
+export const TOOL_LABELS: Record<string, string> = new Proxy({} as Record<string, string>, {
+	get: (_, key) => {
+		if (typeof key !== "string" || !LABELLED_TOOLS.has(key)) return undefined;
+		const msgKey = `tool.label.${key}`;
+		return hasMessage(msgKey) ? i18nT((msgKey) as MessageKey) : undefined;
+	},
+	has: (_, key) => typeof key === "string" && LABELLED_TOOLS.has(key),
+	ownKeys: () => [...LABELLED_TOOLS],
+	getOwnPropertyDescriptor: (_, key) =>
+		typeof key === "string" && LABELLED_TOOLS.has(key)
+			? { configurable: true, enumerable: true, value: i18nT((`tool.label.${key}`) as MessageKey) }
+			: undefined,
+});
 
 export function toolDisplayName(name: string): string {
 	return TOOL_LABELS[name] ?? name;

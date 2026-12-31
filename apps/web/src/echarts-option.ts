@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import JSON5 from "json5";
 
 /** Error raised when an ```echarts block cannot be turned into an ECharts option object. */
@@ -27,27 +28,27 @@ export function stripEChartsOptionWrapper(source: string): string {
  */
 export function parseEChartsOption(source: string): Record<string, unknown> {
 	const text = stripEChartsOptionWrapper(source);
-	if (!text) throw new EChartsOptionError("图表配置为空");
+	if (!text) throw new EChartsOptionError(t("display.echarts.empty"));
 	let parsed: unknown;
 	try {
 		parsed = JSON5.parse(text);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		throw new EChartsOptionError(`配置解析失败（需要纯 JSON 配置，不支持函数）：${message}`);
+		throw new EChartsOptionError(t("display.echarts.parseFailed", { detail: message }));
 	}
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-		throw new EChartsOptionError("配置必须是一个对象，例如 { \"series\": [{ \"type\": \"bar\", \"data\": [1, 2, 3] }] }");
+		throw new EChartsOptionError(t("display.echarts.mustObject"));
 	}
 	const option = parsed as Record<string, unknown>;
 	const series = option.series;
 	if (series === undefined && option.graphic === undefined) {
-		throw new EChartsOptionError("配置缺少 series（没有可绘制的数据系列）");
+		throw new EChartsOptionError(t("display.echarts.missingSeries"));
 	}
 	if (series !== undefined && !Array.isArray(series) && (typeof series !== "object" || series === null)) {
-		throw new EChartsOptionError("series 必须是数组或对象");
+		throw new EChartsOptionError(t("display.echarts.seriesType"));
 	}
 	if (Array.isArray(series) && series.length === 0) {
-		throw new EChartsOptionError("series 不能为空数组");
+		throw new EChartsOptionError(t("display.echarts.seriesEmpty"));
 	}
 	return option;
 }
@@ -75,12 +76,12 @@ export function normalizeEChartsLayout(option: Record<string, unknown>): Record<
 
 /** Short human-readable message for ECharts option / render failures. */
 export function echartsErrorMessage(error: unknown): string {
-	const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "未知错误";
+	const raw = error instanceof Error ? error.message : typeof error === "string" ? error : t("display.echarts.unknownError");
 	const text = raw
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter(Boolean)
 		.slice(0, 3)
 		.join(" · ");
-	return text.length > 240 ? `${text.slice(0, 240)}…` : text || "未知错误";
+	return text.length > 240 ? `${text.slice(0, 240)}…` : text || t("display.echarts.unknownError");
 }

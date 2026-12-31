@@ -1,19 +1,35 @@
 import { storageKey } from "./app-identity";
 import { useSyncExternalStore } from "react";
+import { t } from "./i18n";
 
 export type ThemeId = "silk-dark" | "silk-light";
 
 export interface ThemeInfo {
 	readonly id: ThemeId;
-	readonly name: string;
-	readonly nameEn: string;
+	readonly labelKey: "theme.silkDark" | "theme.silkLight";
 	readonly scheme: "dark" | "light";
+	/** Localized display name resolved lazily against the active locale. */
+	readonly name: string;
 }
 
 /** The two built-in themes (Pure Flow · Silk Dark / Silk Light), ported token-for-token from the original app. */
 export const THEMES: readonly ThemeInfo[] = [
-	{ id: "silk-dark", name: "纯流 · 丝滑暗色", nameEn: "Pure Flow · Silk Dark", scheme: "dark" },
-	{ id: "silk-light", name: "纯流 · 丝滑亮色", nameEn: "Pure Flow · Silk Light", scheme: "light" },
+	{
+		id: "silk-dark",
+		labelKey: "theme.silkDark",
+		scheme: "dark",
+		get name() {
+			return t(this.labelKey);
+		},
+	},
+	{
+		id: "silk-light",
+		labelKey: "theme.silkLight",
+		scheme: "light",
+		get name() {
+			return t(this.labelKey);
+		},
+	},
 ];
 
 const STORAGE_KEY = storageKey("theme");
@@ -89,4 +105,8 @@ export function useTheme(): ThemeId {
 
 export function themeInfo(id: ThemeId): ThemeInfo {
 	return THEMES.find((t) => t.id === id) ?? THEMES[0]!;
+}
+
+export function themeLabel(id: ThemeId): string {
+	return t(themeInfo(id).labelKey);
 }

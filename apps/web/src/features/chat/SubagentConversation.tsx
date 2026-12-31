@@ -11,6 +11,7 @@ import { QuietFoldRow } from "./ChatView";
 import { useStickyScroll } from "./useStickyScroll";
 import { earliestLoadedSeq, loadedServerCount, mergeEarlierEntries, mergeLatestEntries } from "./entry-pages";
 import { ScrollJumpButton } from "./ScrollJumpButton";
+import { t, useI18n } from "../../i18n";
 
 export interface SubagentConversationProps {
 	subagentId: string;
@@ -56,6 +57,7 @@ export function SubagentConversation({
 	notify,
 	onChanged,
 }: SubagentConversationProps) {
+	const { t } = useI18n();
 	const [detail, setDetail] = useState<SubagentDetail | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -144,7 +146,7 @@ export function SubagentConversation({
 					: d,
 			);
 		} catch (err) {
-			notify(`加载更早消息失败：${errorText(err)}`, "error");
+			notify(t("chat.subConv.loadEarlierFailed", { detail: errorText(err) }), "error");
 		} finally {
 			loadingEarlierRef.current = false;
 			setLoadingEarlier(false);
@@ -338,7 +340,7 @@ export function SubagentConversation({
 			return true;
 		} catch (err) {
 			setOptimistic(null);
-			notify(`发送失败：${errorText(err)}`, "error");
+			notify(t("chat.subConv.sendFailed", { detail: errorText(err) }), "error");
 			return false;
 		} finally {
 			setSending(false);
@@ -360,24 +362,24 @@ export function SubagentConversation({
 
 	const statusLabel = run
 		? run.status === "running"
-			? "运行中"
+			? t("chat.subagent.running")
 			: run.status === "done"
-				? "已完成"
+				? t("chat.subagent.done")
 				: run.status === "cancelled"
-					? "已取消"
-					: "失败"
+					? t("chat.subagent.cancelled")
+					: t("chat.subagent.failed")
 		: "";
 
 	return (
 		<div className="chat subagent-conversation">
 			<div className="subagent-view-head">
-				<button type="button" className="icon-btn sm" data-tip="返回对话" aria-label="返回对话" onClick={onBack}>
+				<button type="button" className="icon-btn sm" data-tip={t("chat.subConv.backTip")} aria-label={t("chat.subConv.backTip")} onClick={onBack}>
 					<Icon name="chevron-left" size={13} />
 				</button>
 				<Icon name="layers" size={14} className="subagent-view-icon" />
-				<span className="badge accent subagent-view-kind">子代理</span>
+				<span className="badge accent subagent-view-kind">{t("chat.subConv.kindBadge")}</span>
 				<span className="subagent-view-title" title={run?.title ?? ""}>
-					{run?.title ?? "子代理"}
+					{run?.title ?? t("chat.subConv.kindBadge")}
 				</span>
 				{run && (
 					<span className={`subagent-status ${run.status}`}>
@@ -389,9 +391,9 @@ export function SubagentConversation({
 						{statusLabel}
 					</span>
 				)}
-				{run?.readOnly && <span className="badge">只读</span>}
-				{run && run.depth > 1 && <span className="badge accent">深度 {run.depth}</span>}
-				{run?.background && <span className="badge">后台</span>}
+				{run?.readOnly && <span className="badge">{t("chat.subagent.readOnly")}</span>}
+				{run && run.depth > 1 && <span className="badge accent">{t("chat.subagent.depthBadge", { depth: run.depth })}</span>}
+				{run?.background && <span className="badge">{t("chat.subagent.background")}</span>}
 				{run && (
 					<span className="badge mono" title={run.model}>
 						{shortModelName(run.model)}
@@ -399,21 +401,21 @@ export function SubagentConversation({
 				)}
 				{run && (
 					<span className="subagent-view-meta">
-						{run.steps ?? 0} 步
+						{t("chat.subagent.steps", { count: run.steps ?? 0 })}
 						{run.usage ? ` · tokens ${run.usage.inputTokens}/${run.usage.outputTokens}` : ""}
 						{run.durationMs !== undefined ? ` · ${formatDuration(run.durationMs)}` : ""}
 					</span>
 				)}
 				<span className="spacer" />
 				{running && run && (
-					<button type="button" className="icon-btn sm" data-tip="取消" aria-label="取消子代理" onClick={() => onCancelSubagent(run)}>
+					<button type="button" className="icon-btn sm" data-tip={t("chat.subagent.cancelTip")} aria-label={t("chat.subagent.cancelAria")} onClick={() => onCancelSubagent(run)}>
 						<Icon name="stop" size={11} />
 					</button>
 				)}
 			</div>
 			<div className="chat-scroll" ref={scrollRef} onScroll={handleChatScroll}>
 				<div className="chat-inner" ref={scrollContentRef}>
-					{loading && allEntries.length === 0 && <div className="chat-loading">正在加载子代理对话…</div>}
+					{loading && allEntries.length === 0 && <div className="chat-loading">{t("chat.subConv.loading")}</div>}
 					{error && (
 						<div className="msg-error">
 							<Icon name="x" size={13} />
@@ -423,15 +425,15 @@ export function SubagentConversation({
 					{run?.status === "error" && run.error && (
 						<div className="msg-error subagent-error-banner">
 							<Icon name="x" size={13} />
-							<span className="grow">上次运行失败：{run.error}</span>
+							<span className="grow">{t("chat.subConv.lastFailed", { error: run.error })}</span>
 							<button type="button" className="btn sm" disabled={sending || running} onClick={retryRun}>
-								<Icon name="refresh" size={11} /> 重试
+								<Icon name="refresh" size={11} /> {t("common.retry")}
 							</button>
 						</div>
 					)}
 					{hasEarlier && (
 						<button type="button" className="chat-load-earlier" onClick={() => void loadEarlier()} disabled={loadingEarlier}>
-							<Icon name="chevron-up" size={12} /> {loadingEarlier ? "正在加载更早的消息…" : "显示更早的消息"}
+							<Icon name="chevron-up" size={12} /> {loadingEarlier ? t("chat.subConv.loadingEarlier") : t("chat.subConv.showEarlier")}
 						</button>
 					)}
 					{quietEnabled
@@ -533,7 +535,7 @@ export function SubagentConversation({
 					{running && (
 						<div className="spinner-row">
 							<Icon name="spinner" size={12} className="spin" />
-							{run?.lastActivity ? run.lastActivity : "正在思考…"}
+							{run?.lastActivity ? run.lastActivity : t("chat.subConv.thinking")}
 						</div>
 					)}
 				</div>
@@ -546,7 +548,7 @@ export function SubagentConversation({
 						<textarea
 							ref={textareaRef}
 							className="subagent-composer-input"
-							placeholder={running ? "子代理正在运行…" : "以普通对话方式给子代理发消息，Enter 发送，Shift+Enter 换行"}
+							placeholder={running ? t("chat.subConv.placeholderRunning") : t("chat.subConv.placeholderIdle")}
 							value={draft}
 							rows={1}
 							disabled={running || sending || !run}
@@ -561,20 +563,20 @@ export function SubagentConversation({
 						<div className="composer-tools">
 							<div className="composer-tools-left">
 								<span className="hint" style={{ fontSize: 11 }}>
-									子代理对话 · 可直接继续追问
+									{t("chat.subConv.hint")}
 								</span>
 							</div>
 							<div className="composer-tools-right">
 								{running ? (
-									<button type="button" className="send-btn stop" data-tip="停止" aria-label="停止" onClick={() => run && onCancelSubagent(run)}>
+									<button type="button" className="send-btn stop" data-tip={t("shell.bg.stop")} aria-label={t("shell.bg.stop")} onClick={() => run && onCancelSubagent(run)}>
 										<Icon name="stop-outline" size={15} />
 									</button>
 								) : (
 									<button
 										type="button"
 										className="send-btn"
-										data-tip="发送"
-										aria-label="发送"
+										data-tip={t("chat.sendMessage")}
+										aria-label={t("chat.sendMessage")}
 										disabled={!draft.trim() || sending || !run}
 										onClick={() => void send()}
 									>

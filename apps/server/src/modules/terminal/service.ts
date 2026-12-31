@@ -33,7 +33,7 @@ function loadNodePty(): PtyModule {
 		throw new Error("本地 PTY 不可用：未找到 node-pty（原生模块），可使用 SSH 终端。");
 	}
 }
-import type { TerminalServerMessage, WorkspaceKind } from "@app/protocol";
+import type { TerminalServerMessage, TerminalSessionInfo, WorkspaceKind } from "@app/protocol";
 import { resolveCommandCwd } from "./commands.js";
 import type { WorkspaceService } from "../workspaces/index.js";
 import { describeError } from "../../infra/errors.js";
@@ -45,16 +45,35 @@ export interface TerminalClient {
 }
 
 interface LiveTerminal {
+	pid?: number;
 	write(data: string): void;
 	resize(cols: number, rows: number): void;
 	kill(): void;
+	onData(cb: (data: string) => void): void;
+	onExit(cb: (code: number) => void): void;
 }
 
 interface Session {
 	terminalId: string;
-	clientId: string;
-	live: LiveTerminal;
+	workspaceId: string;
+	cwd: string;
+	title: string;
+	command?: string;
+	live: LiveTerminal | null;
+	running: boolean;
+	exitCode?: number;
+	createdAt: number;
+	cols: number;
+	rows: number;
+	buffer: string;
+	bufferBytes: number;
+	/** Connected WS clients currently subscribed to this session's live output. */
+	subscribers: Set<string>;
 }
+
+/** How much recent PTY output is retained for reconnect/replay (characters, roughly bytes for ASCII). */
+const MAX_BUFFER_CHARS = 512 * 1024;
+const MAX_EXITED_BUFFERED = 50;
 
 function chooseLocalShell(): { file: string; args: string[] } {
 	const env = process.env;
@@ -86,74 +105,171 @@ function chooseLocalShell(): { file: string; args: string[] } {
 }
 
 /**
- * Interactive terminals over WebSocket. Local workspaces use a real PTY (node-pty + ConPTY on Windows);
- * SSH workspaces open a shell channel through the workspace's SSH connection.
+ * Independent interactive terminal sessions over WebSocket.
+ * Sessions are keyed ONLY by terminalId — never by WS clientId or active workspace:
+ * switching projects, hiding the panel or dropping the socket merely detaches the viewer;
+ * only terminal_close / process exit / server shutdown ends a PTY.
  */
 export class TerminalService {
 	private readonly sessions = new Map<string, Session>();
-	/** In-flight opens per key: lets close/disconnect/re-open invalidate an await in progress. */
-	private readonly openings = new Map<string, { clientId: string; token: symbol }>();
+	private readonly clients = new Map<string, TerminalClient>();
+	/** Clients that asked for list/open/attach and receive session metadata broadcasts. */
+	private readonly watchers = new Set<string>();
+	/** In-flight opens by terminalId (token guards against stale async completions). */
+	private readonly openings = new Map<string, symbol>();
 
-	constructor(private readonly workspaces: WorkspaceService) {}
+	constructor(
+		private readonly workspaces: WorkspaceService,
+		private readonly testHooks?: { openLocal?: (cwd: string, cols: number, rows: number) => LiveTerminal },
+	) {}
 
 	handleMessage(client: TerminalClient, raw: any): void {
 		if (!raw || typeof raw !== "object") return;
-		const terminalId = typeof raw.terminalId === "string" ? raw.terminalId : "";
+		this.clients.set(client.id, client);
+		if (raw.type === "terminal_list") {
+			this.watchers.add(client.id);
+			this.sendSessionList(client);
+			return;
+		}
+		const terminalId = typeof raw.terminalId === "string" ? raw.terminalId.slice(0, 120) : "";
 		if (!terminalId) return;
-		const key = this.key(client.id, terminalId);
 		switch (raw.type) {
 			case "terminal_open": {
+				const workspaceId = String(raw.workspaceId ?? "");
+				if (!workspaceId) {
+					client.send({ channel: "terminal", terminalId, type: "error", message: "缺少 workspaceId" });
+					return;
+				}
 				const cwd = typeof raw.cwd === "string" ? raw.cwd.slice(0, 500) : "";
 				const command = typeof raw.command === "string" ? raw.command.trim().slice(0, 500) : "";
-				void this.open(
-					client,
-					terminalId,
-					String(raw.workspaceId ?? ""),
-					numberOr(raw.cols, 80),
-					numberOr(raw.rows, 24),
-					cwd || undefined,
-					command || undefined,
-				);
+				const title = typeof raw.title === "string" ? raw.title.slice(0, 120) : "";
+				this.watchers.add(client.id);
+				void this.openOrAttach(client, terminalId, workspaceId, numberOr(raw.cols, 80), numberOr(raw.rows, 24), cwd || undefined, command || undefined, title || undefined);
+				break;
+			}
+			case "terminal_attach": {
+				this.watchers.add(client.id);
+				const session = this.sessions.get(terminalId);
+				if (!session) {
+					// Unknown/expired session: refresh the authoritative list; client decides whether to respawn.
+					this.sendSessionList(client);
+					return;
+				}
+				if (typeof raw.cols === "number" && typeof raw.rows === "number") {
+					this.resizeSession(session, raw.cols, raw.rows);
+				}
+				this.attachSession(session, client.id);
 				break;
 			}
 			case "terminal_input": {
-				const session = this.sessions.get(key);
-				if (session && typeof raw.data === "string") session.live.write(raw.data);
-				break;
-			}
-			case "terminal_resize": {
-				const session = this.sessions.get(key);
-				if (session) {
+				const session = this.sessions.get(terminalId);
+				if (session && typeof raw.data === "string") {
 					try {
-						session.live.resize(clamp(numberOr(raw.cols, 80), 20, 500), clamp(numberOr(raw.rows, 24), 5, 200));
+						session.live?.write(raw.data);
 					} catch {}
 				}
 				break;
 			}
+			case "terminal_resize": {
+				const session = this.sessions.get(terminalId);
+				if (session) this.resizeSession(session, numberOr(raw.cols, 80), numberOr(raw.rows, 24));
+				break;
+			}
+			case "terminal_detach": {
+				const session = this.sessions.get(terminalId);
+				session?.subscribers.delete(client.id);
+				break;
+			}
 			case "terminal_close":
-				this.closeKey(key);
+				this.closeTerminal(terminalId);
 				break;
 		}
 	}
 
+	/** A browser socket disconnected: detach its subscriptions WITHOUT killing any PTY. */
 	closeClient(clientId: string): void {
-		for (const [key, opening] of [...this.openings]) {
-			if (opening.clientId === clientId) this.openings.delete(key);
-		}
-		for (const [key, session] of [...this.sessions]) {
-			if (session.clientId === clientId) this.closeKey(key);
-		}
+		this.clients.delete(clientId);
+		this.watchers.delete(clientId);
+		for (const session of this.sessions.values()) session.subscribers.delete(clientId);
+	}
+
+	listSessions(): TerminalSessionInfo[] {
+		return [...this.sessions.values()].map((s) => this.toInfo(s));
 	}
 
 	shutdown(): void {
-		for (const key of [...this.sessions.keys()]) this.closeKey(key);
+		for (const key of [...this.sessions.keys()]) this.destroySession(key, true);
 	}
 
-	private key(clientId: string, terminalId: string): string {
-		return `${clientId}:${terminalId}`;
+	private toInfo(s: Session): TerminalSessionInfo {
+		return {
+			terminalId: s.terminalId,
+			workspaceId: s.workspaceId,
+			cwd: s.cwd,
+			title: s.title,
+			...(s.command ? { command: s.command } : {}),
+			...(s.live?.pid !== undefined ? { pid: s.live.pid } : {}),
+			running: s.running,
+			...(s.exitCode !== undefined ? { exitCode: s.exitCode } : {}),
+			createdAt: s.createdAt,
+			cols: s.cols,
+			rows: s.rows,
+		};
 	}
 
-	private async open(
+	private sendSessionList(client: TerminalClient): void {
+		client.send({ channel: "terminal", type: "sessions", sessions: this.listSessions() });
+	}
+
+	private broadcastSession(event: "created" | "updated" | "exited" | "closed", session: Session): void {
+		const info = this.toInfo(session);
+		const msg: TerminalServerMessage = { channel: "terminal", type: "session", event, session: info };
+		for (const id of this.watchers) {
+			const c = this.clients.get(id);
+			if (c) {
+				try {
+					c.send(msg);
+				} catch {}
+			}
+		}
+	}
+
+	private broadcastData(session: Session, msg: TerminalServerMessage): void {
+		for (const id of session.subscribers) {
+			const c = this.clients.get(id);
+			if (c) {
+				try {
+					c.send(msg);
+				} catch {}
+			}
+		}
+	}
+
+	private resizeSession(session: Session, cols: number, rows: number): void {
+		const c = clamp(cols, 20, 500);
+		const r = clamp(rows, 5, 200);
+		session.cols = c;
+		session.rows = r;
+		if (session.running && session.live) {
+			try {
+				session.live.resize(c, r);
+			} catch {}
+		}
+	}
+
+	/** Subscribe a client to an existing session: replay buffered output first, then ready, then live data. */
+	private attachSession(session: Session, clientId: string): void {
+		const client = this.clients.get(clientId);
+		if (!client) return;
+		if (session.buffer) client.send({ channel: "terminal", terminalId: session.terminalId, type: "replay", data: session.buffer });
+		session.subscribers.add(clientId);
+		client.send({ channel: "terminal", terminalId: session.terminalId, type: "ready", replayed: session.buffer.length > 0 });
+		if (!session.running) {
+			client.send({ channel: "terminal", terminalId: session.terminalId, type: "exit", exitCode: session.exitCode ?? 0 });
+		}
+	}
+
+	private async openOrAttach(
 		client: TerminalClient,
 		terminalId: string,
 		workspaceId: string,
@@ -161,20 +277,25 @@ export class TerminalService {
 		rows: number,
 		cwd?: string,
 		command?: string,
+		title?: string,
 	): Promise<void> {
-		const key = this.key(client.id, terminalId);
-		this.closeKey(key);
-		const token = Symbol(key);
-		this.openings.set(key, { clientId: client.id, token });
-		const isCurrent = () => this.openings.get(key)?.token === token;
+		const existing = this.sessions.get(terminalId);
+		if (existing) {
+			this.attachSession(existing, client.id);
+			return;
+		}
+		const token = Symbol(terminalId);
+		this.openings.set(terminalId, token);
+		const isCurrent = () => this.openings.get(terminalId) === token && !this.sessions.has(terminalId);
 		try {
 			const record = await this.workspaces.getRecord(workspaceId);
 			const resolvedCwd = cwd !== undefined ? resolveCommandCwd(record, cwd) : undefined;
 			const runCwd = resolvedCwd?.abs ?? record.path;
-			// Client may have disconnected, closed, or started another open while we were awaiting.
 			if (!isCurrent()) return;
 			const live =
-				record.kind === "ssh" ? await this.openSsh(workspaceId, cols, rows) : this.openLocal(runCwd, cols, rows);
+				record.kind === "ssh"
+					? await this.openSsh(workspaceId, cols, rows)
+					: (this.testHooks?.openLocal ?? this.openLocal.bind(this))(runCwd, cols, rows);
 			if (!isCurrent()) {
 				try {
 					live.kill();
@@ -183,24 +304,22 @@ export class TerminalService {
 			}
 			const session: Session = {
 				terminalId,
-				clientId: client.id,
-				live: {
-					write: (data) => {
-						try {
-							live.write(data);
-						} catch {}
-					},
-					resize: (c, r) => live.resize(c, r),
-					kill: () => {
-						try {
-							live.kill();
-						} catch {}
-					},
-				},
+				workspaceId,
+				cwd: runCwd,
+				title: title || (command ? command.slice(0, 24) : "Terminal"),
+				...(command ? { command } : {}),
+				live,
+				running: true,
+				createdAt: Date.now(),
+				cols: clamp(cols, 20, 500),
+				rows: clamp(rows, 5, 200),
+				buffer: "",
+				bufferBytes: 0,
+				subscribers: new Set(),
 			};
-			this.sessions.set(key, session);
-			this.openings.delete(key);
-			client.send({ channel: "terminal", terminalId, type: "ready" });
+			this.sessions.set(terminalId, session);
+			this.openings.delete(terminalId);
+
 			const needsStartup = command !== undefined || (record.kind === "ssh" && resolvedCwd !== undefined);
 			let startupSent = false;
 			let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -210,7 +329,7 @@ export class TerminalService {
 				if (fallbackTimer) clearTimeout(fallbackTimer);
 			};
 			const sendStartup = () => {
-				if (startupSent || this.sessions.get(key) !== session) return;
+				if (startupSent || this.sessions.get(terminalId) !== session) return;
 				startupSent = true;
 				clearStartupTimers();
 				const parts: string[] = [];
@@ -225,36 +344,85 @@ export class TerminalService {
 				}
 			};
 			live.onData((data) => {
-				if (this.sessions.get(key) !== session) return;
-				client.send({ channel: "terminal", terminalId, type: "data", data });
+				if (this.sessions.get(terminalId) !== session) return;
+				session.buffer += data;
+				session.bufferBytes += Buffer.byteLength(data);
+				if (session.bufferBytes > MAX_BUFFER_CHARS) {
+					const excess = session.bufferBytes - MAX_BUFFER_CHARS;
+					// Trim excess characters (conservative 1 char >= 1 byte for UTF-8 tail cut).
+					session.buffer = session.buffer.slice(Math.min(excess, session.buffer.length));
+					session.bufferBytes = Buffer.byteLength(session.buffer);
+				}
+				this.broadcastData(session, { channel: "terminal", terminalId, type: "data", data });
 				// Write after shell output goes quiet (prompt rendered) so rc files / ConPTY init do not eat input.
 				if (!startupSent && needsStartup) {
 					if (quietTimer) clearTimeout(quietTimer);
 					quietTimer = setTimeout(sendStartup, 200);
 				}
 			});
-			if (needsStartup) {
-				fallbackTimer = setTimeout(sendStartup, 2500);
-			}
+			if (needsStartup) fallbackTimer = setTimeout(sendStartup, 2500);
 			live.onExit((exitCode) => {
 				clearStartupTimers();
-				if (this.sessions.get(key) !== session) return;
-				this.sessions.delete(key);
-				client.send({ channel: "terminal", terminalId, type: "exit", exitCode });
+				if (this.sessions.get(terminalId) !== session) return;
+				session.running = false;
+				session.exitCode = exitCode;
+				session.live = null;
+				session.subscribers.clear();
+				this.pruneExited();
+				this.broadcastSession("exited", session);
 			});
+
+			this.attachSession(session, client.id);
+			this.broadcastSession("created", session);
 		} catch (error) {
-			if (!isCurrent()) return;
-			this.openings.delete(key);
-			client.send({
-				channel: "terminal",
-				terminalId,
-				type: "error",
-				message: describeError(error),
-			});
+			if (this.openings.get(terminalId) !== token) return;
+			this.openings.delete(terminalId);
+			client.send({ channel: "terminal", terminalId, type: "error", message: describeError(error) });
 		}
 	}
 
-	private openLocal(cwd: string, cols: number, rows: number) {
+	private pruneExited(): void {
+		const exited = [...this.sessions.values()]
+			.filter((s) => !s.running)
+			.sort((a, b) => b.createdAt - a.createdAt);
+		for (const s of exited.slice(MAX_EXITED_BUFFERED)) {
+			this.sessions.delete(s.terminalId);
+			this.broadcastSession("closed", s);
+		}
+	}
+
+	private closeTerminal(terminalId: string): void {
+		this.openings.delete(terminalId);
+		this.destroySession(terminalId, false);
+	}
+
+	private destroySession(terminalId: string, silent: boolean): void {
+		const session = this.sessions.get(terminalId);
+		if (!session) return;
+		this.sessions.delete(terminalId);
+		session.running = false;
+		if (session.live) {
+			try {
+				session.live.kill();
+			} catch {}
+			session.live = null;
+		}
+		const notifyIds = [...session.subscribers];
+		session.subscribers.clear();
+		if (!silent) {
+			for (const id of notifyIds) {
+				const c = this.clients.get(id);
+				if (c) {
+					try {
+						c.send({ channel: "terminal", terminalId, type: "exit", exitCode: session.exitCode ?? 0 });
+					} catch {}
+				}
+			}
+			this.broadcastSession("closed", session);
+		}
+	}
+
+	private openLocal(cwd: string, cols: number, rows: number): LiveTerminal {
 		const shell = chooseLocalShell();
 		const merged = execEnv({ overrides: { TERM: "xterm-256color", COLORTERM: "truecolor" } });
 		const env: Record<string, string> = {};
@@ -268,15 +436,20 @@ export class TerminalService {
 			env,
 		});
 		return {
+			pid: proc.pid,
 			write: (data: string) => proc.write(data),
 			resize: (c: number, r: number) => proc.resize(c, r),
 			kill: () => proc.kill(),
-			onData: (cb: (data: string) => void) => proc.onData(cb),
-			onExit: (cb: (code: number) => void) => proc.onExit(({ exitCode }) => cb(exitCode)),
+			onData: (cb: (data: string) => void) => {
+				proc.onData(cb);
+			},
+			onExit: (cb: (code: number) => void) => {
+				proc.onExit(({ exitCode }) => cb(exitCode));
+			},
 		};
 	}
 
-	private async openSsh(workspaceId: string, cols: number, rows: number) {
+	private async openSsh(workspaceId: string, cols: number, rows: number): Promise<LiveTerminal> {
 		const stream = await this.workspaces.openRemoteShell(workspaceId, clamp(cols, 20, 500), clamp(rows, 5, 200));
 		// Channel errors after the browser disconnects (ECONNRESET etc.) must never become unhandled 'error' events.
 		stream.on("error", () => {});
@@ -284,17 +457,13 @@ export class TerminalService {
 			write: (data: string) => stream.write(data),
 			resize: (c: number, r: number) => stream.setWindow(r, c, 0, 0),
 			kill: () => stream.close(),
-			onData: (cb: (data: string) => void) => stream.on("data", (chunk: Buffer) => cb(chunk.toString("utf8"))),
-			onExit: (cb: (code: number) => void) => stream.on("close", (code: number | null) => cb(typeof code === "number" ? code : -1)),
+			onData: (cb: (data: string) => void) => {
+				stream.on("data", (chunk: Buffer) => cb(chunk.toString("utf8")));
+			},
+			onExit: (cb: (code: number) => void) => {
+				stream.on("close", (code: number | null) => cb(typeof code === "number" ? code : -1));
+			},
 		};
-	}
-
-	private closeKey(key: string): void {
-		this.openings.delete(key);
-		const session = this.sessions.get(key);
-		if (!session) return;
-		this.sessions.delete(key);
-		session.live.kill();
 	}
 }
 

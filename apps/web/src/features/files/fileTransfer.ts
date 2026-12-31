@@ -1,4 +1,5 @@
 import { api } from "../../api";
+import { t } from "../../i18n";
 
 /**
  * File-manager transfers that the plain list routes cannot express:
@@ -73,7 +74,7 @@ export function folderEntriesFromFileList(files: readonly File[]): FolderEntry[]
 	}
 	for (const entry of fileEntries) pushAncestorDirs(dirs, seenDirs, entry.path);
 	if (dirs.length + fileEntries.length > MAX_FOLDER_UPLOAD_ENTRIES) {
-		throw new Error(`文件夹条目超过 ${MAX_FOLDER_UPLOAD_ENTRIES} 个上限`);
+		throw new Error(t("files.transfer.tooManyEntries", { max: MAX_FOLDER_UPLOAD_ENTRIES }));
 	}
 	return [...dirs, ...fileEntries];
 }
@@ -104,7 +105,7 @@ export async function pickDirectoryEntries(): Promise<FolderEntry[] | null> {
 	const entries: FolderEntry[] = [];
 	async function walk(handle: PickedHandle, path: string): Promise<void> {
 		if (entries.length >= MAX_FOLDER_UPLOAD_ENTRIES) {
-			throw new Error(`文件夹条目超过 ${MAX_FOLDER_UPLOAD_ENTRIES} 个上限`);
+			throw new Error(t("files.transfer.tooManyEntries", { max: MAX_FOLDER_UPLOAD_ENTRIES }));
 		}
 		entries.push(handle.kind === "file" ? { path, file: await handle.getFile?.() } : { path });
 		if (handle.kind === "directory") {
@@ -138,7 +139,7 @@ export async function uploadFolderEntries(
 	for (const entry of files) {
 		if (entry.file.size > MAX_FOLDER_UPLOAD_FILE_BYTES) {
 			throw new Error(
-				`${entry.path} 超过单文件 ${Math.round(MAX_FOLDER_UPLOAD_FILE_BYTES / (1024 * 1024))} MiB 上限`,
+				t("files.transfer.fileTooLarge", { path: entry.path, size: Math.round(MAX_FOLDER_UPLOAD_FILE_BYTES / (1024 * 1024)) }),
 			);
 		}
 	}

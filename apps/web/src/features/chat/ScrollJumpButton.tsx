@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 /** How far (px) around the pill counts as "near the scroll-to-bottom button" for hover reveal. */
 const REVEAL_MARGIN = 16;
@@ -16,6 +17,7 @@ export interface ScrollJumpButtonProps {
  * keyboard-focused), and overlays the transcript edge without reserving layout space.
  */
 export function ScrollJumpButton({ onJump, variant = "composer" }: ScrollJumpButtonProps) {
+	const { t } = useI18n();
 	const revealRef = useRef<HTMLDivElement>(null);
 	const [near, setNear] = useState(false);
 	const thinking = variant === "thinking";
@@ -51,14 +53,14 @@ export function ScrollJumpButton({ onJump, variant = "composer" }: ScrollJumpBut
 			<button
 				type="button"
 				className={`chat-jump-btn${thinking ? " live-tail-jump" : ""}`}
-				data-tip="回到底部"
-				aria-label="回到底部"
+				data-tip={t("chat.scrollToBottom")}
+				aria-label={t("chat.scrollToBottom")}
 				onClick={() => {
 					setNear(false);
 					onJump();
 				}}
 			>
-				<Icon name="arrow-down" size={thinking ? 11 : 12} /> 回到底部
+				<Icon name="arrow-down" size={thinking ? 11 : 12} /> {t("chat.scrollToBottom")}
 			</button>
 		</div>
 	);

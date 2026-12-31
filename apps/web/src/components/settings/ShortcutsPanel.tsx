@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ShortcutActionId, ShortcutSettings } from "@app/protocol";
 import { DEFAULT_SHORTCUT_SETTINGS, normalizeShortcutSettings } from "@app/protocol";
@@ -11,6 +12,7 @@ import {
 	type ShortcutActionDefinition,
 } from "../../shortcuts";
 import { Icon } from "../Icon";
+import { useI18n } from "../../i18n";
 
 export interface ShortcutsPanelProps {
 	shortcuts: ShortcutSettings;
@@ -20,10 +22,10 @@ export interface ShortcutsPanelProps {
 
 type ShortcutGroup = ShortcutActionDefinition["group"];
 
-const GROUP_INFO: Record<ShortcutGroup, { title: string; meta: string }> = {
+const GROUP_INFO: Record<ShortcutGroup, { titleKey: string; metaKey: string }> = {
 	conversation: {
-		title: "对话切换",
-		meta: "在正在运行的对话之间循环切换（含独立 ACP 对话）",
+		titleKey: "settings.shortcuts.groupConversationTitle",
+		metaKey: "settings.shortcuts.groupConversationMeta",
 	},
 };
 
@@ -55,6 +57,17 @@ function Keycaps({ chord }: { chord: string }) {
  * Changes auto-save with the rest of settings and take effect immediately.
  */
 export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelProps) {
+	const { t } = useI18n();
+	const actionLabel = (id: ShortcutActionId, fallback: string) => {
+		if (id === "conversation.previousRunning") return t("settings.shortcuts.actionPreviousLabel");
+		if (id === "conversation.nextRunning") return t("settings.shortcuts.actionNextLabel");
+		return fallback;
+	};
+	const actionDesc = (id: ShortcutActionId, fallback: string) => {
+		if (id === "conversation.previousRunning") return t("settings.shortcuts.actionPreviousDesc");
+		if (id === "conversation.nextRunning") return t("settings.shortcuts.actionNextDesc");
+		return fallback;
+	};
 	const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null);
 	const [recordError, setRecordError] = useState<{ id: ShortcutActionId; text: string } | null>(null);
 
@@ -67,17 +80,12 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 	const visibleActions = SHORTCUT_ACTIONS.filter((action) => {
 		const binding = shortcuts.bindings[action.id];
 		return matches(
-			action.label,
-			action.description,
+			actionLabel(action.id, action.label),
+			actionDesc(action.id, action.description),
 			action.id,
-			binding ?? "未绑定",
+			binding ?? t("settings.shortcuts.unbound"),
 			...shortcutChordTokens(binding),
-			"快捷键",
-			"键盘",
-			"shortcut",
-			"keyboard",
-			"对话",
-			"运行",
+			...t("settings.searchKw.shortcuts").split(","),
 		);
 	});
 
@@ -115,17 +123,17 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 		if (isShortcutModifierKey(event.key)) return;
 		const chord = shortcutChordFromEvent(event);
 		if (!chord) {
-			setRecordError({ id: action.id, text: "快捷键需要至少包含 Ctrl、Alt 或 Meta 修饰键（F1–F12 可单独使用）。" });
+			setRecordError({ id: action.id, text: t("settings.shortcuts.errNeedModifier") });
 			return;
 		}
 		const problem = shortcutChordProblem(chord);
 		if (problem) {
-			setRecordError({ id: action.id, text: `${problem}。` });
+			setRecordError({ id: action.id, text: t("settings.shortcuts.errProblem", { problem }) });
 			return;
 		}
 		const conflictId = SHORTCUT_ACTIONS.find((other) => other.id !== action.id && shortcuts.bindings[other.id] === chord)?.id;
 		if (conflictId) {
-			setRecordError({ id: action.id, text: `与「${shortcutActionLabel(conflictId)}」冲突，请先修改或清除另一项。` });
+			setRecordError({ id: action.id, text: t("settings.shortcuts.errConflict", { label: actionLabel(conflictId, shortcutActionLabel(conflictId)) }) });
 			return;
 		}
 		onChange({ bindings: { ...shortcuts.bindings, [action.id]: chord } });
@@ -152,22 +160,22 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 							<span className="shortcut-ico">
 								<Icon name={action.icon} size={13} />
 							</span>
-							<span className="row-title">{action.label}</span>
+							<span className="row-title">{actionLabel(action.id, action.label)}</span>
 						</span>
 						{recording ? (
-							<span className="badge accent">录制中</span>
+							<span className="badge accent">{t("settings.shortcuts.recordingBadge")}</span>
 						) : unbound ? (
-							<span className="badge">未绑定</span>
+							<span className="badge">{t("settings.shortcuts.unbound")}</span>
 						) : custom ? (
-							<span className="badge accent">已自定义</span>
+							<span className="badge accent">{t("settings.shortcuts.customBadge")}</span>
 						) : null}
 					</div>
 					<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
-						{action.description}
+						{actionDesc(action.id, action.description)}
 					</div>
 					{recording && (
 						<div className={`shortcut-record-msg${error ? " error" : " tip"}`} role={error ? "alert" : "status"}>
-							{error ?? "同时按下修饰键与目标键；按 Esc 取消。"}
+							{error ?? t("settings.shortcuts.recordHint")}
 						</div>
 					)}
 				</div>
@@ -175,12 +183,12 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 					<button
 						type="button"
 						className={`shortcut-recorder${recording ? " recording" : ""}${error ? " invalid" : ""}`}
-						data-tip={recording ? undefined : binding ? "点击修改快捷键" : "点击录制快捷键"}
+						data-tip={recording ? undefined : binding ? t("settings.shortcuts.tipEdit") : t("settings.shortcuts.tipRecord")}
 						aria-label={
-							recording
-								? `正在录制「${action.label}」快捷键，按 Esc 取消`
-								: `修改「${action.label}」快捷键，当前为${binding ? tokens.join(" + ") : "未绑定"}`
-						}
+								recording
+									? t("settings.shortcuts.ariaRecording", { label: actionLabel(action.id, action.label) })
+									: t("settings.shortcuts.ariaModify", { label: actionLabel(action.id, action.label), current: binding ? tokens.join(" + ") : t("settings.shortcuts.unbound") })
+							}
 						onClick={() => startRecording(action)}
 						onBlur={() => {
 							if (recording) stopRecording();
@@ -188,19 +196,19 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 						onKeyDown={(event) => handleRecorderKeyDown(event, action)}
 					>
 						{recording ? (
-							<span className="shortcut-recording-text">{error ? "按键无效" : "请按下新的快捷键…"}</span>
+							<span className="shortcut-recording-text">{error ? t("settings.shortcuts.invalidKey") : t("settings.shortcuts.pressNewKey")}</span>
 						) : tokens.length > 0 ? (
 							<Keycaps chord={binding!} />
 						) : (
-							<span className="shortcut-unbound">未绑定</span>
+							<span className="shortcut-unbound">{t("settings.shortcuts.unbound")}</span>
 						)}
 					</button>
 					<button
 						type="button"
 						className="icon-btn sm shortcut-clear-btn"
-						data-tip={unbound ? "未绑定" : "清除快捷键"}
+						data-tip={unbound ? t("settings.shortcuts.unbound") : t("settings.shortcuts.tipClear")}
 						data-tip-align="end"
-						aria-label={`清除「${action.label}」的快捷键`}
+						aria-label={t("settings.shortcuts.ariaClear", { label: actionLabel(action.id, action.label) })}
 						disabled={unbound}
 						onClick={() => setBinding(action.id, null)}
 					>
@@ -209,9 +217,9 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 					<button
 						type="button"
 						className="icon-btn sm shortcut-reset-btn"
-						data-tip={custom ? "恢复默认快捷键" : "已是默认快捷键"}
+						data-tip={custom ? t("settings.shortcuts.tipResetDefault") : t("settings.shortcuts.tipAlreadyDefault")}
 						data-tip-align="end"
-						aria-label={`恢复「${action.label}」的默认快捷键`}
+						aria-label={t("settings.shortcuts.ariaResetDefault", { label: actionLabel(action.id, action.label) })}
 						disabled={!custom}
 						onClick={() => setBinding(action.id, defaultBinding)}
 					>
@@ -226,13 +234,13 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 		<div className="settings-panel shortcuts-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">快捷键</h2>
+					<h2 className="settings-title">{t("settings.shortcuts.title")}</h2>
 					<span className="settings-tok">
-						{boundCount} / {SHORTCUT_ACTIONS.length} 个已启用
+						{t("settings.shortcuts.enabledCount", { count: boundCount, total: SHORTCUT_ACTIONS.length })}
 					</span>
 					<span
 						className="settings-help"
-						data-tip="管理全局快捷键。点击快捷键后按下新的组合键即可修改（Esc 取消）；修改会立即生效并自动保存到服务端设置。快捷键在主界面与对话输入框中生效，打开弹窗、菜单或焦点在终端与其它输入框时不会触发。"
+						data-tip={t("settings.shortcuts.helpTip")}
 						tabIndex={0}
 					>
 						<Icon name="help" size={14} />
@@ -247,20 +255,20 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 				return (
 					<section className="settings-group" key={group}>
 						<div className="settings-group-head">
-							<span className="settings-group-title">{info.title}</span>
-							<span className="settings-group-meta">{info.meta}</span>
+							<span className="settings-group-title">{t((info.titleKey) as MessageKey)}</span>
+							<span className="settings-group-meta">{t((info.metaKey) as MessageKey)}</span>
 							<span className="spacer" />
 							<button
 								type="button"
 								className="btn sm"
 								disabled={isDefault}
-								data-tip="恢复所有快捷键为默认绑定"
+								data-tip={t("settings.shortcuts.tipRestoreAll")}
 								onClick={() => {
 									stopRecording();
 									onChange(normalizeShortcutSettings(undefined));
 								}}
 							>
-								<Icon name="rotate-ccw" size={12} /> 恢复默认
+								<Icon name="rotate-ccw" size={12} /> {t("settings.shortcuts.resetDefault")}
 							</button>
 						</div>
 						<div className="settings-rows shortcut-list">{actions.map(renderAction)}</div>
@@ -269,22 +277,22 @@ export function ShortcutsPanel({ shortcuts, onChange, query }: ShortcutsPanelPro
 			})}
 
 			{showNotes && (
-				<section className="shortcut-notes" aria-label="快捷键使用说明">
+				<section className="shortcut-notes" aria-label={t("settings.shortcuts.notesAria")}>
 					<div className="shortcut-notes-title">
-						<Icon name="help" size={12} /> 使用说明
+						<Icon name="help" size={12} /> {t("settings.shortcuts.notesTitle")}
 					</div>
 					<ul>
-						<li>快捷键保存在服务端设置中，修改后立即生效，刷新页面或换浏览器仍会保留。</li>
-						<li>在主对话、ACP 对话与子代理追问输入框中同样可用，未发送的内容不会丢失。</li>
-						<li>打开设置/其它弹窗、下拉菜单、右键菜单，或焦点在终端与其它输入框时不会抢占按键。</li>
-						<li>当前对话是唯一运行中的对话、或没有运行中的对话时，按键不会被拦截，保持原有行为。</li>
-						<li>录制时至少需要一个 Ctrl、Alt 或 Meta 修饰键（F1–F12 可单独使用）；浏览器保留组合会被拒绝。</li>
+						<li>{t("settings.shortcuts.note1")}</li>
+						<li>{t("settings.shortcuts.note2")}</li>
+						<li>{t("settings.shortcuts.note3")}</li>
+						<li>{t("settings.shortcuts.note4")}</li>
+						<li>{t("settings.shortcuts.note5")}</li>
 					</ul>
 				</section>
 			)}
 
 			{visibleActions.length === 0 && !showNotes && (
-				<div className="settings-empty">没有匹配「{query.trim()}」的快捷键设置。</div>
+				<div className="settings-empty">{t("settings.shortcuts.noMatch", { query: query.trim() })}</div>
 			)}
 		</div>
 	);

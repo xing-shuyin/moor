@@ -1,3 +1,5 @@
+import type { MessageKey } from "./../../i18n";
+import { tDynamic } from "./../../i18n";
 import { useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
 	buildTimeline,
@@ -21,13 +23,14 @@ import {
 import { renderAcpMarkdown } from "./acp-markdown";
 import type { AcpApproval, AcpTaskDetail, AcpTaskDetailResponse, AcpTaskEvent, AcpToolCallRecord } from "./types";
 import { AcpIcon, AgentBadge, CopyButton, Fold, StatusPill, type AcpIconName } from "./acp-ui";
+import { useI18n } from "../../i18n";
 
 type DetailTab = "conversation" | "events" | "data";
 
-const TABS: Array<{ id: DetailTab; label: string }> = [
-	{ id: "conversation", label: "对话" },
-	{ id: "events", label: "事件" },
-	{ id: "data", label: "数据" },
+const TABS: Array<{ id: DetailTab; labelKey: string }> = [
+	{ id: "conversation", labelKey: "acp.detail.tabConversation" },
+	{ id: "events", labelKey: "acp.detail.tabEvents" },
+	{ id: "data", labelKey: "acp.detail.tabData" },
 ];
 
 export interface AcpTaskDetailPaneProps {
@@ -38,6 +41,7 @@ export interface AcpTaskDetailPaneProps {
 
 /** Right-side detail view for one ACP task (conversation / event timeline / raw JSON). */
 export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPaneProps) {
+	const { t } = useI18n();
 	const { task, approvals, children } = detail;
 	const [tab, setTab] = useState<DetailTab>("conversation");
 	const replyText = task.output || task.result || "";
@@ -57,34 +61,34 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 		}
 	};
 
-	const title = firstLine(task.prompt, 110) || "未命名任务";
+	const title = firstLine(task.prompt, 110) || t("acp.detail.untitledTask");
 	const parentId = task.parentTaskId;
 	const usage = usageSummary(task.usage);
 	const duration = taskDuration(task, now);
 
 	const metaItems: Array<{ label: string; value: ReactNode; mono?: boolean; wide?: boolean; title?: string }> = [
-		{ label: "工作目录", value: task.cwd || "—", mono: true, wide: true, title: task.cwd },
-		{ label: "创建时间", value: formatDateTime(task.createdAt) },
+		{ label: t("acp.detail.cwd"), value: task.cwd || "—", mono: true, wide: true, title: task.cwd },
+		{ label: t("acp.detail.createdAt"), value: formatDateTime(task.createdAt) },
 	];
-	if (task.startedAt !== undefined) metaItems.push({ label: "开始时间", value: formatDateTime(task.startedAt) });
-	if (task.finishedAt !== undefined) metaItems.push({ label: "结束时间", value: formatDateTime(task.finishedAt) });
-	metaItems.push({ label: "耗时", value: duration });
-	if (task.sessionId) metaItems.push({ label: "会话 ID", value: task.sessionId, mono: true, title: task.sessionId });
+	if (task.startedAt !== undefined) metaItems.push({ label: t("acp.detail.startedAt"), value: formatDateTime(task.startedAt) });
+	if (task.finishedAt !== undefined) metaItems.push({ label: t("acp.detail.finishedAt"), value: formatDateTime(task.finishedAt) });
+	metaItems.push({ label: t("acp.detail.duration"), value: duration });
+	if (task.sessionId) metaItems.push({ label: t("acp.detail.sessionId"), value: task.sessionId, mono: true, title: task.sessionId });
 	if (task.stopReason) metaItems.push({ label: "Stop reason", value: task.stopReason, mono: true });
-	if (task.protocolVersion !== undefined) metaItems.push({ label: "协议版本", value: `v${task.protocolVersion}`, mono: true });
-	if (usage) metaItems.push({ label: "用量", value: usage, title: usage });
+	if (task.protocolVersion !== undefined) metaItems.push({ label: t("acp.detail.protocolVersion"), value: `v${task.protocolVersion}`, mono: true });
+	if (usage) metaItems.push({ label: t("acp.detail.usage"), value: usage, title: usage });
 	if (parentId) {
 		metaItems.push({
-			label: "父任务",
+			label: t("acp.detail.parentTask"),
 			value: (
-				<button type="button" className="acpv-link" onClick={() => onSelectTask(parentId)} title={`查看父任务 ${parentId}`}>
+				<button type="button" className="acpv-link" onClick={() => onSelectTask(parentId)} title={t("acp.detail.viewParentTask", { parentId })}>
 					{parentId}
 				</button>
 			),
 			mono: true,
 		});
 	}
-	if (task.error) metaItems.push({ label: "错误", value: <span className="acpv-error-text">{task.error}</span>, wide: true });
+	if (task.error) metaItems.push({ label: t("acp.detail.error"), value: <span className="acpv-error-text">{task.error}</span>, wide: true });
 
 	return (
 		<div className="acpv-detail" data-task-id={task.id}>
@@ -92,7 +96,7 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 				<div className="acpv-detail-title-row">
 					<AgentBadge agent={task.agent} />
 					<StatusPill status={task.status} />
-					{task.depth > 0 && <span className="acpv-depth-tag">子任务 · 深度 {task.depth}</span>}
+					{task.depth > 0 && <span className="acpv-depth-tag">{t("acp.detail.childDepth", { depth: task.depth })}</span>}
 					<h2 className="acpv-detail-title" title={task.prompt || title}>
 						{title}
 					</h2>
@@ -100,7 +104,7 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 					<code className="acpv-id-chip" title={task.id}>
 						{task.id}
 					</code>
-					<CopyButton text={task.id} iconOnly label="复制任务 ID" />
+					<CopyButton text={task.id} iconOnly label={t("acp.detail.copyTaskId")} />
 				</div>
 
 				<div className="acpv-meta-grid">
@@ -116,7 +120,7 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 
 				{children.length > 0 && (
 					<div className="acpv-children">
-						<span className="acpv-children-label">子任务 ({children.length})</span>
+						<span className="acpv-children-label">{t("acp.detail.childrenCount", { count: children.length })}</span>
 						<div className="acpv-children-list">
 							{children.map((child) => (
 								<button
@@ -136,7 +140,7 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 				)}
 			</header>
 
-			<nav className="acpv-tabs" role="tablist" aria-label="ACP 任务详情页签">
+			<nav className="acpv-tabs" role="tablist" aria-label={t("acp.detail.tabsAria")}>
 				{TABS.map((item) => {
 					const active = tab === item.id;
 					return (
@@ -150,7 +154,7 @@ export function AcpTaskDetailPane({ detail, now, onSelectTask }: AcpTaskDetailPa
 							className={`acpv-tab${active ? " active" : ""}`}
 							onClick={() => setTab(item.id)}
 						>
-							{item.label}
+							{t((item.labelKey) as MessageKey)}
 							{item.id === "events" && <span className="acpv-tab-count">{task.events.length}</span>}
 						</button>
 					);
@@ -180,6 +184,7 @@ function ConversationTab({
 	replyHtml: string;
 	onMarkdownClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
 }) {
+	const { t } = useI18n();
 	const pendingApprovals = approvals.filter((approval) => approval.status === "pending");
 	const historyApprovals = approvals.filter((approval) => approval.status !== "pending");
 	const planEntries = normalizePlan(task.plan);
@@ -196,10 +201,10 @@ function ConversationTab({
 			{task.thinking.trim().length > 0 && (
 				<Fold
 					className="acpv-fold-card acpv-fold-thought"
-					title="思考过程"
+					title={t("acp.common.thinkingProcess")}
 					icon={<AcpIcon name="spark" size={14} />}
-					meta={`${task.thinking.length.toLocaleString("en-US")} 字符`}
-					headExtra={<CopyButton text={task.thinking} iconOnly label="复制思考内容" />}
+					meta={t("acp.common.charCount", { count: task.thinking.length.toLocaleString("en-US") })}
+					headExtra={<CopyButton text={task.thinking} iconOnly label={t("acp.detail.copyThinking")} />}
 				>
 					<pre className="acpv-thinking">{task.thinking}</pre>
 				</Fold>
@@ -209,7 +214,7 @@ function ConversationTab({
 				<section className="acpv-section">
 					<div className="acpv-section-title">
 						<AcpIcon name="tool" size={14} />
-						<span>工具调用</span>
+						<span>{t("acp.common.toolCalls")}</span>
 						<span className="acpv-count">{task.tools.length}</span>
 					</div>
 					<div className="acpv-tool-list">
@@ -225,9 +230,9 @@ function ConversationTab({
 			<section className="acpv-section acpv-section-reply">
 				<div className="acpv-section-title">
 					<AcpIcon name="bot" size={14} />
-					<span>Agent 回复</span>
+					<span>{t("acp.common.agentReply")}</span>
 					<span className="acpv-spacer" />
-					{replyText && <CopyButton text={replyText} label="复制回复" />}
+					{replyText && <CopyButton text={replyText} label={t("acp.detail.copyReply")} />}
 				</div>
 				{replyText ? (
 					<>
@@ -239,7 +244,7 @@ function ConversationTab({
 									<i />
 									<i />
 								</span>
-								仍在生成，内容会随轮询更新
+								{t("acp.common.stillGeneratingPoll")}
 							</div>
 						)}
 					</>
@@ -247,8 +252,8 @@ function ConversationTab({
 					<div className="acpv-error-box">
 						<AcpIcon name="alert" size={15} />
 						<div>
-							<strong>Agent 执行失败</strong>
-							<span>{task.error || "任务以 error 状态结束，没有返回回复。"}</span>
+							<strong>{t("acp.detail.agentFailed")}</strong>
+							<span>{task.error || t("acp.detail.taskErrorNoReply")}</span>
 						</div>
 					</div>
 				) : task.status === "running" || task.status === "queued" ? (
@@ -258,15 +263,15 @@ function ConversationTab({
 							<i />
 							<i />
 						</span>
-						{task.status === "running" ? "Agent 正在执行，回复内容会实时出现在这里…" : "任务排队中，尚未开始执行。"}
+						{task.status === "running" ? t("acp.common.turnRunningWaiting") : t("acp.detail.queuedNotStarted")}
 					</div>
 				) : (
-					<div className="acpv-muted">没有回复内容。</div>
+					<div className="acpv-muted">{t("acp.common.noReplyContent")}</div>
 				)}
 			</section>
 
 			{historyApprovals.length > 0 && (
-				<Fold className="acpv-fold-card acpv-history-fold" title="历史审批" icon={<AcpIcon name="shield" size={14} />} meta={`${historyApprovals.length} 条`}>
+				<Fold className="acpv-fold-card acpv-history-fold" title={t("acp.detail.historyApprovals")} icon={<AcpIcon name="shield" size={14} />} meta={t("acp.common.countItems", { count: historyApprovals.length })}>
 					<div className="acpv-history-list">
 						{historyApprovals.map((approval) => (
 							<HistoryApprovalRow key={approval.id} approval={approval} />
@@ -279,33 +284,35 @@ function ConversationTab({
 }
 
 function PromptSection({ prompt }: { prompt: string }) {
+	const { t } = useI18n();
 	return (
 		<section className="acpv-prompt-card">
 			<div className="acpv-prompt-head">
 				<span className="acpv-prompt-role">
 					<AcpIcon name="user" size={13} />
-					用户指令
+					{t("acp.detail.userInstruction")}
 				</span>
 				<span className="acpv-spacer" />
-				{prompt && <CopyButton text={prompt} iconOnly label="复制用户指令" />}
+				{prompt && <CopyButton text={prompt} iconOnly label={t("acp.detail.copyInstruction")} />}
 			</div>
-			<pre className="acpv-prompt-text">{prompt || "（空指令）"}</pre>
+			<pre className="acpv-prompt-text">{prompt || t("acp.detail.emptyPrompt")}</pre>
 		</section>
 	);
 }
 
 function PendingApprovalCard({ approval }: { approval: AcpApproval }) {
+	const { t } = useI18n();
 	return (
-		<section className="acpv-approval-card" aria-label={`待审批：${approval.title}`}>
+		<section className="acpv-approval-card" aria-label={t("acp.common.pendingApprovalLabel", { title: approval.title })}>
 			<div className="acpv-approval-head">
 				<span className="acpv-approval-ico">
 					<AcpIcon name="shield" size={15} />
 				</span>
 				<div className="acpv-approval-heading">
 					<div className="acpv-approval-title">{approval.title}</div>
-					<div className="acpv-approval-sub">等待审批 · 创建于 {formatDateTime(approval.createdAt)}</div>
+					<div className="acpv-approval-sub">{t("acp.detail.approvalCreated", { time: formatDateTime(approval.createdAt) })}</div>
 				</div>
-				<span className="acpv-pill acpv-tone-amber">待审批</span>
+				<span className="acpv-pill acpv-tone-amber">{t("acp.common.pendingApproval")}</span>
 			</div>
 			{approval.warning && (
 				<div className="acpv-warning">
@@ -325,38 +332,40 @@ function PendingApprovalCard({ approval }: { approval: AcpApproval }) {
 				</div>
 			)}
 			<div className="acpv-approval-hint">
-				此查看器只读。请在主对话中让模型调用 <code>acp_respond</code> 选择 <code>optionId</code> 或取消；审批 ID：<code>{approval.id}</code>
+				{t("acp.detail.approvalHintPrefix")}<code>acp_respond</code>{t("acp.detail.approvalHintMid")}<code>optionId</code>{t("acp.detail.approvalHintSuffix")}<code>{approval.id}</code>
 			</div>
 		</section>
 	);
 }
 
 function HistoryApprovalRow({ approval }: { approval: AcpApproval }) {
+	const { t } = useI18n();
 	const meta =
 		approval.status === "answered"
-			? { label: "已处理", tone: "green" as const }
+			? { label: t("acp.common.approvalAnswered"), tone: "green" as const }
 			: approval.status === "timeout"
-				? { label: "已超时", tone: "amber" as const }
+				? { label: t("acp.common.approvalTimeout"), tone: "amber" as const }
 				: approval.status === "cancelled"
-					? { label: "已取消", tone: "gray" as const }
-					: { label: "待处理", tone: "amber" as const };
+					? { label: t("acp.common.approvalCancelled"), tone: "gray" as const }
+					: { label: t("acp.common.approvalPending"), tone: "amber" as const };
 	const responseText = approval.response
 		? approval.response.outcome === "selected"
-			? `选择 ${approval.response.optionId}`
-			: "已取消"
-		: "无响应记录";
+			? t("acp.common.selectOption", { optionId: approval.response.optionId })
+			: t("acp.common.responseCancelled")
+		: t("acp.common.noResponseRecord");
 	return (
 		<div className="acpv-history-row">
 			<span className={`acpv-pill acpv-tone-${meta.tone}`}>{meta.label}</span>
 			<span className="acpv-history-title">{approval.title}</span>
 			<span className="acpv-history-meta">
-				{responseText} · {formatDateTime(approval.createdAt)}
+				{t("acp.common.historyMeta", { response: responseText, time: formatDateTime(approval.createdAt) })}
 			</span>
 		</div>
 	);
 }
 
 export function ToolCallCard({ tool, index }: { tool: AcpToolCallRecord; index: number }) {
+	const { t } = useI18n();
 	const inputText = valueText(tool.rawInput, 16_000);
 	const outputText = toolOutputText(tool);
 	const locationsText = toolLocationsText(tool);
@@ -367,20 +376,20 @@ export function ToolCallCard({ tool, index }: { tool: AcpToolCallRecord; index: 
 	return (
 		<Fold
 			className="acpv-fold-card acpv-tool-card"
-			title={tool.title || tool.toolCallId || `工具 #${index + 1}`}
+			title={tool.title || tool.toolCallId || t("acp.detail.toolFallback", { index: index + 1 })}
 			icon={
 				<span className={`acpv-tool-ico ${tone}`.trim()}>
 					<AcpIcon name="tool" size={13} />
 				</span>
 			}
-			meta={<span className="acpv-tool-meta">{[...metaParts, ...(hasDetails ? [] : ["无详情"])].join(" · ")}</span>}
+			meta={<span className="acpv-tool-meta">{[...metaParts, ...(hasDetails ? [] : [t("acp.detail.noDetails")])].join(" · ")}</span>}
 		>
 			<div className="acpv-tool-detail">
 				{inputText && (
 					<div className="acpv-kv">
 						<div className="acpv-kv-label">
-							<span>输入</span>
-							<CopyButton text={inputText} iconOnly label="复制工具输入" />
+							<span>{t("acp.common.input")}</span>
+							<CopyButton text={inputText} iconOnly label={t("acp.detail.copyToolInput")} />
 						</div>
 						<pre className="acpv-pre">{inputText}</pre>
 					</div>
@@ -388,8 +397,8 @@ export function ToolCallCard({ tool, index }: { tool: AcpToolCallRecord; index: 
 				{outputText && (
 					<div className="acpv-kv">
 						<div className="acpv-kv-label">
-							<span>输出</span>
-							<CopyButton text={outputText} iconOnly label="复制工具输出" />
+							<span>{t("acp.common.output")}</span>
+							<CopyButton text={outputText} iconOnly label={t("acp.detail.copyToolOutput")} />
 						</div>
 						<pre className="acpv-pre acpv-pre-output">{outputText}</pre>
 					</div>
@@ -397,15 +406,15 @@ export function ToolCallCard({ tool, index }: { tool: AcpToolCallRecord; index: 
 				{locationsText && (
 					<div className="acpv-kv">
 						<div className="acpv-kv-label">
-							<span>位置</span>
+							<span>{t("acp.detail.location")}</span>
 						</div>
 						<pre className="acpv-pre">{locationsText}</pre>
 					</div>
 				)}
-				{!hasDetails && <div className="acpv-muted">该工具没有记录输入、输出或位置。</div>}
+				{!hasDetails && <div className="acpv-muted">{t("acp.detail.noToolDetails")}</div>}
 				<div className="acpv-tool-foot">
 					<code>{tool.toolCallId}</code>
-					{tool.updatedAt !== undefined && <span>更新于 {formatDateTime(tool.updatedAt)}</span>}
+					{tool.updatedAt !== undefined && <span>{t("acp.detail.updatedAt", { time: formatDateTime(tool.updatedAt) })}</span>}
 				</div>
 			</div>
 		</Fold>
@@ -418,14 +427,15 @@ function planStatusClass(status?: string): "completed" | "active" | "pending" {
 	return "pending";
 }
 
-function planStatusLabel(status?: string): string {
-	if (status === "completed") return "已完成";
-	if (status === "in_progress") return "进行中";
-	if (status === "pending") return "待处理";
-	return status || "待处理";
+function planStatusLabel(status: string | undefined, t: (key: string) => string): string {
+	if (status === "completed") return t("acp.common.statusCompleted");
+	if (status === "in_progress") return t("acp.detail.planStatusInProgress");
+	if (status === "pending") return t("acp.common.statusPending");
+	return status || t("acp.common.statusPending");
 }
 
 export function PlanSection({ entries }: { entries: PlanEntryView[] }) {
+	const { t } = useI18n();
 	const [collapsed, setCollapsed] = useState(false);
 	const [closed, setClosed] = useState(false);
 	if (closed) return null;
@@ -433,15 +443,15 @@ export function PlanSection({ entries }: { entries: PlanEntryView[] }) {
 		<section className="acpv-section">
 			<div className="acpv-section-title acpv-plan-head">
 				<AcpIcon name="list" size={14} />
-				<span>执行计划</span>
+				<span>{t("acp.detail.executionPlan")}</span>
 				<span className="acpv-count">{entries.length}</span>
 				<span className="acpv-spacer" />
 				<button
 					type="button"
 					className="acpv-plan-act"
 					aria-expanded={!collapsed}
-					title={collapsed ? "展开计划" : "收起计划"}
-					aria-label={collapsed ? "展开计划" : "收起计划"}
+					title={collapsed ? t("acp.detail.expandPlan") : t("acp.detail.collapsePlan")}
+					aria-label={collapsed ? t("acp.detail.expandPlan") : t("acp.detail.collapsePlan")}
 					onClick={() => setCollapsed((value) => !value)}
 				>
 					<AcpIcon name="chevron" size={12} className={collapsed ? undefined : "acpv-plan-chev-open"} />
@@ -449,8 +459,8 @@ export function PlanSection({ entries }: { entries: PlanEntryView[] }) {
 				<button
 					type="button"
 					className="acpv-plan-act"
-					title="关闭计划"
-					aria-label="关闭计划"
+					title={t("acp.detail.closePlan")}
+					aria-label={t("acp.detail.closePlan")}
 					onClick={() => setClosed(true)}
 				>
 					<AcpIcon name="close" size={12} />
@@ -460,7 +470,7 @@ export function PlanSection({ entries }: { entries: PlanEntryView[] }) {
 				<div className="acpv-plan-list">
 					{entries.map((entry, index) => {
 						const state = planStatusClass(entry.status);
-						const meta = [planStatusLabel(entry.status), entry.priority].filter(Boolean).join(" · ");
+						const meta = [planStatusLabel(entry.status, (k: string) => tDynamic(k)), entry.priority].filter(Boolean).join(" · ");
 						return (
 							<div className={`acpv-plan-item is-${state}`} key={`${index}-${entry.content}`}>
 								<span className="acpv-plan-dot" />
@@ -481,6 +491,7 @@ export function PlanSection({ entries }: { entries: PlanEntryView[] }) {
 // Events tab
 
 function EventsTab({ task, toolsById }: { task: AcpTaskDetail; toolsById: Map<string, AcpToolCallRecord> }) {
+	const { t } = useI18n();
 	const timeline = useMemo(() => buildTimeline(task.events), [task.events]);
 	const firstSeq = useMemo(
 		() => (task.events.length > 0 ? task.events.reduce((min, event) => Math.min(min, event.seq), Number.POSITIVE_INFINITY) : 0),
@@ -491,8 +502,8 @@ function EventsTab({ task, toolsById }: { task: AcpTaskDetail; toolsById: Map<st
 		return (
 			<div className="acpv-empty-pane">
 				<AcpIcon name="activity" size={22} />
-				<div className="acpv-empty-title">暂无事件流水</div>
-				<div className="acpv-empty-desc">任务可能尚未开始，或账本里还没有写入事件。</div>
+				<div className="acpv-empty-title">{t("acp.detail.noEvents")}</div>
+				<div className="acpv-empty-desc">{t("acp.detail.noEventsDesc")}</div>
 			</div>
 		);
 	}
@@ -503,7 +514,7 @@ function EventsTab({ task, toolsById }: { task: AcpTaskDetail; toolsById: Map<st
 				<div className="acpv-ev-note">
 					<AcpIcon name="alert" size={13} />
 					<span>
-						账本只保留最近 {task.events.length} 条事件（最早 #{firstSeq}），更早的流水已被事件上限裁剪；完整回复请查看「对话」页签。
+						{t("acp.detail.eventsTruncatedPrefix")}{task.events.length}{t("acp.detail.eventsTruncatedSuffix", { firstSeq })}
 					</span>
 				</div>
 			)}
@@ -525,7 +536,8 @@ function seqRange(first: number, last: number): string {
 }
 
 function EventChunk({ chunk }: { chunk: AcpTimelineChunk }) {
-	const roleLabel = chunk.role === "assistant" ? "Agent 回复" : chunk.role === "thought" ? "Agent 思考" : "用户消息";
+	const { t } = useI18n();
+	const roleLabel = chunk.role === "assistant" ? t("acp.common.agentReply") : chunk.role === "thought" ? t("acp.common.agentThought") : t("acp.common.userMessage");
 	const icon: AcpIconName = chunk.role === "assistant" ? "bot" : chunk.role === "thought" ? "spark" : "user";
 	return (
 		<div className={`acpv-ev acpv-ev-chunk acpv-ev-${chunk.role}`}>
@@ -539,7 +551,7 @@ function EventChunk({ chunk }: { chunk: AcpTimelineChunk }) {
 					<span className="acpv-ev-label">{roleLabel}</span>
 					<span className="acpv-ev-seq">
 						{seqRange(chunk.firstSeq, chunk.lastSeq)}
-						{chunk.count > 1 ? ` · 合并 ${chunk.count} 段` : ""}
+						{chunk.count > 1 ? t("acp.detail.mergedSegments", { count: chunk.count }) : ""}
 					</span>
 					<span className="acpv-ev-time">{formatClock(chunk.at)}</span>
 				</div>
@@ -550,6 +562,7 @@ function EventChunk({ chunk }: { chunk: AcpTimelineChunk }) {
 }
 
 function EventTool({ item, tool }: { item: AcpTimelineTool; tool?: AcpToolCallRecord }) {
+	const { t } = useI18n();
 	const inputText = tool ? valueText(tool.rawInput, 12_000) : "";
 	const outputText = tool ? toolOutputText(tool) : "";
 	return (
@@ -586,7 +599,7 @@ function EventTool({ item, tool }: { item: AcpTimelineTool; tool?: AcpToolCallRe
 						{inputText && (
 							<div className="acpv-kv">
 								<div className="acpv-kv-label">
-									<span>输入</span>
+									<span>{t("acp.common.input")}</span>
 								</div>
 								<pre className="acpv-pre">{inputText}</pre>
 							</div>
@@ -594,12 +607,12 @@ function EventTool({ item, tool }: { item: AcpTimelineTool; tool?: AcpToolCallRe
 						{outputText && (
 							<div className="acpv-kv">
 								<div className="acpv-kv-label">
-									<span>输出</span>
+									<span>{t("acp.common.output")}</span>
 								</div>
 								<pre className="acpv-pre">{outputText}</pre>
 							</div>
 						)}
-						{!inputText && !outputText && <div className="acpv-muted">该工具没有记录输入或输出。</div>}
+						{!inputText && !outputText && <div className="acpv-muted">{t("acp.detail.noToolIo")}</div>}
 					</div>
 				</Fold>
 			</div>
@@ -617,6 +630,7 @@ function eventIcon(kind: string): AcpIconName {
 }
 
 function EventGeneric({ event }: { event: AcpTaskEvent }) {
+	const { t } = useI18n();
 	const rawText = event.raw !== undefined ? safeJson(event.raw, 12_000) : "";
 	const usage = event.kind === "usage_update" ? usageSummary(event.raw) : null;
 	const text = usage ?? event.text ?? "";
@@ -651,7 +665,7 @@ function EventGeneric({ event }: { event: AcpTaskEvent }) {
 					</div>
 				)}
 				{rawText && (
-					<Fold className="acpv-ev-raw" title="raw JSON" meta={`${rawText.length} 字符`} icon={<AcpIcon name="data" size={12} />}>
+					<Fold className="acpv-ev-raw" title="raw JSON" meta={t("acp.detail.rawMeta", { count: rawText.length })} icon={<AcpIcon name="data" size={12} />}>
 						<pre className="acpv-pre acpv-pre-small">{rawText}</pre>
 					</Fold>
 				)}
@@ -664,6 +678,7 @@ function EventGeneric({ event }: { event: AcpTaskEvent }) {
 // Raw data tab
 
 function DataTab({ detail }: { detail: AcpTaskDetailResponse }) {
+	const { t } = useI18n();
 	const fullJson = useMemo(() => {
 		try {
 			return JSON.stringify(detail, null, 2) ?? "";
@@ -675,8 +690,8 @@ function DataTab({ detail }: { detail: AcpTaskDetailResponse }) {
 	return (
 		<div className="acpv-data-wrap">
 			<div className="acpv-data-bar">
-				<span>任务、审批与子任务摘要（只读快照，内容与接口返回一致）</span>
-				<CopyButton text={fullJson} label="复制全部 JSON" />
+				<span>{t("acp.detail.dataBarLabel")}</span>
+				<CopyButton text={fullJson} label={t("acp.detail.copyAllJson")} />
 			</div>
 			<pre className="acpv-json">{preview}</pre>
 		</div>

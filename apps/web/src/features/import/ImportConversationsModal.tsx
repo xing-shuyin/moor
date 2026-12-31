@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
 	ImportCandidate,
@@ -11,6 +12,7 @@ import { api, errorText } from "../../api";
 import { formatRelativeTime } from "../../format";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
+import { t } from "../../i18n";
 
 const ENGINE_OPTIONS: readonly { id: ImportEngineId; label: string; blurb: string }[] = [
 	{ id: "pi", label: "pi", blurb: "~/.pi/agent/sessions（schema v3）" },
@@ -21,10 +23,10 @@ const ENGINE_OPTIONS: readonly { id: ImportEngineId; label: string; blurb: strin
 	{ id: "dsh", label: "DSH", blurb: "~/.dsh/sessions" },
 ];
 
-const STATUS_LABEL: Record<ImportCandidate["status"], string> = {
-	new: "新会话",
-	behind: "有更新",
-	same: "已是最新",
+const STATUS_LABEL_KEY: Record<ImportCandidate["status"], string> = {
+	new: "import.status.new",
+	behind: "import.status.behind",
+	same: "import.status.same",
 };
 
 const STATUS_TONE: Record<ImportCandidate["status"], string> = {
@@ -141,12 +143,13 @@ export function ImportConversationsModal({
 			const importedCount = run.applied.length;
 			const failedCount = run.failed.length;
 			if (importedCount > 0) {
-				notify(`已导入 ${importedCount} 个对话${failedCount > 0 ? `，${failedCount} 个失败` : ""}`, failedCount > 0 ? "error" : "ok");
+				const failedPart = failedCount > 0 ? t("import.notifyFailedPart", { count: failedCount }) : "";
+				notify(t("import.notifyImported", { count: importedCount, failedPart }), failedCount > 0 ? "error" : "ok");
 				await onImported();
 			} else if (failedCount > 0) {
-				notify(`导入失败：${run.failed[0]?.error ?? "未知错误"}`, "error");
+				notify(t("import.notifyImportFailed", { error: run.failed[0]?.error ?? t("acp.common.unknownError") }), "error");
 			} else {
-				notify("所选对话都已是最新", "info");
+				notify(t("import.notifyAllUpToDate"), "info");
 			}
 			await Promise.all([refreshView(), scanEngine(engine)]);
 		} catch (err) {
@@ -166,7 +169,7 @@ export function ImportConversationsModal({
 				workspaceId,
 				...(textTitle.trim() ? { title: textTitle.trim() } : {}),
 			});
-			notify(`已导入「${result.title}」（${result.messages} 条消息）`, "ok");
+			notify(t("import.notifyTextImported", { title: result.title, count: result.messages }), "ok");
 			setText("");
 			setTextTitle("");
 			await onImported();
@@ -185,19 +188,19 @@ export function ImportConversationsModal({
 
 	return (
 		<Modal
-			title="导入对话"
-			meta={scan?.candidates ? `${scan.candidates.length} 个候选` : undefined}
+			title={t("import.title")}
+			meta={scan?.candidates ? t("import.candidatesMeta", { count: scan.candidates.length }) : undefined}
 			size="lg"
 			onClose={onClose}
 			footer={
 				tab === "engines" ? (
 					<div className="import-foot">
 						<span className="import-foot-hint">
-							{scanning ? "正在扫描…" : scan?.warning ? `扫描提示：${scan.warning}` : `已选 ${selected.size} / ${selectableCount}`}
+							{scanning ? t("import.scanning") : scan?.warning ? t("import.scanWarning", { warning: scan.warning }) : t("import.selectedRatio", { selected: selected.size, total: selectableCount })}
 						</span>
 						<button type="button" className="btn sm" onClick={() => void scanEngine(engine)} disabled={scanning || applying}>
 							<Icon name="refresh" size={12} />
-							重新扫描
+							{t("import.rescan")}
 						</button>
 						<button
 							type="button"
@@ -206,14 +209,14 @@ export function ImportConversationsModal({
 							disabled={selected.size === 0 || applying || scanning}
 						>
 							<Icon name="download" size={12} />
-							{applying ? "导入中…" : `导入所选（${selected.size}）`}
+							{applying ? t("import.importing") : t("import.importSelected", { count: selected.size })}
 						</button>
 					</div>
 				) : (
 					<div className="import-foot">
-						<span className="import-foot-hint">支持 Markdown 导出件（首行 `# 标题`）与中性 JSONL</span>
+						<span className="import-foot-hint">{t("import.textFormatsHint")}</span>
 						<button type="button" className="btn sm" onClick={onClose}>
-							关闭
+							{t("import.close")}
 						</button>
 						<button
 							type="button"
@@ -222,13 +225,13 @@ export function ImportConversationsModal({
 							disabled={!text.trim() || !workspaceId || importingText}
 						>
 							<Icon name="download" size={12} />
-							{importingText ? "导入中…" : "导入为对话"}
+							{importingText ? t("import.importing") : t("import.importAsConversation")}
 						</button>
 					</div>
 				)
 			}
 		>
-			<div className="import-tabs" role="tablist" aria-label="导入方式">
+			<div className="import-tabs" role="tablist" aria-label={t("import.modeTabsAria")}>
 				<button
 					type="button"
 					role="tab"
@@ -236,7 +239,7 @@ export function ImportConversationsModal({
 					className={`import-tab${tab === "engines" ? " active" : ""}`}
 					onClick={() => setTab("engines")}
 				>
-					外部引擎
+					{t("import.tabEngines")}
 				</button>
 				<button
 					type="button"
@@ -245,7 +248,7 @@ export function ImportConversationsModal({
 					className={`import-tab${tab === "text" ? " active" : ""}`}
 					onClick={() => setTab("text")}
 				>
-					导出文本
+					{t("import.tabText")}
 				</button>
 			</div>
 
@@ -258,7 +261,7 @@ export function ImportConversationsModal({
 
 			{tab === "engines" && (
 				<>
-					<div className="import-engines" role="listbox" aria-label="来源引擎">
+					<div className="import-engines" role="listbox" aria-label={t("import.sourceEngineAria")}>
 						{ENGINE_OPTIONS.map((option) => {
 							const available = availableById.get(option.id) === true;
 							const active = option.id === engine;
@@ -273,7 +276,7 @@ export function ImportConversationsModal({
 									title={option.blurb}
 								>
 									<span className="import-engine-name">{option.label}</span>
-									<span className="import-engine-state">{available ? "本机可用" : "未发现存储"}</span>
+									<span className="import-engine-state">{available ? t("import.availableLocal") : t("import.storageNotFound")}</span>
 								</button>
 							);
 						})}
@@ -282,16 +285,16 @@ export function ImportConversationsModal({
 					<div className="import-list-head">
 						<span>
 							{scan?.available === false
-								? "本机没有找到该引擎的会话存储"
+								? t("import.noEngineStorage")
 								: scan?.candidates.length
-									? `共 ${scan.candidates.length} 个会话`
+									? t("import.totalSessions", { count: scan.candidates.length })
 									: scanning
-										? "正在扫描…"
-										: "没有可导入的会话"}
+										? t("import.scanning")
+										: t("import.noImportableSessions")}
 						</span>
 						{selectableCount > 0 && (
 							<button type="button" className="btn sm ghost" onClick={toggleAll} disabled={applying}>
-								{selected.size >= selectableCount ? "取消全选" : "全选可导入"}
+								{selected.size >= selectableCount ? t("import.deselectAll") : t("import.selectAllImportable")}
 							</button>
 						)}
 					</div>
@@ -314,15 +317,15 @@ export function ImportConversationsModal({
 									<div className="import-row-main">
 										<div className="import-row-title-line">
 											<span className="import-row-title">{candidate.title || candidate.externalId}</span>
-											<span className={`badge ${STATUS_TONE[candidate.status]}`.trim()}>{STATUS_LABEL[candidate.status]}</span>
+											<span className={`badge ${STATUS_TONE[candidate.status]}`.trim()}>{t((STATUS_LABEL_KEY[candidate.status]) as MessageKey)}</span>
 										</div>
-										<div className="import-row-preview">{candidate.preview || "（无预览）"}</div>
+										<div className="import-row-preview">{candidate.preview || t("import.noPreview")}</div>
 										<div className="import-row-meta">
 											<span className="import-row-path" title={candidate.cwd}>
 												{candidate.cwd}
 											</span>
-											<span>· 更新于 {formatRelativeTime(candidate.updatedAt)}</span>
-											{candidate.messageCount !== undefined && <span>· {candidate.messageCount} 条</span>}
+											<span>{t("import.updatedAt", { time: formatRelativeTime(candidate.updatedAt) })}</span>
+											{candidate.messageCount !== undefined && <span>{t("import.messageCount", { count: candidate.messageCount })}</span>}
 										</div>
 									</div>
 								</label>
@@ -335,7 +338,7 @@ export function ImportConversationsModal({
 							<div className="import-result-head">
 								<Icon name="check" size={12} />
 								<span>
-									本次导入：成功 {lastRun.applied.length} · 跳过 {lastRun.skipped.length} · 失败 {lastRun.failed.length}
+									{t("import.thisRun", { applied: lastRun.applied.length, skipped: lastRun.skipped.length, failed: lastRun.failed.length })}
 								</span>
 							</div>
 							{lastRun.failed.map((item) => (
@@ -353,12 +356,12 @@ export function ImportConversationsModal({
 
 					{runs.length > 0 && (
 						<div className="import-history">
-							<div className="import-history-head">最近导入记录</div>
+							<div className="import-history-head">{t("import.recentRuns")}</div>
 							{runs.slice(0, 5).map((run) => (
 								<div key={run.id} className="import-history-row">
 									<span className="import-history-engine">{run.engine}</span>
 									<span>
-										成功 {run.applied.length} · 跳过 {run.skipped.length} · 失败 {run.failed.length}
+										{t("import.runSummary", { applied: run.applied.length, skipped: run.skipped.length, failed: run.failed.length })}
 									</span>
 									<span className="import-history-time">{formatRelativeTime(run.at)}</span>
 								</div>
@@ -372,14 +375,14 @@ export function ImportConversationsModal({
 				<div className="import-text">
 					<input
 						className="input"
-						placeholder="对话标题（可选；缺省取首条用户消息）"
+						placeholder={t("import.titlePlaceholder")}
 						value={textTitle}
 						onChange={(event) => setTextTitle(event.target.value)}
 						maxLength={200}
 					/>
 					<textarea
 						className="input import-text-area"
-						placeholder={"粘贴导出的 Markdown（首行 `# 标题`）或中性 JSONL：\n{\"role\":\"user\",\"text\":\"你好\"}\n{\"role\":\"assistant\",\"text\":\"你好！\"}"}
+						placeholder={t("import.textPlaceholder")}
 						value={text}
 						onChange={(event) => setText(event.target.value)}
 						spellCheck={false}

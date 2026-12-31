@@ -1,5 +1,6 @@
 import { basenamePosix, formatPathReference } from "../../format";
 import { parseTextRefs } from "./text-refs";
+import { t } from "../../i18n";
 
 /**
  * Composer references: files, folders or future reference objects inserted into the chat input as one
@@ -128,7 +129,7 @@ export function createRefTokenElement(ref: ComposerRef): HTMLSpanElement {
 	if (ref.kind === "lines" && ref.ranges) span.dataset.refRanges = ref.ranges.map((r) => `${r.start}-${r.end}`).join(",");
 	span.spellcheck = false;
 	span.textContent = refSerializedText(ref);
-	if (ref.kind === "conversation") span.title = `引用对话：${ref.label}`;
+	if (ref.kind === "conversation") span.title = t("chat.composerRefs.convTitle", { label: ref.label });
 	return span;
 }
 

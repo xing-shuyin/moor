@@ -12,14 +12,16 @@ import {
 	type OutputMode,
 } from "./tool-result";
 import type { DiffLine, ToolLikeCall } from "./tool-detail";
+import { useI18n } from "../../i18n";
 
 const MAX_PREVIEW_LINES = 12;
 const MAX_PREVIEW_CHARS = 900;
 
 /** Compact red/green line diff shared by `edit` arguments and diff-like tool results. */
 export function ToolDiffBlock({ lines }: { lines: readonly DiffLine[] }) {
+	const { t } = useI18n();
 	return (
-		<div className="tool-diff" role="group" aria-label="变更内容" tabIndex={0}>
+		<div className="tool-diff" role="group" aria-label={t("chat.tool.diffAria")} tabIndex={0}>
 			{lines.map((line, index) => (
 				<div key={index} className={`tool-diff-line ${line.kind}`}>
 					<span className="tool-diff-sign" aria-hidden="true">
@@ -33,9 +35,10 @@ export function ToolDiffBlock({ lines }: { lines: readonly DiffLine[] }) {
 }
 
 function TerminalOutput({ lines }: { lines: readonly string[] }) {
+	const { t } = useI18n();
 	let inStderr = false;
 	return (
-		<div className="tool-terminal" role="region" aria-label="终端输出" tabIndex={0}>
+		<div className="tool-terminal" role="region" aria-label={t("chat.tool.terminalAria")} tabIndex={0}>
 			{lines.map((line, index) => {
 				const trimmed = line.trim();
 				if (trimmed === "[stderr]") inStderr = true;
@@ -58,8 +61,9 @@ function TerminalOutput({ lines }: { lines: readonly string[] }) {
 }
 
 function ResultTableView({ columns, rows }: { columns: readonly string[]; rows: readonly string[][] }) {
+	const { t } = useI18n();
 	return (
-		<div className="tool-result-table-wrap" role="region" aria-label="结果表格" tabIndex={0}>
+		<div className="tool-result-table-wrap" role="region" aria-label={t("chat.tool.tableAria")} tabIndex={0}>
 			<table className="tool-result-table">
 				<thead>
 					<tr>
@@ -93,6 +97,7 @@ function GrepResultView({
 	notes: readonly string[];
 	onPreviewFile?: (path: string) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="tool-grep">
 			{groups.map((group) => (
@@ -102,7 +107,7 @@ function GrepResultView({
 							type="button"
 							className="tool-grep-path"
 							disabled={!onPreviewFile}
-							title={onPreviewFile ? `预览 ${group.path}` : group.path}
+							title={onPreviewFile ? t("chat.tool.previewPath", { path: group.path }) : group.path}
 							onClick={() => onPreviewFile?.(group.path)}
 						>
 							<Icon name="file-text" size={11} />
@@ -116,7 +121,7 @@ function GrepResultView({
 							key={`${match.line}-${index}`}
 							className="tool-grep-match"
 							disabled={!onPreviewFile}
-							title={onPreviewFile ? `打开 ${group.path}:${match.line}` : undefined}
+							title={onPreviewFile ? t("chat.tool.openLine", { path: group.path, line: match.line }) : undefined}
 							onClick={() => onPreviewFile?.(group.path)}
 						>
 							<span className="tool-grep-ln">{match.line}</span>
@@ -143,6 +148,7 @@ function FilesResultView({
 	notes: readonly string[];
 	onPreviewFile?: (path: string) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="tool-result-files">
 			{paths.map((path) =>
@@ -151,7 +157,7 @@ function FilesResultView({
 						type="button"
 						key={path}
 						className="tool-result-file"
-						title={`预览 ${path}`}
+						title={t("chat.tool.previewPath", { path })}
 						onClick={() => onPreviewFile(path)}
 					>
 						<Icon name="file-text" size={12} />
@@ -188,30 +194,31 @@ function ResultFooter({
 	total: number;
 	long: boolean;
 }) {
+	const { t } = useI18n();
 	if (!long) return null;
 	const note =
 		omittedBefore > 0
-			? `已省略前 ${omittedBefore} 行 · 共 ${total} 行`
+			? t("chat.tool.omittedBefore", { count: omittedBefore, total })
 			: omittedAfter > 0
-				? `还有 ${omittedAfter} 行未显示 · 共 ${total} 行`
-				: `共 ${total} 行`;
+				? t("chat.tool.omittedAfter", { count: omittedAfter, total })
+				: t("chat.tool.totalLines", { total });
 	return (
 		<div className="tool-result-footer">
 			<span className="tool-result-footnote">{note}</span>
 			<span className="spacer" />
 			{mode !== "head" && (
 				<button type="button" className="tool-result-more" onClick={() => onMode("head")}>
-					显示开头
+					{t("chat.tool.showHead")}
 				</button>
 			)}
 			{mode !== "full" && (
 				<button type="button" className="tool-result-more" onClick={() => onMode("full")}>
-					展开全部
+					{t("chat.tool.showAll")}
 				</button>
 			)}
 			{mode !== "tail" && (
 				<button type="button" className="tool-result-more" onClick={() => onMode("tail")}>
-					仅看末尾
+					{t("chat.tool.showTail")}
 				</button>
 			)}
 		</div>
@@ -229,6 +236,7 @@ export interface ToolResultViewProps {
 
 /** Typed tool result renderer: terminal output, unified diff, JSON / table, grep groups / file lists, line-numbered code. */
 export function ToolResultView({ call, resultText, isError, language = null, onPreviewFile }: ToolResultViewProps) {
+	const { t } = useI18n();
 	const view = useMemo(() => detectResultView(call, resultText, isError, language), [call, resultText, isError, language]);
 	const [mode, setMode] = useState<OutputMode>("head");
 	const rawLines = useMemo(() => splitDisplayLines(resultText), [resultText]);
@@ -312,7 +320,7 @@ export function ToolResultView({ call, resultText, isError, language = null, onP
 		);
 		return (
 			<div className="tool-result-view">
-				<div className="tool-result-code" role="region" aria-label="代码结果" tabIndex={0}>
+				<div className="tool-result-code" role="region" aria-label={t("chat.tool.codeAria")} tabIndex={0}>
 					{indices.lines.map((index) => (
 						<div key={index} className="tool-result-code-line">
 							<span className="tool-result-ln">{view.startLine + index}</span>

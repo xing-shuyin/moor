@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { attachmentRawUrl, isImageAttachmentPath } from "../attachments/attachments";
 import { ImageLightbox } from "../attachments/ImageLightbox";
 import { MessageText } from "./text-refs";
+import { useI18n } from "../../i18n";
 
 export interface PendingUserCardProps {
 	item: PendingUserMessage;
@@ -28,6 +29,7 @@ export function PendingUserCard({
 	onPreviewFile,
 	onOpenConversation,
 }: PendingUserCardProps) {
+	const { t } = useI18n();
 	const [armedDelete, setArmedDelete] = useState(false);
 	useEffect(() => {
 		if (!armedDelete) return;
@@ -44,29 +46,29 @@ export function PendingUserCard({
 				<div className="pending-card-head">
 					<span className={`pending-card-tag ${item.mode}`}>
 						<Icon name={isSteer ? "zap" : "clock"} size={11} />
-						{isSteer ? "插队" : "排队"}
+						{isSteer ? t("chat.pending.steerTag") : t("chat.pending.queueTag")}
 					</span>
 					<span className="pending-card-note">
-						{isSteer ? "当前步骤完成后注入" : "本轮结束后自动发送"}
+						{isSteer ? t("chat.pending.steerNote") : t("chat.pending.queueNote")}
 					</span>
 					<div className="pending-card-actions">
 						<button
 							type="button"
 							className="pending-card-btn withdraw"
 							disabled={busy}
-							data-tip="撤回到输入框（保留图片与引用）"
-							aria-label={isSteer ? "撤回插队消息" : "撤回排队消息"}
+							data-tip={t("chat.pending.withdrawTip")}
+							aria-label={isSteer ? t("chat.pending.withdrawSteerAria") : t("chat.pending.withdrawQueueAria")}
 							onClick={onWithdraw}
 						>
 							<Icon name="undo" size={13} />
-							<span>撤回</span>
+							<span>{t("chat.pending.withdraw")}</span>
 						</button>
 						<button
 							type="button"
 							className={`pending-card-btn delete${armedDelete ? " armed" : ""}`}
 							disabled={busy}
-							data-tip={armedDelete ? "再点一次确认删除" : "删除这条消息"}
-							aria-label={armedDelete ? "确认删除" : isSteer ? "删除插队消息" : "删除排队消息"}
+							data-tip={armedDelete ? t("chat.pending.confirmDeleteTip") : t("chat.pending.deleteTip")}
+							aria-label={armedDelete ? t("chat.pending.confirmDeleteAria") : isSteer ? t("chat.pending.deleteSteerAria") : t("chat.pending.deleteQueueAria")}
 							onClick={() => {
 								if (!armedDelete) {
 									setArmedDelete(true);
@@ -77,7 +79,7 @@ export function PendingUserCard({
 							}}
 						>
 							<Icon name="trash" size={13} />
-							<span>{armedDelete ? "确认删除" : "删除"}</span>
+							<span>{armedDelete ? t("chat.pending.confirmDelete") : t("chat.pending.delete")}</span>
 						</button>
 					</div>
 				</div>
@@ -88,7 +90,7 @@ export function PendingUserCard({
 								<ImageLightbox
 									key={img.path}
 									src={attachmentRawUrl(workspaceId, img.path)}
-									alt={img.name || "图片"}
+									alt={img.name || t("chat.file.image")}
 								/>
 							))}
 						</div>

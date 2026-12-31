@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_QUESTION_POPUP_MODE, normalizeAcpMagpieSettings, normalizeAutoSettings, normalizeNotificationSettings, normalizeQuestionPopupMode, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
 import type {
@@ -41,36 +42,39 @@ import { PluginsPanel } from "./settings/PluginsPanel";
 import { CollaborationPanel } from "./settings/CollaborationPanel";
 import { ApprovalPanel } from "./settings/ApprovalPanel";
 import { SoundNotificationPanel } from "./settings/SoundNotificationPanel";
+import { LanguagePanel } from "../i18n/LanguagePanel";
+import { applyServerLocale, useI18n } from "../i18n";
 import { SecurityPanel } from "./settings/SecurityPanel";
 import { ShortcutsPanel } from "./settings/ShortcutsPanel";
 import { AutoPanel } from "./settings/AutoPanel";
 import { MagpiePanel } from "../features/magpie/MagpieView";
-import { SAVE_LABELS, isValidRegex, type SaveState } from "./settings/shared";
+import { isValidRegex, type SaveState } from "./settings/shared";
 import { buildSettingsSearchIndex, rankSearchEntries, type SettingSearchEntry } from "../settingsSearch";
 
-export type SettingsSection = "prompts" | "tools" | "approval" | "skills" | "mcp" | "plugins" | "magpie" | "collab" | "auto" | "shortcuts" | "sound" | "security";
+export type SettingsSection = "prompts" | "tools" | "approval" | "skills" | "mcp" | "plugins" | "magpie" | "collab" | "auto" | "shortcuts" | "sound" | "security" | "language";
 
-const NAV_GROUPS: { label: string; items: { id: SettingsSection; label: string; icon: string }[] }[] = [
+const NAV_GROUPS: { labelKey: string; items: { id: SettingsSection; labelKey: string; icon: string }[] }[] = [
 	{
-		label: "智能体控制",
+		labelKey: "settings.nav.groupAgent",
 		items: [
-			{ id: "prompts", label: "系统提示词", icon: "file-text" },
-			{ id: "tools", label: "工具", icon: "tool" },
-			{ id: "approval", label: "工具审批", icon: "shield" },
+			{ id: "prompts", labelKey: "settings.nav.prompts", icon: "file-text" },
+			{ id: "tools", labelKey: "settings.nav.tools", icon: "tool" },
+			{ id: "approval", labelKey: "settings.nav.approval", icon: "shield" },
 		],
 	},
 	{
-		label: "扩展与运维",
+		labelKey: "settings.nav.groupExtensions",
 		items: [
-			{ id: "skills", label: "技能", icon: "layers" },
-			{ id: "mcp", label: "MCP 服务器", icon: "server" },
-			{ id: "plugins", label: "插件", icon: "layers" },
-			{ id: "collab", label: "协作", icon: "link" },
-			{ id: "auto", label: "自动任务", icon: "workflow" },
-			{ id: "security", label: "安全与密码", icon: "lock" },
-			{ id: "shortcuts", label: "快捷键", icon: "keyboard" },
-			{ id: "sound", label: "声音与通知", icon: "bell" },
-			{ id: "magpie", label: "模型供应商", icon: "cpu" },
+			{ id: "skills", labelKey: "settings.nav.skills", icon: "layers" },
+			{ id: "mcp", labelKey: "settings.nav.mcp", icon: "server" },
+			{ id: "plugins", labelKey: "settings.nav.plugins", icon: "layers" },
+			{ id: "collab", labelKey: "settings.nav.collab", icon: "link" },
+			{ id: "auto", labelKey: "settings.nav.auto", icon: "workflow" },
+			{ id: "security", labelKey: "settings.nav.security", icon: "lock" },
+			{ id: "shortcuts", labelKey: "settings.nav.shortcuts", icon: "keyboard" },
+			{ id: "sound", labelKey: "settings.nav.sound", icon: "bell" },
+			{ id: "language", labelKey: "settings.nav.languageLabel", icon: "globe" },
+			{ id: "magpie", labelKey: "settings.nav.magpie", icon: "cpu" },
 		],
 	},
 ];
@@ -105,7 +109,7 @@ interface PayloadSource {
  * Build the PATCH body from local state. Incomplete MCP drafts (no name, no command/URL) are left out
  * until they are valid, so a half-typed server never blocks auto-saving the rest of the settings.
  */
-function sanitizeProfileForSave(p: PromptProfile): PromptProfile {
+function sanitizeProfileForSave(p: PromptProfile, unnamedProfile: string): PromptProfile {
 	const threshold = Number.isFinite(p.context.compactThreshold) ? p.context.compactThreshold : 0.8;
 	const thresholdValue = Math.min(0.95, Math.max(0.1, Math.round(threshold * 100) / 100));
 	const nudge = Number.isFinite(p.context.compactNudgeThreshold) ? p.context.compactNudgeThreshold : 0.6;
@@ -117,7 +121,7 @@ function sanitizeProfileForSave(p: PromptProfile): PromptProfile {
 	const contextFilesMaxChars = Number.isFinite(p.context.contextFilesMaxChars) ? p.context.contextFilesMaxChars : 40000;
 	return {
 		id: p.id,
-		name: p.name.trim().slice(0, 80) || "未命名配置",
+		name: p.name.trim().slice(0, 80) || unnamedProfile,
 		description: (p.description || "").slice(0, 500),
 		builtin: p.builtin === true,
 		systemPrompt: p.systemPrompt.slice(0, 40000),
@@ -139,13 +143,20 @@ function sanitizeProfileForSave(p: PromptProfile): PromptProfile {
 	};
 }
 
-function buildPayload(src: PayloadSource): SettingsPatchInput {
+interface PayloadDefaults {
+	unnamedProfile: string;
+	unnamedExtra: string;
+	unnamedRule: string;
+	ruleReason: string;
+}
+
+function buildPayload(src: PayloadSource, defaults: PayloadDefaults): SettingsPatchInput {
 	return {
-		promptProfiles: src.promptProfiles.map(sanitizeProfileForSave),
+		promptProfiles: src.promptProfiles.map((p) => sanitizeProfileForSave(p, defaults.unnamedProfile)),
 		activePromptProfileId: src.activePromptProfileId,
 		extraPrompts: src.extraPrompts.map((p) => ({
 			id: p.id,
-			name: p.name.trim() || "未命名",
+			name: p.name.trim() || defaults.unnamedExtra,
 			content: p.content,
 			enabled: p.enabled,
 		})),
@@ -158,9 +169,9 @@ function buildPayload(src: PayloadSource): SettingsPatchInput {
 			.filter((rule) => rule.pattern.trim().length > 0 && isValidRegex(rule.pattern.trim()))
 			.map((rule) => ({
 				id: rule.id,
-				label: rule.label.trim() || "未命名规则",
+				label: rule.label.trim() || defaults.unnamedRule,
 				pattern: rule.pattern.trim(),
-				reason: rule.reason.trim() || "匹配自定义审批规则",
+				reason: rule.reason.trim() || defaults.ruleReason,
 				enabled: rule.enabled !== false,
 				...(rule.builtin ? { builtin: true } : {}),
 			})),
@@ -214,6 +225,7 @@ export interface SettingsModalProps {
 export function SettingsModal({ workspace, notify, onClose, initialSection, magpie, onRefreshMagpie }: SettingsModalProps) {
 	const workspaceId = workspace?.id ?? "";
 	const isMobile = useIsMobile();
+	const { t, locale } = useI18n();
 	const [section, setSection] = useState<SettingsSection>(initialSection ?? "prompts");
 	// Mobile drill-down: opened from a category (index/detail). Explicit initialSection (deep link) opens detail directly.
 	const [mobilePage, setMobilePage] = useState<"index" | "detail">(initialSection ? "detail" : "index");
@@ -317,33 +329,47 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	hydratedRef.current = hydrated;
 	const savingRef = useRef(false);
 
+	const payloadDefaults: PayloadDefaults = useMemo(
+		() => ({
+			unnamedProfile: t("settings.defaults.unnamedProfile"),
+			unnamedExtra: t("settings.defaults.unnamedExtra"),
+			unnamedRule: t("settings.defaults.unnamedRule"),
+			ruleReason: t("settings.defaults.ruleReason"),
+		}),
+		[t, locale],
+	);
+	const payloadDefaultsRef = useRef(payloadDefaults);
+	payloadDefaultsRef.current = payloadDefaults;
 	const payload = useMemo(
 		() =>
-			buildPayload({
-				promptProfiles,
-				activePromptProfileId,
-				extraPrompts,
-				disabledSkills,
-				disabledTools,
-				approvalEnabled,
-				approvalRules,
-				mcpServers,
-				subagentMaxDepth,
-				subagentMaxSteps,
-				subagentAutoContinue,
-				linkCrossWorkspace,
-				linkAutoContinue,
-				linkReplyAutoContinue,
-				linkInterrupt,
-				linkProgress,
-				deferredTools,
-				sounds,
-				notifications,
-				questionPopup,
-				acpMagpie,
-				shortcuts,
-				auto,
-			}),
+			buildPayload(
+				{
+					promptProfiles,
+					activePromptProfileId,
+					extraPrompts,
+					disabledSkills,
+					disabledTools,
+					approvalEnabled,
+					approvalRules,
+					mcpServers,
+					subagentMaxDepth,
+					subagentMaxSteps,
+					subagentAutoContinue,
+					linkCrossWorkspace,
+					linkAutoContinue,
+					linkReplyAutoContinue,
+					linkInterrupt,
+					linkProgress,
+					deferredTools,
+					sounds,
+					notifications,
+					questionPopup,
+					acpMagpie,
+					shortcuts,
+					auto,
+				},
+				payloadDefaults,
+			),
 		[
 			promptProfiles,
 			activePromptProfileId,
@@ -367,6 +393,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			acpMagpie,
 			shortcuts,
 			auto,
+			payloadDefaults,
 		],
 	);
 	const payloadJson = JSON.stringify(payload);
@@ -419,6 +446,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				const nextSounds = normalizeSoundSettings(view.sounds);
 				const nextNotifications = normalizeNotificationSettings(view.notifications);
 				const nextQuestionPopup = normalizeQuestionPopupMode(view.questionPopup);
+				applyServerLocale(view.locale);
 				const nextShortcuts = normalizeShortcutSettings(view.shortcuts);
 				const nextAuto = normalizeAutoSettings(view.auto);
 				setSubagentMaxDepth(nextDepth);
@@ -442,31 +470,34 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				applyShortcutSettings(nextShortcuts);
 				setAuto(nextAuto);
 				lastSavedJsonRef.current = JSON.stringify(
-					buildPayload({
-						promptProfiles: nextProfiles,
-						activePromptProfileId: nextActiveProfileId,
-						extraPrompts: nextExtra,
-						disabledSkills: view.disabledSkills,
-						disabledTools: nextDisabledTools,
-						approvalEnabled: nextApprovalEnabled,
-						approvalRules: nextApprovalRules,
-						mcpServers: nextMcp,
-						subagentMaxDepth: nextDepth,
-						subagentMaxSteps: nextMaxSteps,
-						subagentAutoContinue: nextSubagentAuto,
-						linkCrossWorkspace: nextLinkCross,
-						linkAutoContinue: nextLinkAuto,
-						linkReplyAutoContinue: nextLinkReplyAuto,
-						linkInterrupt: nextLinkInterrupt,
-						linkProgress: nextLinkProgress,
-						deferredTools: nextDeferred,
-						sounds: nextSounds,
-						notifications: nextNotifications,
-						questionPopup: nextQuestionPopup,
-						acpMagpie: normalizeAcpMagpieSettings(view.acpMagpie),
-						shortcuts: nextShortcuts,
-						auto: nextAuto,
-					}),
+					buildPayload(
+						{
+							promptProfiles: nextProfiles,
+							activePromptProfileId: nextActiveProfileId,
+							extraPrompts: nextExtra,
+							disabledSkills: view.disabledSkills,
+							disabledTools: nextDisabledTools,
+							approvalEnabled: nextApprovalEnabled,
+							approvalRules: nextApprovalRules,
+							mcpServers: nextMcp,
+							subagentMaxDepth: nextDepth,
+							subagentMaxSteps: nextMaxSteps,
+							subagentAutoContinue: nextSubagentAuto,
+							linkCrossWorkspace: nextLinkCross,
+							linkAutoContinue: nextLinkAuto,
+							linkReplyAutoContinue: nextLinkReplyAuto,
+							linkInterrupt: nextLinkInterrupt,
+							linkProgress: nextLinkProgress,
+							deferredTools: nextDeferred,
+							sounds: nextSounds,
+							notifications: nextNotifications,
+							questionPopup: nextQuestionPopup,
+							acpMagpie: normalizeAcpMagpieSettings(view.acpMagpie),
+							shortcuts: nextShortcuts,
+							auto: nextAuto,
+						},
+						payloadDefaultsRef.current,
+					),
 				);
 				setSaveState("saved");
 				setHydrated(true);
@@ -622,16 +653,23 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 		applyShortcutSettings(normalized);
 	}, []);
 
+	const saveLabels: Record<SaveState, string> = {
+		loading: t("settings.modal.saveStateLoading"),
+		saved: t("settings.modal.saveStateSaved"),
+		dirty: t("settings.modal.saveStateDirty"),
+		saving: t("settings.modal.saveStateSaving"),
+		error: t("settings.modal.saveStateError"),
+	};
 	const saveTip =
 		saveState === "error"
-			? `${error ?? "保存失败"}${hydrated ? "（点击重试）" : "（点击重新读取）"}`
+			? `${error ?? t("settings.modal.saveFailed")}${hydrated ? t("settings.modal.clickRetry") : t("settings.modal.clickReload")}`
 			: saveState === "dirty"
-				? "更改将在片刻后自动保存；Ctrl+S 立即保存"
+				? t("settings.modal.saveTipDirty")
 				: saveState === "saving"
-					? "正在保存设置…"
+					? t("settings.modal.saveTipSaving")
 					: saveState === "loading"
-						? "正在读取设置…"
-						: "所有更改已自动保存，下一轮对话生效";
+						? t("settings.modal.saveTipLoading")
+						: t("settings.modal.saveTipSaved");
 
 	const searchIndex = useMemo(
 		() =>
@@ -646,7 +684,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				auto,
 				magpie,
 			}),
-		[promptProfiles, extraPrompts, toolsView, skills, mcpServers, approvalRules, defaultApprovalRules, shortcuts, auto, magpie],
+		[promptProfiles, extraPrompts, toolsView, skills, mcpServers, approvalRules, defaultApprovalRules, shortcuts, auto, magpie, locale],
 	);
 
 	const trimmedQuery = query.trim();
@@ -783,18 +821,19 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const activeNavItem = NAV_GROUPS.flatMap((g) => g.items).find((item) => item.id === section) ?? NAV_GROUPS[0].items[0];
 	const navSubtitle = (id: SettingsSection): string => {
 		switch (id) {
-			case "prompts": return promptProfiles.length + " 个配置 · " + extraPrompts.filter((p) => p.enabled).length + " 条补充提示词";
-			case "tools": return toolsView ? "共 " + toolsView.tools.length + " 个 · 停用 " + disabledTools.length + " 个" : "内置工具与参数预设";
-			case "approval": return approvalEnabled ? "审批已开启 · " + approvalRules.length + " 条规则" : "审批未开启 · 自动执行工具";
-			case "skills": return skills.length + " 个技能 · 停用 " + disabledSkills.length + " 个";
-			case "mcp": return mcpServers.length ? mcpServers.length + " 个服务器 · 启用 " + mcpServers.filter((s) => s.enabled).length + " 个" : "连接外部 MCP 工具服务";
-			case "plugins": return "扩展界面与功能插槽";
-			case "collab": return linkCrossWorkspace ? "跨工作区协作已开启" : "跨会话消息与子智能体";
-			case "auto": return auto.autoApply ? "自动任务 · 自动交付已开启" : "自动任务 · 人工确认交付";
-			case "security": return "访问密码与登录保护";
-			case "shortcuts": return "自定义键盘快捷键";
-			case "sound": return "提示音、桌面与推送通知";
-			case "magpie": return magpie ? magpie.models.length + " 个模型" : "模型来源与供应商";
+			case "prompts": return t("settings.nav.subtitle.prompts", { profiles: promptProfiles.length, extras: extraPrompts.filter((p) => p.enabled).length });
+			case "tools": return toolsView ? t("settings.nav.subtitle.tools", { total: toolsView.tools.length, disabled: disabledTools.length }) : t("settings.nav.subtitle.toolsFallback");
+			case "approval": return approvalEnabled ? t("settings.nav.subtitle.approvalOn", { count: approvalRules.length }) : t("settings.nav.subtitle.approvalOff");
+			case "skills": return t("settings.nav.subtitle.skills", { count: skills.length, disabled: disabledSkills.length });
+			case "mcp": return mcpServers.length ? t("settings.nav.subtitle.mcp", { count: mcpServers.length, enabled: mcpServers.filter((s) => s.enabled).length }) : t("settings.nav.subtitle.mcpFallback");
+			case "plugins": return t("settings.nav.subtitle.plugins");
+			case "collab": return linkCrossWorkspace ? t("settings.nav.subtitle.collabOn") : t("settings.nav.subtitle.collabOff");
+			case "auto": return auto.autoApply ? t("settings.nav.subtitle.autoOn") : t("settings.nav.subtitle.autoOff");
+			case "security": return t("settings.nav.subtitle.security");
+			case "shortcuts": return t("settings.nav.subtitle.shortcuts");
+			case "sound": return t("settings.nav.subtitle.sound");
+			case "language": return t("settings.nav.languageSubtitle");
+			case "magpie": return magpie ? t("settings.nav.subtitle.magpie", { count: magpie.models.length }) : t("settings.nav.subtitle.magpieFallback");
 		}
 	};
 	const goBackMobile = () => {
@@ -813,19 +852,19 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			title={
 				isMobile && mobilePage === "detail" ? (
 					<div className="settings-mobile-title">
-						<button type="button" className="settings-mobile-back" onClick={goBackMobile} aria-label="返回设置列表">
+						<button type="button" className="settings-mobile-back" onClick={goBackMobile} aria-label={t("settings.modal.backToSettingsList")}>
 							<Icon name="chevron-left" size={20} />
-							<span>返回</span>
+							<span>{t("settings.modal.back")}</span>
 						</button>
 						<span className="settings-mobile-title-sep" />
-						<span className="settings-mobile-current">{activeNavItem.label}</span>
+						<span className="settings-mobile-current">{t((activeNavItem.labelKey) as MessageKey)}</span>
 					</div>
 				) : (
 					<span className="row settings-title-row">
-						<Icon name="settings" size={15} /> 设置
+						<Icon name="settings" size={15} /> {t("settings.title")}
 						<span
 							className="settings-help"
-							data-tip="设置自动保存；提示词、工具、技能与 MCP 更改在下一轮对话生效。"
+							data-tip={t("settings.modal.autoSaveTip")}
 							tabIndex={0}
 						>
 							<Icon name="help" size={13} />
@@ -850,8 +889,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 								if (query.trim()) setSearchOpen(true);
 							}}
 							onKeyDown={onSearchKeyDown}
-							placeholder="搜索所有设置…"
-							aria-label="搜索设置项"
+							placeholder={t("settings.modal.searchPlaceholder")}
+							aria-label={t("settings.modal.searchAria")}
 							role="combobox"
 							aria-expanded={showDropdown}
 							aria-controls="settings-search-listbox"
@@ -860,21 +899,21 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							spellCheck={false}
 						/>
 						{query && (
-							<button type="button" className="settings-search-clear" data-tip="清空搜索" onClick={() => { setQuery(""); setSearchOpen(false); setActiveResult(0); searchRef.current?.focus(); }}>
+							<button type="button" className="settings-search-clear" data-tip={t("settings.modal.clearSearch")} onClick={() => { setQuery(""); setSearchOpen(false); setActiveResult(0); searchRef.current?.focus(); }}>
 								<Icon name="x" size={11} />
 							</button>
 						)}
 						{!query && !isMobile && <span className="kbd">Ctrl K</span>}
 						{showDropdown && (
-							<div className="settings-search-dropdown" id="settings-search-listbox" role="listbox" aria-label="搜索结果">
+							<div className="settings-search-dropdown" id="settings-search-listbox" role="listbox" aria-label={t("settings.modal.searchResultsAria")}>
 								{searchResults.length === 0 ? (
 									<div className="settings-search-no-results">
-										<div>没有找到与「{query.trim()}」匹配的设置项</div>
-										<span className="hint">试试英文名称、同义词（如「批准」「压缩」「模型」）或工具/技能名</span>
+										<div>{t("settings.modal.noResults", { query: query.trim() })}</div>
+										<span className="hint">{t("settings.modal.searchHint")}</span>
 									</div>
 								) : (
 									<>
-										<div className="settings-search-summary">跨分类找到 {searchResults.length} 项{searchResults.length >= 40 ? "（仅显示前 40 项）" : ""}</div>
+										<div className="settings-search-summary">{searchResults.length >= 40 ? t("settings.modal.searchSummaryLimit", { count: searchResults.length, limit: 40 }) : t("settings.modal.searchSummary", { count: searchResults.length })}</div>
 										{searchResults.map(({ entry, matchedKeywords }, index) => {
 											const active = index === safeActiveResult;
 											return (
@@ -906,9 +945,9 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 											);
 										})}
 										{!isMobile && <div className="settings-search-footer">
-											<span><span className="kbd">↑</span> <span className="kbd">↓</span> 选择</span>
-											<span><span className="kbd">Enter</span> 跳转并定位</span>
-											<span><span className="kbd">Esc</span> 收起</span>
+											<span><span className="kbd">↑</span> <span className="kbd">↓</span> {t("settings.modal.keySelect")}</span>
+											<span><span className="kbd">Enter</span> {t("settings.modal.keyJump")}</span>
+											<span><span className="kbd">Esc</span> {t("settings.modal.keyCollapse")}</span>
 										</div>}
 									</>
 								)}
@@ -923,13 +962,13 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						onClick={retrySave}
 					>
 						<span className="dot" />
-						{SAVE_LABELS[saveState]}
+						{saveLabels[saveState]}
 					</button>
 				</div>
 			}
 		>
 			<div className={"settings-layout" + (isMobile ? (mobilePage === "index" ? " mobile-index" : " mobile-detail") : "")}>
-				<nav className={"settings-nav" + (isMobile && mobilePage === "index" ? " mobile-home" : "")} aria-label="设置分类">
+				<nav className={"settings-nav" + (isMobile && mobilePage === "index" ? " mobile-home" : "")} aria-label={t("settings.modal.settingsCategories")}>
 					{isMobile && mobilePage === "index" ? (
 						<div className="settings-mobile-index">
 							<div className="settings-mobile-searchbar">
@@ -951,11 +990,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 											setQuery("");
 										}
 									}}
-									placeholder="搜索设置项、工具或技能…"
-									aria-label="搜索设置"
+									placeholder={t("settings.modal.mobileSearchPlaceholder")}
+									aria-label={t("settings.modal.mobileSearchAria")}
 								/>
 								{query && (
-									<button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => { setQuery(""); setActiveResult(0); }}>
+									<button type="button" className="settings-search-clear" aria-label={t("settings.modal.clearSearch")} onClick={() => { setQuery(""); setActiveResult(0); }}>
 										<Icon name="x" size={13} />
 									</button>
 								)}
@@ -965,8 +1004,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 								<div className="settings-mobile-results">
 									{searchResults.length === 0 ? (
 										<div className="settings-mobile-empty">
-											<div>没有找到与「{query.trim()}」匹配的设置</div>
-											<span>试试「模型」「审批」「技能」或英文关键词</span>
+											<div>{t("settings.modal.mobileNoResults", { query: query.trim() })}</div>
+											<span>{t("settings.modal.mobileSearchHint")}</span>
 										</div>
 									) : (
 										<div className="settings-mobile-group">
@@ -992,8 +1031,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							) : (
 								<div className="settings-mobile-groups">
 									{NAV_GROUPS.map((group) => (
-										<div className="settings-mobile-group-block" key={group.label}>
-											<div className="settings-mobile-group-label">{group.label}</div>
+										<div className="settings-mobile-group-block" key={group.labelKey}>
+											<div className="settings-mobile-group-label">{t((group.labelKey) as MessageKey)}</div>
 											<div className="settings-mobile-group">
 												{group.items.map((item) => {
 													const count = navCount(item.id);
@@ -1002,7 +1041,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 															key={item.id}
 															type="button"
 															className="settings-mobile-row"
-															aria-label={item.label}
+															aria-label={t((item.labelKey) as MessageKey)}
 															onClick={() => {
 																clearSearchHighlight();
 																setSection(item.id);
@@ -1013,7 +1052,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 																<Icon name={item.icon} size={17} />
 															</span>
 															<div className="settings-mobile-row-text">
-																<span className="settings-mobile-row-title">{item.label}</span>
+																<span className="settings-mobile-row-title">{t((item.labelKey) as MessageKey)}</span>
 																<span className="settings-mobile-row-sub">{navSubtitle(item.id)}</span>
 															</div>
 															{count > 0 && <span className="settings-mobile-count">{count}</span>}
@@ -1027,11 +1066,11 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 									<div className="settings-mobile-ws-card">
 										<Icon name={workspace?.kind === "ssh" ? "globe" : "folder"} size={16} />
 										<div className="settings-mobile-row-text">
-											<span className="settings-mobile-row-title">当前工作区：{workspace ? workspace.name : "未选择"}</span>
-											<span className="settings-mobile-row-sub">{workspace ? workspace.path : "提示词与部分设置按工作区生效"}</span>
+											<span className="settings-mobile-row-title">{t("settings.modal.currentWorkspace", { name: workspace ? workspace.name : t("settings.modal.noWorkspaceSelected") })}</span>
+											<span className="settings-mobile-row-sub">{workspace ? workspace.path : t("settings.modal.workspaceScopedHint")}</span>
 										</div>
 									</div>
-									<div className="settings-mobile-auto-hint">更改自动保存，下一轮对话生效</div>
+									<div className="settings-mobile-auto-hint">{t("settings.modal.autoSaveHint")}</div>
 								</div>
 							)}
 						</div>
@@ -1039,8 +1078,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 					<>
 					<div className="settings-nav-scroll">
 						{NAV_GROUPS.map((group) => (
-							<div className="settings-nav-group" key={group.label}>
-								<div className="settings-nav-label">{group.label}</div>
+							<div className="settings-nav-group" key={group.labelKey}>
+								<div className="settings-nav-label">{t((group.labelKey) as MessageKey)}</div>
 								{group.items.map((item) => {
 									const active = section === item.id;
 									const count = navCount(item.id);
@@ -1056,7 +1095,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 											}}
 										>
 											<Icon name={item.icon} size={14} />
-											<span className="settings-nav-text">{item.label}</span>
+											<span className="settings-nav-text">{t((item.labelKey) as MessageKey)}</span>
 											{count > 0 && <span className="settings-nav-count">{count}</span>}
 										</button>
 									);
@@ -1069,10 +1108,10 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 					<div className="settings-ws">
 						<Icon name={workspace ? (workspace.kind === "ssh" ? "globe" : "folder") : "folder"} size={13} />
 						<div className="settings-ws-text">
-							<span className="settings-ws-name">{workspace ? workspace.name : "未选择工作区"}</span>
+							<span className="settings-ws-name">{workspace ? workspace.name : t("settings.modal.noWorkspace")}</span>
 							{workspace && (
-								<span className="settings-ws-meta" data-tip={`${workspace.kind === "ssh" ? "远程 SSH" : "本地"} · ${workspace.path}`}>
-									{workspace.kind === "ssh" ? "远程 SSH" : "本地"} · {workspace.path}
+								<span className="settings-ws-meta" data-tip={`${workspace.kind === "ssh" ? t("settings.modal.remoteSsh") : t("settings.modal.local")} · ${workspace.path}`}>
+									{workspace.kind === "ssh" ? t("settings.modal.remoteSsh") : t("settings.modal.local")} · {workspace.path}
 								</span>
 							)}
 						</div>
@@ -1085,14 +1124,14 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							<Icon name="x" size={13} />
 							<span>{error}</span>
 							<button type="button" className="settings-link-btn" onClick={() => setError(null)}>
-								忽略
+								{t("settings.modal.ignore")}
 							</button>
 						</div>
 					)}
 
 					{loading ? (
 						<div className="settings-loading">
-							<Icon name="spinner" size={16} className="spin" /> 正在读取设置…
+							<Icon name="spinner" size={16} className="spin" /> {t("settings.modal.loadingSettings")}
 						</div>
 					) : section === "prompts" ? (
 						<PromptsPanel
@@ -1208,6 +1247,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							acpMagpie={acpMagpie}
 							onAcpMagpieChange={setAcpMagpie}
 						/>
+					) : section === "language" ? (
+						<LanguagePanel />
 					) : section === "plugins" ? (
 						<PluginsPanel notify={notify} />
 					) : (

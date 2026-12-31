@@ -36,6 +36,7 @@ import { DocumentDataService } from "./platform/data.js";
 import { ModelDirectService } from "./platform/models.js";
 import { SessionDriver } from "./platform/sessions.js";
 import type { AppDatabase } from "../../infra/db/database.js";
+import { PluginLocaleService } from "./locales.js";
 import { assessPluginTrust, checkDeclaredNodeImports, computePermissionDiff, toPluginTrustInfo } from "./platform/trust.js";
 
 interface InstalledRecord {
@@ -67,6 +68,9 @@ export class PluginManager {
 	readonly sessionBridge: SessionBridge;
 	readonly pipeline: PipelineBus;
 	readonly services = new ServiceBus();
+	readonly locales: PluginLocaleService;
+	/** 当前界面语言偏好（由 start-app 注入 settings.locale getter；默认 system） */
+	getLocalePreference: (() => string) | undefined;
 	readonly middleware = new MiddlewareBridge();
 	readonly customHub = createCustomEventHub();
 	readonly telemetry = new TelemetryService();
@@ -107,6 +111,7 @@ export class PluginManager {
 			magpie?: import("../magpie/service.js").MagpieService;
 		},
 	) {
+		this.locales = new PluginLocaleService(() => [...this.records.values()].map((r) => ({ id: r.manifest?.id ?? "", dir: r.dir, enabled: r.enabled, manifest: r.manifest })));
 		this.dataDir = opts.dataDir;
 		this.pluginsDir = opts.pluginsDir ? resolve(opts.pluginsDir) : join(opts.dataDir, "plugins");
 		this.storage = new PluginStorage(join(opts.dataDir, "plugin-data"), (p, fb) => new JsonFile(p, fb));
@@ -753,6 +758,8 @@ export class PluginManager {
 			telemetry: this.telemetry,
 			capabilities: this.capabilities,
 			outbox: this.outbox,
+			locales: this.locales,
+			getLocalePreference: () => this.getLocalePreference?.() ?? "system",
 			publishPluginEvent: (pid, epoch, type, payload) => {
 				this.opts.eventBus.publish({ channel: "plugin", pluginId: pid, epoch, type, payload });
 			},

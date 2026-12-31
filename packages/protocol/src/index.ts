@@ -476,6 +476,8 @@ export interface ApprovalRequest {
 	/** Command or short summary of what will run. */
 	command: string;
 	reason: string;
+	/** 内置规则理由代码（前端据此用当前语言渲染 approval.reason.<code>） */
+	reasonCode?: string;
 	args: Record<string, unknown>;
 }
 
@@ -1309,6 +1311,8 @@ export interface ApprovalRule {
 	label: string;
 	pattern: string;
 	reason: string;
+	/** Localization key suffix for built-in rule labels/reasons (approval.builtin.<reasonCode>.reason). */
+	reasonCode?: string;
 	enabled: boolean;
 	/** True for built-in default rules (informational; editable/disable-able like any other rule). */
 	builtin?: boolean;
@@ -1319,6 +1323,7 @@ export const ApprovalRuleInput = z.object({
 	label: z.string().max(120).optional(),
 	pattern: z.string().min(1).max(1000),
 	reason: z.string().max(300).optional(),
+	reasonCode: z.string().max(80).optional(),
 	enabled: z.boolean().optional(),
 	builtin: z.boolean().optional(),
 });
@@ -1509,8 +1514,10 @@ export interface AcpModelSourceCapability {
 	fallback: AcpModelFallbackStrategy;
 	/** Whether fallback restarts the ACP worker (drops the live ACP session and starts a fresh one). */
 	fallbackResetsSession: boolean;
-	/** Human-readable explanation for UI hints. */
+	/** Human-readable explanation for UI hints (fallback when noteCode is not localized). */
 	note: string;
+	/** Localization key suffix for UI hints (resolved by web catalog acp.note.<noteCode>). */
+	noteCode?: string;
 }
 
 export interface AcpAgentCapabilities {
@@ -2047,6 +2054,40 @@ export function deriveAutoNextGoal(goal: string, nextSteps: readonly string[] | 
 	return `接续「${short}」的后续工作：${steps.join("；")}`;
 }
 
+export const LOCALE_SETTING_PATTERN = /^(system|[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*)$/;
+export type LocalePreference = string;
+
+export const LocalePreferenceInput = z.string().trim().max(35).regex(LOCALE_SETTING_PATTERN, "Invalid locale preference");
+export function normalizeLocaleSetting(value: unknown, fallback = "system"): string {
+	if (typeof value !== "string") return fallback;
+	const v = value.trim();
+	if (v.toLowerCase() === "system") return "system";
+	if (!LOCALE_SETTING_PATTERN.test(v) || v.length > 35) return fallback;
+	try {
+		return Intl.getCanonicalLocales(v)[0] ?? v;
+	} catch {
+		return v;
+	}
+}
+
+export interface LocalizedText {
+	key: string;
+	params?: Record<string, string | number | boolean | null>;
+}
+export const LocalizedTextSchema = z.object({
+	key: z.string().min(1).max(200),
+	params: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+});
+
+export interface LocalizedError extends LocalizedText {
+	code: string;
+	message?: string;
+}
+export const LocalizedErrorSchema = LocalizedTextSchema.extend({
+	code: z.string().min(1).max(120),
+	message: z.string().optional(),
+});
+
 export interface SettingsView {
 	/** Whether an access token/password has been configured (never exposes the secret itself). */
 	accessTokenSet: boolean;
@@ -2093,6 +2134,8 @@ export interface SettingsView {
 	notifications: NotificationSettings;
 	/** Whether pending questions/approvals stay inside their conversation or pop up globally (default inline). */
 	questionPopup: QuestionPopupMode;
+	/** UI locale: "system" or a BCP-47 tag (zh-CN, en, or a plugin locale). */
+	locale: string;
 	/** ACP 模型下拉中 Magpie 模型的展示方式（默认仅原生模型）。 */
 	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
@@ -2210,6 +2253,8 @@ export const SettingsPatchInput = z.object({
 	notifications: NotificationSettingsInput.optional(),
 	/** Pending question/approval display mode (inline card vs global popup). */
 	questionPopup: QuestionPopupModeInput.optional(),
+	/** UI locale ("system" or BCP-47 tag). */
+	locale: LocalePreferenceInput.optional(),
 	/** ACP Magpie model display mode and extra model IDs. */
 	acpMagpie: AcpMagpieSettingsInput.optional(),
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
@@ -2225,11 +2270,28 @@ export type SettingsPatchInput = z.infer<typeof SettingsPatchInput>;
 /* Terminal (WebSocket)                                                 */
 /* ------------------------------------------------------------------ */
 
+export interface TerminalSessionInfo {
+	terminalId: string;
+	workspaceId: string;
+	cwd: string;
+	title: string;
+	command?: string;
+	pid?: number;
+	running: boolean;
+	exitCode?: number;
+	createdAt: number;
+	cols: number;
+	rows: number;
+}
+
 export type TerminalServerMessage =
-	| { channel: "terminal"; terminalId: string; type: "ready" }
+	| { channel: "terminal"; terminalId: string; type: "ready"; replayed?: boolean }
+	| { channel: "terminal"; terminalId: string; type: "replay"; data: string }
 	| { channel: "terminal"; terminalId: string; type: "data"; data: string }
 	| { channel: "terminal"; terminalId: string; type: "exit"; exitCode: number }
-	| { channel: "terminal"; terminalId: string; type: "error"; message: string };
+	| { channel: "terminal"; terminalId: string; type: "error"; message: string }
+	| { channel: "terminal"; type: "sessions"; sessions: TerminalSessionInfo[] }
+	| { channel: "terminal"; type: "session"; event: "created" | "updated" | "exited" | "closed"; session: TerminalSessionInfo };
 
 export type TerminalClientMessage =
 	| {
@@ -2242,7 +2304,11 @@ export type TerminalClientMessage =
 			cwd?: string;
 			/** Shell command to run once the shell is ready. */
 			command?: string;
+			title?: string;
 	  }
+	| { type: "terminal_attach"; terminalId: string; cols?: number; rows?: number }
+	| { type: "terminal_detach"; terminalId: string }
+	| { type: "terminal_list" }
 	| { type: "terminal_input"; terminalId: string; data: string }
 	| { type: "terminal_resize"; terminalId: string; cols: number; rows: number }
 	| { type: "terminal_close"; terminalId: string };

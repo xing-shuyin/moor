@@ -1,6 +1,7 @@
 import type { SettingsView, SkillInfo } from "@app/protocol";
 import { api } from "../../api";
 import { getSlashCommand, normalizeSlashCommandName, registerSlashCommand, type SlashCommandDefinition } from "./composer-registry";
+import { t } from "../../i18n";
 
 /** Skill commands sit after the built-ins (10–70) and before plugin commands (100). */
 const SKILL_COMMAND_ORDER = 90;
@@ -57,8 +58,8 @@ export function registerSkillCommands(skills: readonly SkillInfo[]): () => void 
 function skillCommand(skill: SkillInfo): SlashCommandDefinition {
 	return {
 		name: skill.name,
-		description: skill.description.trim() || "技能",
-		argumentHint: "[补充说明]",
+		description: skill.description.trim() || t("chat.skill.fallbackDesc"),
+		argumentHint: t("chat.skill.argumentHint"),
 		source: "skill",
 		order: SKILL_COMMAND_ORDER,
 		run: async (ctx) => {

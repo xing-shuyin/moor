@@ -12,6 +12,8 @@ import {
 	type ComposerRefRange,
 } from "../chat/composer-refs";
 import { defaultPreviewMode, FilePreviewBody, supportsRichPreview, type PreviewMode } from "./FilePreviewBody";
+import { useI18n } from "../../i18n";
+import { RichMessage } from "../../i18n/RichMessage";
 
 export interface FilePreviewPaneProps {
 	workspaceId: string;
@@ -41,6 +43,7 @@ export function FilePreviewPane({
 	onResolveMissing,
 	onPathResolved,
 }: FilePreviewPaneProps) {
+	const { t, locale } = useI18n();
 	const [file, setFile] = useState<FileContent | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -150,8 +153,8 @@ export function FilePreviewPane({
 		}
 		if (picked.length === 0) return;
 		const copied = await copyTextDetailed(picked.join("\n"));
-		setNotice(copied.ok ? `已复制 ${picked.length} 行` : `复制失败：${copied.error ?? "浏览器拒绝访问剪贴板"}`);
-	}, [draft, ranges]);
+		setNotice(copied.ok ? t("files.preview.copiedLines", { count: picked.length }) : t("files.copy.failed", { error: copied.error ?? t("files.copy.accessDenied") }));
+	}, [draft, ranges, locale]);
 
 	const save = async () => {
 		setSaving(true);
@@ -159,7 +162,7 @@ export function FilePreviewPane({
 		try {
 			await api.put(`/api/workspaces/${workspaceId}/fs/file`, { path, content: draft });
 			await load();
-			setNotice("已保存");
+			setNotice(t("files.preview.saved"));
 			onSaved?.();
 		} catch (err) {
 			setError(errorText(err));
@@ -191,20 +194,20 @@ export function FilePreviewPane({
 			<div className="tabs">
 				{rich && (
 					<button type="button" className={`tab${mode === "preview" ? " active" : ""}`} onClick={() => switchMode("preview")}>
-						预览
+						{t("files.preview.tabPreview")}
 					</button>
 				)}
 				<button type="button" className={`tab${mode === "code" ? " active" : ""}`} onClick={() => switchMode("code")}>
-					源码
+					{t("files.preview.tabSource")}
 				</button>
 				<button
 					type="button"
 					className={`tab${mode === "edit" ? " active" : ""}`}
 					disabled={!canEdit}
-					data-tip={canEdit ? "编辑" : "只读"}
+					data-tip={canEdit ? t("files.preview.edit") : t("files.preview.readOnly")}
 					onClick={() => switchMode("edit")}
 				>
-					编辑{dirty ? " *" : ""}
+					{t("files.preview.edit")}{dirty ? " *" : ""}
 				</button>
 			</div>
 		) : null;
@@ -212,7 +215,7 @@ export function FilePreviewPane({
 	const saveButton =
 		canEdit && mode === "edit" ? (
 			<button type="button" className="btn sm primary" disabled={!dirty || saving} onClick={() => void save()}>
-				<Icon name="save" size={12} /> {saving ? "保存中…" : "保存"}
+				<Icon name="save" size={12} /> {saving ? t("files.preview.saving") : t("files.preview.save")}
 			</button>
 		) : null;
 
@@ -221,19 +224,19 @@ export function FilePreviewPane({
 			<div className="line-selection-bar" role="status">
 				<Icon name="list" size={12} />
 				<span className="line-selection-text">
-					已选 <strong>{selectedCount}</strong> 行
+					<RichMessage id="files.preview.selectedLines" params={{ count: selectedCount }} tags={{ strong: (chunks) => <strong>{chunks}</strong> }} />
 					<span className="mono line-selection-range">{lineRangeSuffix(ranges)}</span>
 				</span>
 				<span className="spacer" />
 				<button type="button" className="btn sm" onClick={() => void copySelectedLines()}>
-					<Icon name="copy" size={11} /> 复制
+					<Icon name="copy" size={11} /> {t("files.preview.copy")}
 				</button>
 				<button type="button" className="btn sm" onClick={clearSelection}>
-					<Icon name="x" size={11} /> 清除
+					<Icon name="x" size={11} /> {t("files.preview.clear")}
 				</button>
 				{onReferenceLines && (
 					<button type="button" className="btn sm primary" onClick={() => onReferenceLines(path, ranges)}>
-						<Icon name="at" size={11} /> 引用到对话
+						<Icon name="at" size={11} /> {t("files.referenceToChat")}
 					</button>
 				)}
 			</div>
@@ -247,7 +250,7 @@ export function FilePreviewPane({
 	return (
 		<div className="right-preview">
 			<div className="right-preview-head">
-				<button type="button" className="icon-btn sm" data-tip="返回" aria-label="返回文件列表" onClick={onClose}>
+				<button type="button" className="icon-btn sm" data-tip={t("files.preview.back")} aria-label={t("files.preview.backToList")} onClick={onClose}>
 					<Icon name="chevron-left" size={13} />
 				</button>
 				<Icon name="file-text" size={13} />
@@ -257,14 +260,14 @@ export function FilePreviewPane({
 				<button
 					type="button"
 					className="icon-btn sm"
-					data-tip="全屏"
-					aria-label="全屏预览"
+					data-tip={t("files.preview.fullscreen")}
+					aria-label={t("files.preview.fullscreenPreview")}
 					disabled={!file}
 					onClick={() => setFullscreen(true)}
 				>
 					<Icon name="maximize" size={12} />
 				</button>
-				<button type="button" className="icon-btn sm" data-tip="下载" aria-label="下载" onClick={download}>
+				<button type="button" className="icon-btn sm" data-tip={t("files.preview.download")} aria-label={t("files.preview.download")} onClick={download}>
 					<Icon name="download" size={12} />
 				</button>
 			</div>
@@ -281,9 +284,9 @@ export function FilePreviewPane({
 			{(file || loading) && (
 				<div className="right-preview-meta mono">
 					{loading
-						? "正在读取文件…"
+						? t("files.preview.loadingFile")
 						: file
-							? `${file.kind === "text" ? `${draft.split("\n").length} 行 · ` : ""}${formatBytes(file.size)}${notice ? ` · ${notice}` : ""}${selectionEnabled ? " · 点击或拖动行选中后可引用到对话" : ""}`
+							? [file.kind === "text" ? t("files.preview.metaLines", { count: draft.split("\n").length }) : "", formatBytes(file.size), notice ?? "", selectionEnabled ? t("files.preview.selectionHint") : ""].filter(Boolean).join(" · ")
 							: ""}
 				</div>
 			)}
@@ -299,7 +302,7 @@ export function FilePreviewPane({
 				)}
 				{file?.truncated && (
 					<div className="notice-info" style={{ margin: "8px 10px 0", fontSize: 11.5 }}>
-						文件超过 1 MB，仅显示前 1 MB 内容（只读）
+						{t("files.preview.truncatedNotice")}
 					</div>
 				)}
 				{file && !loading && (
@@ -333,8 +336,8 @@ export function FilePreviewPane({
 							{modeTabs}
 							<span className="spacer" />
 							{saveButton}
-							<button type="button" className="btn sm ghost" aria-label="退出全屏" onClick={() => setFullscreen(false)}>
-								<Icon name="maximize" size={12} /> 退出全屏
+							<button type="button" className="btn sm ghost" aria-label={t("files.preview.exitFullscreen")} onClick={() => setFullscreen(false)}>
+								<Icon name="maximize" size={12} /> {t("files.preview.exitFullscreen")}
 							</button>
 						</div>
 						{selectionBar}
@@ -347,7 +350,7 @@ export function FilePreviewPane({
 							)}
 							{file.truncated && (
 								<div className="notice-info" style={{ margin: "8px 12px 0", fontSize: 11.5 }}>
-									文件超过 1 MB，仅显示前 1 MB 内容（只读）
+									{t("files.preview.truncatedNotice")}
 								</div>
 							)}
 							<FilePreviewBody

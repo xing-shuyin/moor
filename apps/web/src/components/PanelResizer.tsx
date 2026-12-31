@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useI18n } from "../i18n";
 
 export interface PanelResizerProps {
 	side: "left" | "right";
@@ -17,6 +18,7 @@ export interface PanelResizerProps {
  * Double-click restores the default width.
  */
 export function PanelResizer({ side, min, max, onResize, onReset }: PanelResizerProps) {
+	const { t } = useI18n();
 	const [dragging, setDragging] = useState(false);
 	const startRef = useRef<{ x: number; width: number } | null>(null);
 
@@ -70,7 +72,7 @@ export function PanelResizer({ side, min, max, onResize, onReset }: PanelResizer
 				className={`panel-resizer ${side}${dragging ? " dragging" : ""}`}
 				role="separator"
 				aria-orientation="vertical"
-				aria-label={side === "left" ? "拖动调整左侧栏宽度，双击恢复默认" : "拖动调整右侧栏宽度，双击恢复默认"}
+				aria-label={side === "left" ? t("shell.resizer.left") : t("shell.resizer.right")}
 				onPointerDown={onPointerDown}
 				onPointerMove={onPointerMove}
 				onPointerUp={endDrag}

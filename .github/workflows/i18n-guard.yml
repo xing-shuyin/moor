@@ -1,0 +1,40 @@
+name: i18n Guard
+
+# 每次 push 与 PR 强制校验多语言门禁，防止漏译、顶层固化中文或破坏插件契约。
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Strict zh-CN / en catalog parity (ICU variables, tags, plural other)
+        run: npm run i18n:report
+
+      - name: Typecheck (MessageKey literal validation + en satisfies parity)
+        run: npm run typecheck
+
+      - name: Run i18n guard, core unit tests and web runtime tests
+        run: >
+          npx vitest run
+          --project unit --project web-components
+          apps/web/src/i18n/
+          packages/i18n/src/i18n.test.ts
+          apps/server/src/modules/plugins/locales.test.ts
+          apps/server/src/modules/settings/service.test.ts

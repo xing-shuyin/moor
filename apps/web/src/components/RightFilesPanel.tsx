@@ -8,6 +8,7 @@ import { FilePreviewPane } from "../features/files/FilePreviewPane";
 import { RightGitPanel } from "../features/scm/RightGitPanel";
 import { TerminalPanel } from "../features/terminal/TerminalPanel";
 import type { ComposerRefRange } from "../features/chat/composer-refs";
+import { useI18n } from "../i18n";
 
 export type RightTab = "files" | "git" | "terminal";
 
@@ -19,6 +20,8 @@ export interface FilePreviewRequest {
 
 export interface RightFilesPanelProps {
 	workspace: Workspace | undefined;
+	/** All known workspaces so terminal tabs can display cross-project labels. */
+	workspaces?: Workspace[];
 	collapsed: boolean;
 	/** Active sidebar tab; lifted to App so the topbar terminal button can switch to `terminal` and expand the sidebar. */
 	tab: RightTab;
@@ -61,6 +64,7 @@ function parentRelOf(entry: FsEntry): string {
  */
 export function RightFilesPanel({
 	workspace,
+	workspaces,
 	collapsed,
 	tab,
 	onTabChange,
@@ -73,6 +77,8 @@ export function RightFilesPanel({
 	previewRequest,
 	onPreviewRequestConsumed,
 }: RightFilesPanelProps) {
+
+	const { t } = useI18n();
 	const [tick, setTick] = useState(0);
 	const [preview, setPreview] = useState<{ path: string; rel?: string } | null>(null);
 	const token = refreshKey + tick;
@@ -167,8 +173,8 @@ export function RightFilesPanel({
 		<>
 			<div className="fm-bar">
 				<Icon name={tree.dir ? "folder-open" : "monitor"} size={13} />
-				<span className="fm-path mono" title={tree.dir || "此电脑"}>
-					{tree.dir || "此电脑"}
+				<span className="fm-path mono" title={tree.dir || t("shell.files.thisPc")}>
+					{tree.dir || t("shell.files.thisPc")}
 				</span>
 			</div>
 			<div className="fm-tools">
@@ -192,8 +198,8 @@ export function RightFilesPanel({
 				<button
 					type="button"
 					className={`icon-btn sm${tree.searchOpen ? " active" : ""}`}
-					data-tip="查找"
-					aria-label="在当前目录查找"
+					data-tip={t("shell.files.find")}
+					aria-label={t("shell.files.findInDir")}
 					aria-pressed={tree.searchOpen}
 					disabled={!tree.dir}
 					onClick={tree.toggleSearch}
@@ -203,8 +209,8 @@ export function RightFilesPanel({
 				<button
 					type="button"
 					className={`icon-btn sm${tree.showHidden ? " active" : ""}`}
-					data-tip={tree.showHidden ? "隐藏隐藏文件" : "显示隐藏文件"}
-					aria-label="显示隐藏文件"
+					data-tip={tree.showHidden ? t("shell.files.hideHidden") : t("shell.files.showHidden")}
+					aria-label={t("shell.files.showHidden")}
 					aria-pressed={tree.showHidden}
 					onClick={tree.toggleShowHidden}
 				>
@@ -216,7 +222,7 @@ export function RightFilesPanel({
 					<Icon name="search" size={12} />
 					<input
 						className="fm-search-input"
-						placeholder={tree.dir ? "在当前目录下递归查找…" : "请先进入一个目录"}
+						placeholder={tree.dir ? t("shell.files.searchPlaceholder") : t("shell.files.enterDirFirst")}
 						value={tree.searchQuery}
 						spellCheck={false}
 						data-search-input
@@ -231,7 +237,7 @@ export function RightFilesPanel({
 						}}
 					/>
 					{tree.searching && <Icon name="spinner" size={12} className="spin" />}
-					<button type="button" className="icon-btn sm" data-tip="关闭查找" aria-label="关闭查找" onClick={tree.closeSearch}>
+					<button type="button" className="icon-btn sm" data-tip={t("shell.files.closeFind")} aria-label={t("shell.files.closeFind")} onClick={tree.closeSearch}>
 						<Icon name="x" size={11} />
 					</button>
 				</div>
@@ -245,8 +251,8 @@ export function RightFilesPanel({
 				<button
 					type="button"
 					className={`icon-btn sm${tab === "files" ? " active" : ""}`}
-					data-tip="文件"
-					aria-label="文件列表"
+					data-tip={t("shell.tabFiles")}
+					aria-label={t("shell.files.fileList")}
 					aria-pressed={tab === "files"}
 					onClick={() => onTabChange("files")}
 				>
@@ -256,7 +262,7 @@ export function RightFilesPanel({
 					type="button"
 					className={`icon-btn sm${tab === "git" ? " active" : ""}`}
 					data-tip="Git"
-					aria-label="Git 状态"
+					aria-label={t("shell.files.gitStatus")}
 					aria-pressed={tab === "git"}
 					onClick={() => onTabChange("git")}
 				>
@@ -265,8 +271,8 @@ export function RightFilesPanel({
 				<button
 					type="button"
 					className={`icon-btn sm${tab === "terminal" ? " active" : ""}`}
-					data-tip="终端"
-					aria-label="终端"
+					data-tip={t("shell.tabTerminal")}
+					aria-label={t("shell.tabTerminal")}
 					aria-pressed={tab === "terminal"}
 					onClick={() => onTabChange("terminal")}
 				>
@@ -278,8 +284,8 @@ export function RightFilesPanel({
 					<button
 						type="button"
 						className="icon-btn sm"
-						data-tip="刷新"
-						aria-label="刷新"
+						data-tip={t("common.refresh")}
+						aria-label={t("common.refresh")}
 						onClick={() => setTick((t) => t + 1)}
 					>
 						<Icon name="refresh" size={13} />
@@ -289,7 +295,7 @@ export function RightFilesPanel({
 
 			{tab === "files" && (
 				<div className="right-body right-files">
-					{!workspace && <div className="sidebar-empty">尚未打开工作区</div>}
+					{!workspace && <div className="sidebar-empty">{t("shell.files.noWorkspace")}</div>}
 					{workspace && preview && (
 						<FilePreviewPane
 							workspaceId={workspace.id}
@@ -317,8 +323,8 @@ export function RightFilesPanel({
 											{tree.searchError}
 										</div>
 									)}
-									{tree.searching && tree.searchResults.length === 0 && <div className="sidebar-empty">正在查找…</div>}
-									{!tree.searching && !tree.searchError && tree.searchResults.length === 0 && <div className="sidebar-empty">无匹配结果</div>}
+									{tree.searching && tree.searchResults.length === 0 && <div className="sidebar-empty">{t("shell.files.searching")}</div>}
+									{!tree.searching && !tree.searchError && tree.searchResults.length === 0 && <div className="sidebar-empty">{t("shell.files.noMatches")}</div>}
 									{tree.searchResults.map((entry) => {
 										const relDir = parentRelOf(entry);
 										return (
@@ -344,7 +350,7 @@ export function RightFilesPanel({
 											</div>
 										);
 									})}
-									{tree.searchTruncated && !tree.searching && <div className="fm-search-note">结果较多，仅显示前部分匹配</div>}
+									{tree.searchTruncated && !tree.searching && <div className="fm-search-note">{t("shell.files.truncated")}</div>}
 								</div>
 							) : (
 								<FileTreeList
@@ -366,7 +372,7 @@ export function RightFilesPanel({
 			)}
 
 			{/* Always mounted once started: hides itself when another tab is active or the sidebar is collapsed. */}
-			<TerminalPanel workspace={workspace} visible={!collapsed && tab === "terminal"} theme={theme} />
+			<TerminalPanel workspace={workspace} workspaces={workspaces} visible={!collapsed && tab === "terminal"} theme={theme} />
 		</aside>
 	);
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 export interface ComposerMenuRow {
 	key: string;
@@ -23,6 +24,7 @@ export interface ComposerMenuProps {
 
 /** Floating suggestion menu shown above the composer for `/` commands and `@` references. */
 export function ComposerMenu({ kind, rows, index, loading, onHover, onChoose, onClose }: ComposerMenuProps) {
+	const { t } = useI18n();
 	const activeRef = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		activeRef.current?.scrollIntoView({ block: "nearest" });
@@ -31,16 +33,16 @@ export function ComposerMenu({ kind, rows, index, loading, onHover, onChoose, on
 		<div
 			className="composer-menu"
 			role="listbox"
-			aria-label={kind === "slash" ? "斜杠命令" : "引用建议"}
+			aria-label={kind === "slash" ? t("chat.composerMenu.slashAria") : t("chat.composerMenu.refsAria")}
 			data-menu-kind={kind}
 		>
 			<div className="composer-menu-head">
-				<span>{kind === "slash" ? "斜杠命令" : "引用到输入框"}</span>
-				<span className="composer-menu-hint">↑↓ 选择 · Enter 确认 · Esc 关闭</span>
+				<span>{kind === "slash" ? t("chat.composerMenu.slashAria") : t("chat.composerMenu.refsTitle")}</span>
+				<span className="composer-menu-hint">{t("chat.composerMenu.hint")}</span>
 				<button
 					type="button"
 					className="composer-menu-close"
-					aria-label="关闭建议"
+					aria-label={t("chat.composerMenu.closeAria")}
 					onMouseDown={(event) => event.preventDefault()}
 					onClick={onClose}
 				>
@@ -48,8 +50,8 @@ export function ComposerMenu({ kind, rows, index, loading, onHover, onChoose, on
 				</button>
 			</div>
 			<div className="composer-menu-list">
-				{loading && rows.length === 0 ? <div className="composer-menu-empty">正在搜索…</div> : null}
-				{!loading && rows.length === 0 ? <div className="composer-menu-empty">没有匹配项</div> : null}
+				{loading && rows.length === 0 ? <div className="composer-menu-empty">{t("chat.composerMenu.loading")}</div> : null}
+				{!loading && rows.length === 0 ? <div className="composer-menu-empty">{t("chat.composerMenu.empty")}</div> : null}
 				{rows.map((row, i) => (
 					<button
 						key={row.key}

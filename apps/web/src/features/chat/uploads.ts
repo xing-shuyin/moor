@@ -2,6 +2,7 @@ import type { FileEntry, Workspace } from "@app/protocol";
 import { APP_DIR_NAME } from "../../app-identity";
 import { api, errorText } from "../../api";
 import { makeComposerRef, type ComposerRef } from "./composer-refs";
+import { t } from "../../i18n";
 
 /** File name for clipboard images/files that come without a usable name. */
 function pastedFileName(file: File): string {
@@ -41,7 +42,7 @@ export async function uploadFilesToWorkspace(
 	workspace: Workspace | undefined,
 	files: File[],
 ): Promise<{ refs: ComposerRef[]; failures: string[] }> {
-	if (!workspace) return { refs: [], failures: ["请先打开一个工作区，再上传文件"] };
+	if (!workspace) return { refs: [], failures: [t("chat.uploads.noWorkspace")] };
 	if (files.length === 0) return { refs: [], failures: [] };
 	const dir = UPLOAD_DIR;
 	let existing: FileEntry[] = [];

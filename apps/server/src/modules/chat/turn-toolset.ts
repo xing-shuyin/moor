@@ -351,6 +351,7 @@ export function buildChatTurnToolset(input: ChatTurnToolsetInput): ChatTurnTools
 					tool: risk.tool,
 					command: risk.command,
 					reason: risk.reason,
+					...(risk.reasonCode ? { reasonCode: risk.reasonCode } : {}),
 					args: call.args,
 				},
 				signal: call.signal,

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from "react";
 import { api } from "../../api";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 /** 提供当前对话 ID，供深层工具卡片直接发起「关闭单条 bash」请求。 */
 export const ChatConversationIdContext = createContext<string | undefined>(undefined);
@@ -18,6 +19,7 @@ export function BashCloseButton({
 	running: boolean;
 	compact?: boolean;
 }) {
+	const { t } = useI18n();
 	const conversationId = useContext(ChatConversationIdContext);
 	const [pending, setPending] = useState(false);
 	const [hint, setHint] = useState<string | null>(null);
@@ -33,25 +35,25 @@ export function BashCloseButton({
 				`/api/conversations/${encodeURIComponent(conversationId)}/bash/${encodeURIComponent(callId)}/cancel`,
 			);
 			if (!res.ok) {
-				setHint("已结束或暂不支持");
+				setHint(t("chat.bashClose.alreadyEnded"));
 				setTimeout(() => setHint(null), 2000);
 			}
 		} catch {
-			setHint("关闭失败");
+			setHint(t("chat.bashClose.failed"));
 			setTimeout(() => setHint(null), 2000);
 		} finally {
 			setPending(false);
 		}
 	};
 
-	const label = pending ? "关闭中…" : hint ? hint : "关闭 bash";
+	const label = pending ? t("chat.bashClose.closing") : hint ? hint : t("chat.bashClose.label");
 	if (compact) {
 		return (
 			<button
 				type="button"
 				className="tool-detail-open bash-close-btn"
-				title="只终止这条 bash 命令（杀掉整个进程树），不影响当前对话继续"
-				aria-label="关闭 bash"
+				title={t("chat.bashClose.tip")}
+				aria-label={t("chat.bashClose.label")}
 				disabled={pending}
 				onClick={(e) => {
 					e.stopPropagation();
@@ -67,8 +69,8 @@ export function BashCloseButton({
 		<button
 			type="button"
 			className="tool-detail-open bash-close-btn"
-			title="只终止这条 bash 命令（杀掉整个进程树），不影响当前对话继续"
-			aria-label="关闭 bash"
+			title={t("chat.bashClose.tip")}
+			aria-label={t("chat.bashClose.label")}
 			disabled={pending}
 			onClick={(e) => {
 				e.stopPropagation();

@@ -39,6 +39,8 @@ export const PLUGIN_PERMISSIONS = [
 	"policy",
 	/** 指标、追踪、健康与诊断（host.telemetry） */
 	"telemetry",
+	/** 允许语言包插件向宿主界面贡献/覆盖文案（contributes.locales[].host=true） */
+	"i18n",
 ] as const;
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
@@ -62,6 +64,18 @@ export const SUPPORTED_PLUGIN_SLOTS = [
 	"settings.panel",
 ] as const;
 export type PluginSlotName = (typeof SUPPORTED_PLUGIN_SLOTS)[number];
+
+
+export const LocaleContributionSchema = z.object({
+	locale: z.string().min(2).max(35).regex(/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/, "Invalid BCP-47 locale"),
+	label: z.string().min(1).max(60),
+	dir: z.enum(["ltr", "rtl"]).optional(),
+	priority: z.number().int().min(-1000).max(1000).optional(),
+	host: z.boolean().optional(),
+});
+export type LocaleContribution = z.infer<typeof LocaleContributionSchema>;
+
+export const LOCALE_MESSAGE_REF_PREFIX = "$t:";
 
 // Schema 单一真源：只写 Zod schema，TS 类型一律 z.infer 推导。
 export const PluginManifestSchema = z.object({
@@ -124,6 +138,8 @@ export const PluginManifestSchema = z.object({
 					}),
 				)
 				.optional(),
+			/** 本地化与语言包贡献 */
+			locales: z.array(LocaleContributionSchema).max(32).optional(),
 			/** 自省声明：计划挂载的全流程钩子点位名 */
 			hooks: z.array(z.string().max(80)).optional(),
 			/** 自省声明：计划注册的动态 HTTP 子路由 */
@@ -163,6 +179,20 @@ export const PluginInfoSchema = z.object({
 	/** 运行时热补丁 / 钩子计数（自省） */
 	runtimeHooks: z.number().int().nonnegative().optional(),
 	/** 供应链信任状态（文件哈希校验 / Ed25519 签名） */
+	/** 已安装语言包信息（含宿主文案完整度与冲突统计） */
+	localePacks: z
+		.array(
+			z.object({
+				locale: z.string(),
+				label: z.string(),
+				dir: z.enum(["ltr", "rtl"]),
+				host: z.boolean(),
+				priority: z.number(),
+				hostCoverage: z.number().optional(),
+				conflicts: z.number().optional(),
+			}),
+		)
+		.optional(),
 	trust: z
 		.object({
 			level: z.enum(["verified", "unsigned", "unverified"]),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import type { SettingsView } from "@app/protocol";
 import { Icon } from "../Icon";
+import { useI18n } from "../../i18n";
 
 export interface SecurityPanelProps {
 	accessTokenSet: boolean;
@@ -9,6 +10,7 @@ export interface SecurityPanelProps {
 }
 
 export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps) {
+	const { t } = useI18n();
 	const [editing, setEditing] = useState(false);
 	const [value, setValue] = useState("");
 	const [confirm, setConfirm] = useState("");
@@ -41,10 +43,10 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 			closeForm();
 			setMessage(
 				nextToken
-					? "密码已保存，下次打开或刷新页面时需要输入密码。"
+					? t("settings.security.msgSavedPassword")
 					: accessTokenSet
-						? "已关闭访问密码保护。"
-						: "访问密码已开启。",
+						? t("settings.security.msgDisabled")
+						: t("settings.security.msgEnabled"),
 			);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
@@ -61,13 +63,13 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 		<div className="settings-panel security-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">安全与密码</h2>
+					<h2 className="settings-title">{t("settings.security.title")}</h2>
 					<span className={`badge ${accessTokenSet ? "green" : ""}`}>
-						{accessTokenSet ? "已开启保护" : "未开启"}
+						{accessTokenSet ? t("settings.security.protectedOn") : t("settings.security.protectedOff")}
 					</span>
 					<span
 						className="settings-help"
-						data-tip="开启后，打开或刷新页面都需要输入密码（无需账号）。登录状态会保留 30 天。"
+						data-tip={t("settings.security.helpTip")}
 						tabIndex={0}
 					>
 						<Icon name="help" size={14} />
@@ -77,22 +79,22 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 
 			<section className="settings-group">
 				<div className="settings-group-head">
-					<span className="settings-group-title">访问保护</span>
-					<span className="settings-group-meta">开启后访问页面需输入密码</span>
+					<span className="settings-group-title">{t("settings.security.accessGroupTitle")}</span>
+					<span className="settings-group-meta">{t("settings.security.accessGroupMeta")}</span>
 				</div>
 				<div className="settings-rows">
 					<div className="settings-row">
 						<div className="row-main">
 							<div className="row-title-line">
-								<span className="row-title">访问密码</span>
+								<span className="row-title">{t("settings.security.passwordLabel")}</span>
 								<span className={`badge ${accessTokenSet ? "green" : ""}`}>
-									{accessTokenSet ? "已开启" : "未开启"}
+									{accessTokenSet ? t("settings.security.enabledBadge") : t("settings.security.notEnabledBadge")}
 								</span>
 							</div>
 							<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
 								{accessTokenSet
-									? "已设置访问密码。打开或刷新页面需先输入密码；修改后已登录页面在下次刷新时也需要重新验证。"
-									: "未设置访问密码，任何人都能直接打开此服务并调用接口。建议在外网或共享环境中开启。"}
+									? t("settings.security.setDesc")
+									: t("settings.security.unsetDesc")}
 							</div>
 						</div>
 						<div className="row-side">
@@ -100,7 +102,7 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 								<div style={{ display: "flex", gap: 6 }}>
 									{!editing && (
 										<button type="button" className="btn sm" disabled={busy} onClick={openForm}>
-											修改密码
+											{t("settings.security.changePassword")}
 										</button>
 									)}
 									<button
@@ -109,12 +111,12 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 										disabled={busy}
 										onClick={() => void save(null)}
 									>
-										关闭保护
-									</button>
+										{t("settings.security.disableProtection")}
+										</button>
 								</div>
 							) : (
 								<span className="row-desc" style={{ fontSize: 11.5 }}>
-									填写下方密码即可开启
+									{t("settings.security.fillHint")}
 								</span>
 							)}
 						</div>
@@ -125,7 +127,7 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 							<div className="security-form">
 								<div className="security-form-field">
 									<label className="security-form-label" htmlFor="security-token-input">
-										{accessTokenSet ? "新 密码" : "密码"}
+										{accessTokenSet ? t("settings.security.newPasswordLabel") : t("settings.security.passwordLabelShort")}
 									</label>
 									<div className="security-input-wrap">
 										<Icon name="lock" size={14} />
@@ -137,14 +139,14 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 											maxLength={128}
 											autoFocus={accessTokenSet}
 											autoComplete="new-password"
-											placeholder="输入访问密码，最长 128 字符"
+											placeholder={t("settings.security.passwordPlaceholder")}
 											onChange={(e) => setValue(e.target.value)}
 										/>
 										<button
 											type="button"
 											className="security-eye-btn"
 											tabIndex={-1}
-											data-tip={showPassword ? "隐藏密码" : "显示密码"}
+											data-tip={showPassword ? t("settings.security.hidePassword") : t("settings.security.showPassword")}
 											onClick={() => setShowPassword((v) => !v)}
 										>
 											<Icon name={showPassword ? "eye-off" : "eye"} size={14} />
@@ -154,7 +156,7 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 
 								<div className="security-form-field">
 									<label className="security-form-label" htmlFor="security-confirm-input">
-										确认密码
+										{t("settings.security.confirmLabel")}
 									</label>
 									<div className={`security-input-wrap${mismatch ? " is-invalid" : ""}`}>
 										<Icon name="shield" size={14} />
@@ -165,7 +167,7 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 											value={confirm}
 											maxLength={128}
 											autoComplete="new-password"
-											placeholder="再次输入确认"
+											placeholder={t("settings.security.confirmPlaceholder")}
 											onChange={(e) => setConfirm(e.target.value)}
 											onKeyDown={(e) => {
 												if (e.key === "Enter" && canSubmit) void save(value);
@@ -179,9 +181,9 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 										)}
 									</div>
 									{mismatch ? (
-										<span className="security-field-err">两次输入不一致</span>
+										<span className="security-field-err">{t("settings.security.mismatchErr")}</span>
 									) : (
-										<span className="security-field-hint">按 Enter 快速保存</span>
+										<span className="security-field-hint">{t("settings.security.enterHint")}</span>
 									)}
 								</div>
 
@@ -192,11 +194,11 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 										disabled={!canSubmit}
 										onClick={() => void save(value)}
 									>
-										{busy ? "保存中…" : accessTokenSet ? "保存新密码" : "开启访问保护"}
+										{busy ? t("common.saving") : accessTokenSet ? t("settings.security.saveNewPassword") : t("settings.security.enableProtection")}
 									</button>
 									{accessTokenSet && (
 										<button type="button" className="btn" disabled={busy} onClick={closeForm}>
-											取消
+											{t("common.cancel")}
 										</button>
 									)}
 								</div>
@@ -212,11 +214,11 @@ export function SecurityPanel({ accessTokenSet, onUpdated }: SecurityPanelProps)
 
 			<section className="settings-group">
 				<div className="settings-group-head">
-					<span className="settings-group-title">调用方式</span>
+					<span className="settings-group-title">{t("settings.security.usageTitle")}</span>
 				</div>
 				<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.6, padding: "2px 2px 10px" }}>
-					浏览器登录成功后会保存 30 天免登录 Cookie；通过脚本或第三方工具调用接口时，可在请求头中携带
-					<code className="mono">Authorization: Bearer &lt;你的 Token&gt;</code>。
+					{t("settings.security.usageBefore")}
+					<code className="mono">Authorization: Bearer &lt;{t("settings.security.yourToken")}&gt;</code>{t("settings.security.usageAfter")}
 				</div>
 			</section>
 		</div>

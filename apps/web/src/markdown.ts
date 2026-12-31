@@ -2,6 +2,7 @@ import { marked, Renderer, type Tokens } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import { splitMarkdownBlocks, type RichBlockKind } from "./markdown-blocks";
+import { getActiveLocale, t } from "./i18n";
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -75,7 +76,9 @@ function renderCodeBlock(token: Tokens.Code): string {
 	const label = lang || "text";
 	const highlighted = highlightFenceCode(source, lang);
 	const cls = `hljs${lang ? ` language-${escapeHtml(lang)}` : ""}`;
-	return `<div class="md-code" data-lang="${escapeHtml(label)}"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(label)}</span><button type="button" class="md-code-copy" data-md-copy="code" title="复制代码" aria-label="复制代码">复制</button></div><pre><code class="${cls}">${highlighted}</code></pre></div>\n`;
+	const copyLabel = t("chat.md.copy");
+	const copyTip = t("chat.md.copyCode");
+	return `<div class="md-code" data-lang="${escapeHtml(label)}"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(label)}</span><button type="button" class="md-code-copy" data-md-copy="code" title="${escapeHtml(copyTip)}" aria-label="${escapeHtml(copyTip)}">${escapeHtml(copyLabel)}</button></div><pre><code class="${cls}">${highlighted}</code></pre></div>\n`;
 }
 
 /** Explicit renderer instance: `marked.parser` does not pick up `marked.use` renderer overrides for pre-lexed tokens. */
@@ -123,15 +126,16 @@ function renderMarkdownSegments(source: string, streaming = false): MarkdownSegm
  */
 export function parseMarkdownSegments(source: string, options?: { streaming?: boolean }): MarkdownSegment[] {
 	if (options?.streaming) return renderMarkdownSegments(source, true);
-	const cached = segmentCache.get(source);
+	const cacheKey = `${getActiveLocale()}\u0000${source}`;
+	const cached = segmentCache.get(cacheKey);
 	if (cached) {
-		segmentCache.delete(source);
-		segmentCache.set(source, cached);
+		segmentCache.delete(cacheKey);
+		segmentCache.set(cacheKey, cached);
 		return cached;
 	}
 	const segments = renderMarkdownSegments(source);
 	if (source.length <= SEGMENT_CACHE_MAX_CHARS / 2) {
-		segmentCache.set(source, segments);
+		segmentCache.set(cacheKey, segments);
 		segmentCacheChars += source.length;
 		while (segmentCache.size > SEGMENT_CACHE_MAX_ENTRIES || segmentCacheChars > SEGMENT_CACHE_MAX_CHARS) {
 			const oldest = segmentCache.keys().next().value as string | undefined;

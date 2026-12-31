@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ComposerRefRange } from "./composer-refs";
+import { useI18n } from "../../i18n";
 
 export interface TextRef {
 	/** Character offsets in the source text (`[start, end)`), including the leading `@`. */
@@ -94,6 +95,7 @@ export interface MessageTextProps {
 
 /** Plain message text with `@path` references rendered as clickable chips (preview on click). */
 export function MessageText({ text, onPreviewFile, onOpenConversation }: MessageTextProps) {
+	const { t } = useI18n();
 	const refs = parseTextRefs(text);
 	if (refs.length === 0) return <>{text}</>;
 	const parts: ReactNode[] = [];
@@ -107,7 +109,7 @@ export function MessageText({ text, onPreviewFile, onOpenConversation }: Message
 					key={`ref-${index}`}
 					type="button"
 					className="inline-ref kind-conversation"
-					title={`打开引用对话：${convId}`}
+					title={t("chat.textRefs.openConv", { id: convId })}
 					onClick={(e) => {
 						e.stopPropagation();
 						onOpenConversation?.(convId);
@@ -126,7 +128,7 @@ export function MessageText({ text, onPreviewFile, onOpenConversation }: Message
 					key={`ref-${index}`}
 					type="button"
 					className={`inline-ref kind-${ref.kind}`}
-					data-tip="预览"
+					data-tip={t("chat.textRefs.preview")}
 					title={ref.path}
 					onClick={(event) => {
 						event.stopPropagation();

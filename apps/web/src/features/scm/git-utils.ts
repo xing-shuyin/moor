@@ -7,6 +7,7 @@ import type {
 	ScmFileChange,
 	ScmStatus,
 } from "@app/protocol";
+import { t } from "../../i18n";
 
 /** Pure helpers for the Git / GitHub views (no React, unit-testable). */
 
@@ -63,10 +64,10 @@ export function relativeTime(iso: string | undefined, now = Date.now()): string 
 	const minute = 60_000;
 	const hour = 60 * minute;
 	const day = 24 * hour;
-	if (diff < minute) return "刚刚";
-	if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`;
-	if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
-	if (diff < 30 * day) return `${Math.floor(diff / day)} 天前`;
+	if (diff < minute) return t("scm.time.justNow");
+	if (diff < hour) return t("scm.time.minutesAgo", { count: Math.floor(diff / minute) });
+	if (diff < day) return t("scm.time.hoursAgo", { count: Math.floor(diff / hour) });
+	if (diff < 30 * day) return t("scm.time.daysAgo", { count: Math.floor(diff / day) });
 	return new Date(time).toISOString().slice(0, 10);
 }
 
@@ -79,21 +80,21 @@ export interface PullStateBadge {
 
 /** Badge describing a pull request's state (draft / merged / closed / open). */
 export function pullStateBadge(pull: Pick<GitHubPullSummary, "state" | "isDraft">): PullStateBadge {
-	if (pull.state === "MERGED") return { label: "已合并", tone: "purple" };
-	if (pull.state === "CLOSED") return { label: "已关闭", tone: "red" };
-	if (pull.isDraft) return { label: "草稿", tone: "muted" };
-	return { label: "开放", tone: "green" };
+	if (pull.state === "MERGED") return { label: t("scm.pr.stateMerged"), tone: "purple" };
+	if (pull.state === "CLOSED") return { label: t("scm.common.stateClosed"), tone: "red" };
+	if (pull.isDraft) return { label: t("scm.pr.stateDraft"), tone: "muted" };
+	return { label: t("scm.common.stateOpen"), tone: "green" };
 }
 
 /** Short Chinese label for a review decision value from GitHub. */
 export function reviewDecisionLabel(decision: string | undefined): string {
 	switch ((decision ?? "").toUpperCase()) {
 		case "APPROVED":
-			return "已批准";
+			return t("scm.review.decisionApproved");
 		case "CHANGES_REQUESTED":
-			return "要求修改";
+			return t("scm.review.decisionChangesRequested");
 		case "REVIEW_REQUIRED":
-			return "等待评审";
+			return t("scm.review.decisionReviewRequired");
 		default:
 			return "";
 	}
@@ -101,20 +102,20 @@ export function reviewDecisionLabel(decision: string | undefined): string {
 
 /** Reviewer-facing label for the current user's standing review. */
 export function viewerReviewLabel(state: GitHubPullDetail["viewerReview"]): string {
-	if (state === "APPROVED") return "你已批准";
-	if (state === "CHANGES_REQUESTED") return "你要求修改";
-	if (state === "COMMENTED") return "你已评论";
+	if (state === "APPROVED") return t("scm.review.viewerApproved");
+	if (state === "CHANGES_REQUESTED") return t("scm.review.viewerChangesRequested");
+	if (state === "COMMENTED") return t("scm.review.viewerCommented");
 	return "";
 }
 
 export function checkSummaryText(summary: GitHubCheckSummary | undefined): string {
-	if (!summary || summary.total === 0) return "无检查";
-	if (summary.bucket === "pass") return `${summary.total} 项检查全部通过`;
+	if (!summary || summary.total === 0) return t("scm.common.noChecks");
+	if (summary.bucket === "pass") return t("scm.checks.allPassed", { total: summary.total });
 	const parts: string[] = [];
-	if (summary.failed > 0) parts.push(`${summary.failed} 失败`);
-	if (summary.pending > 0) parts.push(`${summary.pending} 进行中`);
-	if (summary.skipped > 0) parts.push(`${summary.skipped} 跳过`);
-	if (summary.passed > 0) parts.push(`${summary.passed} 通过`);
+	if (summary.failed > 0) parts.push(t("scm.checks.failed", { count: summary.failed }));
+	if (summary.pending > 0) parts.push(t("scm.checks.pending", { count: summary.pending }));
+	if (summary.skipped > 0) parts.push(t("scm.checks.skipped", { count: summary.skipped }));
+	if (summary.passed > 0) parts.push(t("scm.checks.passed", { count: summary.passed }));
 	return parts.join(" · ");
 }
 
@@ -139,22 +140,33 @@ export function canMergePull(pull: Pick<GitHubPullDetail, "state" | "isDraft" | 
 
 /** Why merging is unavailable (shown as a hint), or "" when it is available. */
 export function mergeBlocker(pull: Pick<GitHubPullDetail, "state" | "isDraft" | "mergeable" | "mergeStateStatus">): string {
-	if (pull.state === "MERGED") return "已合并";
-	if (pull.state === "CLOSED") return "已关闭";
-	if (pull.isDraft) return "草稿 PR 不能合并，先标记为可评审";
-	if (pull.mergeable === "CONFLICTING") return "存在冲突，先在本地解决";
-	if (pull.mergeable === "UNKNOWN") return "GitHub 正在计算可合并性，稍后刷新";
-	if (pull.mergeStateStatus === "BLOCKED") return "分支保护规则阻止合并（检查或评审未通过）";
-	if (pull.mergeStateStatus === "BEHIND") return "分支落后于目标分支，需要先更新";
-	if (pull.mergeStateStatus === "DIRTY") return "存在冲突";
+	if (pull.state === "MERGED") return t("scm.pr.stateMerged");
+	if (pull.state === "CLOSED") return t("scm.common.stateClosed");
+	if (pull.isDraft) return t("scm.pr.blockerDraft");
+	if (pull.mergeable === "CONFLICTING") return t("scm.pr.blockerConflicting");
+	if (pull.mergeable === "UNKNOWN") return t("scm.pr.blockerUnknown");
+	if (pull.mergeStateStatus === "BLOCKED") return t("scm.pr.blockerProtected");
+	if (pull.mergeStateStatus === "BEHIND") return t("scm.pr.blockerBehind");
+	if (pull.mergeStateStatus === "DIRTY") return t("scm.pr.blockerDirty");
 	return "";
 }
 
-export const MERGE_METHOD_LABEL: Record<string, string> = {
-	merge: "创建合并提交",
-	squash: "压缩合并（Squash）",
-	rebase: "变基合并（Rebase）",
-};
+export function mergeMethodLabel(method: string): string {
+	switch (method) {
+		case "merge":
+			return t("scm.merge.methodMerge");
+		case "squash":
+			return t("scm.merge.methodSquash");
+		case "rebase":
+			return t("scm.merge.methodRebase");
+		default:
+			return method;
+	}
+}
+
+export const MERGE_METHOD_LABEL: Record<string, string> = new Proxy({} as Record<string, string>, {
+	get: (_target, key: string | symbol) => (typeof key === "string" ? mergeMethodLabel(key) : undefined),
+});
 
 /** Methods the repository allows (defaults to all three when capability info is missing). */
 export function allowedMergeMethods(detail: Pick<GitHubPullDetail, "mergeMethods"> | null | undefined): string[] {
@@ -169,23 +181,32 @@ export interface ReactionOption {
 }
 
 /** GitHub's eight reactions (REST style content ids used by the API contract). */
-export const REACTION_OPTIONS: readonly ReactionOption[] = [
-	{ content: "+1", emoji: "👍", label: "赞" },
-	{ content: "-1", emoji: "👎", label: "踩" },
-	{ content: "laugh", emoji: "😄", label: "笑" },
-	{ content: "hooray", emoji: "🎉", label: "庆祝" },
-	{ content: "confused", emoji: "😕", label: "困惑" },
-	{ content: "heart", emoji: "❤️", label: "喜欢" },
-	{ content: "rocket", emoji: "🚀", label: "火箭" },
-	{ content: "eyes", emoji: "👀", label: "在看" },
-];
+const REACTION_DEFS = [
+	{ content: "+1", emoji: "👍", labelKey: "scm.reaction.thumbsUp" },
+	{ content: "-1", emoji: "👎", labelKey: "scm.reaction.thumbsDown" },
+	{ content: "laugh", emoji: "😄", labelKey: "scm.reaction.laugh" },
+	{ content: "hooray", emoji: "🎉", labelKey: "scm.reaction.hooray" },
+	{ content: "confused", emoji: "😕", labelKey: "scm.reaction.confused" },
+	{ content: "heart", emoji: "❤️", labelKey: "scm.reaction.heart" },
+	{ content: "rocket", emoji: "🚀", labelKey: "scm.reaction.rocket" },
+	{ content: "eyes", emoji: "👀", labelKey: "scm.reaction.eyes" },
+] as const;
+
+function buildReactionOptions(): ReactionOption[] {
+	return REACTION_DEFS.map((r) => ({ content: r.content, emoji: r.emoji, label: t(r.labelKey) }));
+}
+
+export const REACTION_OPTIONS: readonly ReactionOption[] = new Proxy([] as readonly ReactionOption[], {
+	get: (_target, prop, receiver) => Reflect.get(buildReactionOptions(), prop, receiver),
+});
 
 export function reactionEmoji(content: string): string {
-	return REACTION_OPTIONS.find((r) => r.content === content)?.emoji ?? "👍";
+	return REACTION_DEFS.find((r) => r.content === content)?.emoji ?? "👍";
 }
 
 export function reactionLabel(content: string): string {
-	return REACTION_OPTIONS.find((r) => r.content === content)?.label ?? content;
+	const def = REACTION_DEFS.find((r) => r.content === content);
+	return def ? t(def.labelKey) : content;
 }
 
 /** Suggested PR title when the composer opens: last commit subject beats the branch name. */

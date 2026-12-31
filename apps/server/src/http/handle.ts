@@ -17,17 +17,17 @@ export function handle(fn: (req: Request, res: Response) => Promise<unknown> | u
 			if (!res.headersSent) res.json(result ?? { ok: true });
 		} catch (error) {
 			const mapped = mapError(error);
-			if (!res.headersSent) res.status(mapped.status).json({ error: { code: mapped.code, message: mapped.message } });
+			if (!res.headersSent) res.status(mapped.status).json({ error: { code: mapped.code, message: mapped.message, ...(mapped.params ? { params: mapped.params } : {}) } });
 		}
 	};
 }
 
-function mapError(error: unknown): { status: number; code: string; message: string } {
-	if (error instanceof HttpError) return { status: error.status, code: error.code, message: error.message };
+function mapError(error: unknown): { status: number; code: string; message: string; params?: Record<string, string | number> } {
+	if (error instanceof HttpError) return { status: error.status, code: error.code, message: error.message, ...(error.params ? { params: error.params } : {}) };
 	if (error instanceof PathBoundaryError) return { status: 400, code: error.code, message: error.message };
 	if (error instanceof ZodError) {
 		const detail = error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ");
-		return { status: 400, code: "invalid_input", message: `请求参数校验失败（${detail}）` };
+		return { status: 400, code: "invalid_input", message: `Invalid request parameters: ${detail}`, params: { detail } };
 	}
 	if (error && typeof error === "object" && "status" in error && typeof (error as { status?: unknown }).status === "number") {
 		const status = (error as { status: number }).status;

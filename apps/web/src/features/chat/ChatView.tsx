@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
 	ChatEvent,
@@ -27,6 +28,7 @@ import { playSoundEvent, soundEventForTurnEnd } from "../../sound";
 import { notifyEvent } from "../../notify";
 import { socket } from "../../ws";
 import { Icon } from "../../components/Icon";
+import { t, useI18n } from "../../i18n";
 import { Modal } from "../../components/Modal";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { UserPromptNav } from "./UserPromptNav";
@@ -104,13 +106,18 @@ import {
 
 ensureBuiltinComposerExtensions();
 
-const SLASH_SOURCE_LABELS: Record<string, string> = {
-	builtin: "内置",
-	prompt: "模板",
-	skill: "技能",
-	plugin: "插件",
-	extension: "扩展",
+const SLASH_SOURCE_KEYS: Record<string, string> = {
+	builtin: "chat.slash.source.builtin",
+	prompt: "chat.slash.source.prompt",
+	skill: "chat.slash.source.skill",
+	plugin: "chat.slash.source.plugin",
+	extension: "chat.slash.source.extension",
 };
+
+function slashSourceLabel(source: string): string {
+	const key = SLASH_SOURCE_KEYS[source];
+	return key ? t((key) as MessageKey) : source;
+}
 
 type ComposerMenuState =
 	| {
@@ -237,21 +244,22 @@ export function QuietFoldRow({
 	onToggle: () => void;
 	renderEntry: (entry: MessageEntryRef) => React.ReactNode;
 }) {
+	const { t } = useI18n();
 	const summary = summarizeFold(item.entries);
-	const label = `已隐藏 ${summary.total} 条中间过程`;
+	const label = t("chat.fold.hiddenCount", { count: summary.total });
 	const actionText =
 		summary.actions.length > 0
 			? summary.actions.length <= 3
 				? summary.actions.join(", ")
 				: `${summary.actions.slice(0, 3).join(", ")} +${summary.actions.length - 3}`
 			: summary.thinking > 0
-				? "思考"
+				? t("chat.thinking.name")
 				: "";
 	const display = actionText ? `${label} · ${actionText}` : label;
 	const chips: string[] = [];
-	if (summary.thinking) chips.push(`思考 ${summary.thinking}`);
-	if (summary.tools) chips.push(`工具调用 ${summary.tools}`);
-	if (summary.results) chips.push(`工具结果 ${summary.results}`);
+	if (summary.thinking) chips.push(t("chat.fold.thinkingCount", { count: summary.thinking }));
+	if (summary.tools) chips.push(t("chat.fold.toolsCount", { count: summary.tools }));
+	if (summary.results) chips.push(t("chat.fold.resultsCount", { count: summary.results }));
 	const title = chips.length > 0 ? `${display}（${chips.join(" · ")}）` : display;
 
 	return (
@@ -352,6 +360,10 @@ export function ChatView({
 	onStatsChange,
 	onNewConversation,
 }: ChatViewProps) {
+	const { t, locale } = useI18n();
+	useEffect(() => {
+		ensureBuiltinComposerExtensions();
+	}, [locale]);
 	const [detail, setDetail] = useState<ConversationDetail | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -854,7 +866,7 @@ export function ChatView({
 	/** Upload files/images into the workspace (`.app/uploads/`) and insert them as reference tokens. */
 	const uploadComposerFiles = async (files: File[]): Promise<boolean> => {
 		if (!workspace) {
-			notify("请先打开一个工作区，再上传文件", "error");
+			notify(t("chat.upload.openWorkspaceFirst"), "error");
 			return false;
 		}
 		if (files.length === 0) return false;
@@ -864,9 +876,9 @@ export function ChatView({
 		if (uploadedRefs.length > 0) {
 			insertComposerRefs(uploadedRefs);
 			onFilesUploaded?.();
-			notify(`已上传 ${uploadedRefs.length} 个文件到 .app/uploads 并加入引用`, "ok");
+			notify(t("chat.upload.uploaded", { count: uploadedRefs.length }), "ok");
 		}
-		if (failures.length > 0) notify(`上传失败：${failures.join("；")}`, "error");
+		if (failures.length > 0) notify(t("chat.upload.failed", { errors: failures.join(locale.startsWith("zh") ? "；" : "; ") }), "error");
 		return uploadedRefs.length > 0;
 	};
 
@@ -876,12 +888,12 @@ export function ChatView({
 			const { refs: uploaded, failures } = await uploadFilesToWorkspace(workspace, files);
 			if (uploaded.length > 0) {
 				onFilesUploaded?.();
-				notify(`已上传 ${uploaded.length} 个文件到 .app/uploads 并加入引用`, "ok");
+				notify(t("chat.upload.uploaded", { count: uploaded.length }), "ok");
 			}
-			if (failures.length > 0) notify(`上传失败：${failures.join("；")}`, "error");
+			if (failures.length > 0) notify(t("chat.upload.failed", { errors: failures.join(locale.startsWith("zh") ? "；" : "; ") }), "error");
 			return uploaded;
 		},
-		[workspace, notify, onFilesUploaded],
+		[workspace, notify, onFilesUploaded, t, locale],
 	);
 
 	/** Paste: files/images are uploaded into `.app/uploads/` as reference tokens; plain text is inserted at caret. */
@@ -1005,12 +1017,12 @@ export function ChatView({
 					: d,
 			);
 		} catch (err) {
-			notify(`加载更早消息失败：${errorText(err)}`, "error");
+			notify(t("chat.loadEarlierFailed", { error: errorText(err) }), "error");
 		} finally {
 			loadingEarlierRef.current = false;
 			setLoadingEarlier(false);
 		}
-	}, [captureAnchor, notify, stopFollowing]);
+	}, [captureAnchor, notify, stopFollowing, t]);
 
 	const refreshPendingInteraction = useCallback(async (id: string) => {
 		try {
@@ -1644,7 +1656,7 @@ export function ChatView({
 		} catch (err) {
 			if (currentIdRef.current === conversationId) setPermissionState(previous);
 			if (rethrow) throw err;
-			notify(`切换权限失败：${errorText(err)}`, "error");
+			notify(t("chat.slash.permission.failed", { error: errorText(err) }), "error");
 			return false;
 		}
 	};
@@ -1660,7 +1672,7 @@ export function ChatView({
 			await new Promise((resolve) => window.setTimeout(resolve, 0));
 			return conv.id;
 		} catch (err) {
-			notify(`创建对话失败：${errorText(err)}`, "error");
+			notify(t("chat.createConversationFailed", { error: errorText(err) }), "error");
 			return null;
 		} finally {
 			setSendingModel(false);
@@ -1707,14 +1719,14 @@ export function ChatView({
 		if (invocation) {
 			const command = getSlashCommand(invocation.name);
 			if (!command) {
-				notify(`未知命令 /${invocation.name}，输入 / 查看可用命令`, "error");
+				notify(t("chat.slash.unknownCommand", { name: invocation.name }), "error");
 				return false;
 			}
 			const refsSnapshot = cloneComposerRefs(refsRef.current);
 			const actions: SlashCommandContext["actions"] = {
 				...(onNewConversation ? { newConversation: onNewConversation } : {}),
 				renameConversation: async (title: string) => {
-					if (!conversationId) throw new Error("当前没有打开的对话");
+					if (!conversationId) throw new Error(t("chat.slash.rename.noConversation"));
 					await api.patch(`/api/conversations/${conversationId}`, { title });
 					setDetail((d) => (d && d.id === conversationId ? { ...d, title } : d));
 					onRefreshConversations();
@@ -1729,16 +1741,16 @@ export function ChatView({
 				copyLastAssistant: async () => {
 					const last = [...entries].reverse().find((entry) => entry.message.role === "assistant");
 					if (!last) {
-						notify("还没有可复制的助手回复", "info");
+						notify(t("chat.copy.noAssistantReply"), "info");
 						return false;
 					}
 					const content = plainTextOfMessage(last.message).trim();
 					if (!content) {
-						notify("上一条助手回复为空", "info");
+						notify(t("chat.copy.emptyReply"), "info");
 						return false;
 					}
 					const copied = await copyTextDetailed(content);
-					notify(copied.ok ? "已复制上一条助手回复" : `复制失败：${copied.error ?? "浏览器拒绝了剪贴板写入"}`, copied.ok ? "ok" : "error");
+					notify(copied.ok ? t("chat.copy.copiedLastReply") : t("chat.copy.failed", { error: copied.error ?? t("chat.copy.clipboardDenied") }), copied.ok ? "ok" : "error");
 					return copied.ok;
 				},
 			};
@@ -1759,7 +1771,7 @@ export function ChatView({
 				const handled = await command.run(ctx);
 				if (handled === false) return false;
 			} catch (err) {
-				notify(`命令执行失败：${errorText(err)}`, "error");
+				notify(t("chat.slash.execFailed", { error: errorText(err) }), "error");
 				return false;
 			}
 			if (editor) clearEditor(editor);
@@ -1774,12 +1786,12 @@ export function ChatView({
 			return true;
 		}
 		if (!models.length) {
-			notify("还没有可用模型，请先在「模型供应商」中添加 magpie 提供商", "error");
+			notify(t("chat.noModels"), "error");
 			onOpenMagpie();
 			return false;
 		}
 		if (!workspace) {
-			notify("请先打开一个工作区", "error");
+			notify(t("chat.openWorkspaceFirst"), "error");
 			onOpenWorkspaces();
 			return false;
 		}
@@ -1811,7 +1823,7 @@ export function ChatView({
 				if (editor) restoreEditor(editor, text, pendingRefs);
 				setRefs(pendingRefs);
 				setPlainText(text);
-				notify(`发送失败：${errorText(err)}`, "error");
+				notify(t("chat.sendFailed", { error: errorText(err) }), "error");
 				return false;
 			} finally {
 				setSending(false);
@@ -1893,9 +1905,9 @@ export function ChatView({
 			}
 			setPendingUser((prev) => prev.filter((p) => p.id !== item.id));
 			void refreshQueue(cid);
-			notify("已撤回到输入框，图片与引用已保留", "ok");
+			notify(t("chat.withdrawn"), "ok");
 		} catch (err) {
-			notify(`撤回失败：${errorText(err)}`, "error");
+			notify(t("chat.withdrawFailed", { error: errorText(err) }), "error");
 			void refreshQueue(cid);
 		} finally {
 			setPendingActionId(null);
@@ -1912,7 +1924,7 @@ export function ChatView({
 			setPendingUser((prev) => prev.filter((p) => p.id !== item.id));
 			void refreshQueue(cid);
 		} catch (err) {
-			notify(`删除失败：${errorText(err)}`, "error");
+			notify(t("chat.deleteFailed", { error: errorText(err) }), "error");
 			void refreshQueue(cid);
 		} finally {
 			setPendingActionId(null);
@@ -2028,7 +2040,7 @@ export function ChatView({
 				void refreshDetail(currentIdRef.current, true, true);
 			}
 		} catch (err) {
-			notify(`中止失败：${errorText(err)}`, "error");
+			notify(t("chat.abortFailed", { error: errorText(err) }), "error");
 		}
 	};
 
@@ -2087,10 +2099,10 @@ export function ChatView({
 			try {
 				await api.post(`/api/subagents/${run.id}/cancel`);
 			} catch (err) {
-				notify(`取消子代理失败：${errorText(err)}`, "error");
+				notify(t("chat.cancelSubagentFailed", { error: errorText(err) }), "error");
 			}
 		},
-		[notify],
+		[notify, t],
 	);
 	const handleCancelSubagent = useCallback(
 		(run: SubagentRun) => {
@@ -2111,12 +2123,12 @@ export function ChatView({
 				await api.post(`/api/interactions/${current.id}/respond`, input);
 				setPendingInteraction((cur) => (cur && cur.id === current.id ? null : cur));
 			} catch (err) {
-				notify(`提交回答失败：${errorText(err)}`, "error");
+				notify(t("chat.submitAnswerFailed", { error: errorText(err) }), "error");
 			} finally {
 				setInteractionBusy(false);
 			}
 		},
-		[pendingInteraction, interactionBusy, notify],
+		[pendingInteraction, interactionBusy, notify, t],
 	);
 
 	const deliverInbox = useCallback(async () => {
@@ -2126,11 +2138,11 @@ export function ChatView({
 			await api.post(`/api/conversations/${conversationId}/inbox/deliver`);
 			setInbox([]);
 		} catch (err) {
-			notify(`继续对话失败：${errorText(err)}`, "error");
+			notify(t("chat.continueFailed", { error: errorText(err) }), "error");
 		} finally {
 			setInboxBusy(false);
 		}
-	}, [conversationId, inboxBusy, notify]);
+	}, [conversationId, inboxBusy, notify, t]);
 
 	// Single rendering source for tool calls: the transcript/current assistant entry owns the pill/card.
 	// Live execution status (running spinner, elapsed, output, duration) is an OVERLAY applied onto that same
@@ -2213,7 +2225,7 @@ export function ChatView({
 			return composerMenu.items.map((command) => ({
 				key: command.name,
 				label: `/${command.name}`,
-				badge: SLASH_SOURCE_LABELS[command.source] ?? command.source,
+				badge: slashSourceLabel(command.source),
 				badgeTone: command.source,
 				description: command.description,
 				...(command.argumentHint ? { hint: command.argumentHint } : {}),
@@ -2227,7 +2239,7 @@ export function ChatView({
 			badgeTone: "builtin",
 			...(item.subtitle ? { description: item.subtitle } : {}),
 		}));
-	}, [composerMenu]);
+	}, [composerMenu, locale]);
 
 	return (
 		<div className="chat">
@@ -2246,11 +2258,11 @@ export function ChatView({
 						<span className="big">
 							<Icon name="chat" size={34} />
 						</span>
-						<h2>开始新的对话</h2>
+						<h2>{t("chat.empty.title")}</h2>
 						<p>
-							在下方输入你的任务，App 会通过 app 引擎在你的工作区中阅读文件、执行命令并完成任务。
-							{!models.length && " 当前还没有可用模型：请先在「模型供应商」中配置 magpie。"}
-							{!workspace && " 请先打开一个本地或远程 SSH 工作区。"}
+							{t("chat.empty.body")}
+							{!models.length && ` ${t("chat.empty.noModels")}`}
+							{!workspace && ` ${t("chat.empty.noWorkspace")}`}
 						</p>
 						<Slot slot="chat.empty" />
 					</div>
@@ -2259,7 +2271,7 @@ export function ChatView({
 					<ChatConversationIdContext.Provider value={conversationId}>
 					<ChatQuestionReanswerContext.Provider value={questionReanswerApi}>
 					<div className="chat-inner" ref={scrollContentRef}>
-						{loading && entries.length === 0 && <div className="chat-loading">正在加载对话…</div>}
+						{loading && entries.length === 0 && <div className="chat-loading">{t("chat.loadingConversation")}</div>}
 						{loadError && (
 							<div className="msg-error">
 								<Icon name="x" size={13} />
@@ -2268,7 +2280,7 @@ export function ChatView({
 						)}
 						{hasEarlier && (
 							<button type="button" className="chat-load-earlier" onClick={() => void loadEarlier()} disabled={loadingEarlier}>
-								<Icon name="chevron-up" size={12} /> {loadingEarlier ? "正在加载更早的消息…" : "显示更早的消息"}
+								<Icon name="chevron-up" size={12} /> {loadingEarlier ? t("chat.loadingEarlier") : t("chat.loadEarlier")}
 							</button>
 						)}
 
@@ -2407,18 +2419,18 @@ export function ChatView({
 													: null;
 											const stateText =
 												tool.status !== "done"
-													? "执行中…"
+													? t("chat.status.runningEllipsis")
 													: exitCode !== null
-														? `退出码 ${exitCode}`
+														? t("chat.status.exitCode", { code: exitCode })
 														: tool.isError
-															? "执行失败"
-															: "已完成";
+															? t("chat.status.execFailed")
+															: t("chat.status.completed");
 											const argsPreview = toolSummary(tool.args);
 											return (
 												<BlockCard
 													key={tool.callId}
 													icon={toolVisual(tool.name || "terminal").icon}
-													label={tool.name || "工具"}
+													label={tool.name || t("chat.tool.fallbackName")}
 													meta={stateText}
 													preview={argsPreview ? <BlockPreview text={argsPreview} mono /> : undefined}
 													extra={<LiveElapsed startedAt={tool.startedAt} durationMs={tool.durationMs} />}
@@ -2431,15 +2443,15 @@ export function ChatView({
 													}
 													bodyClassName="detail-body"
 													defaultOpen={false}
-													title={`${tool.name || "工具"} · ${stateText}`}
+													title={`${tool.name || t("chat.tool.fallbackName")} · ${stateText}`}
 												>
 													{tool.status === "done" && tool.output ? (
 														<pre className="live-detail-pre">
 															{tool.output.length > 4000 ? `${tool.output.slice(0, 4000)}
-…（输出已截断）` : tool.output}
+${t("chat.live.outputTruncated")}` : tool.output}
 														</pre>
 													) : (
-														<div className="live-detail-pending">正在执行…</div>
+														<div className="live-detail-pending">{t("chat.live.executing")}</div>
 													)}
 												</BlockCard>
 											);
@@ -2474,14 +2486,14 @@ export function ChatView({
 											<Icon name="spinner" size={12} className="spin" />
 											{retryInfo ? (
 												<span className="retry-hint" title={retryInfo.errorMessage}>
-													连接中断，正在重试（{retryInfo.attempt}/{retryInfo.maxRetries}）…
+													{t("chat.live.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxRetries })}
 												</span>
 											) : standaloneLiveTools.some((t) => t.status !== "done") ? (
-												"正在执行工具…"
+												t("chat.live.executingTools")
 											) : live.hasThinking ? (
-												"正在思考…"
+												t("chat.live.thinking")
 											) : (
-												"处理中…"
+												t("chat.live.processing")
 											)}
 										</div>
 									)}
@@ -2490,10 +2502,10 @@ export function ChatView({
 											<Icon name="spinner" size={12} className="spin" />
 											{retryInfo ? (
 												<span className="retry-hint" title={retryInfo.errorMessage}>
-													连接中断，正在重试（{retryInfo.attempt}/{retryInfo.maxRetries}）…
+													{t("chat.live.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxRetries })}
 												</span>
 											) : (
-												"正在思考…"
+												t("chat.live.thinking")
 											)}
 										</div>
 									)}
@@ -2551,11 +2563,11 @@ export function ChatView({
 									type="button"
 									className="inbox-strip-toggle"
 									aria-expanded={inboxOpen}
-									title={inboxOpen ? "收起通知" : "展开通知"}
+									title={inboxOpen ? t("chat.inbox.collapse") : t("chat.inbox.expand")}
 									onClick={() => setInboxOpen((open) => !open)}
 								>
 									<Icon name="chat" size={13} />
-									<span className="inbox-strip-title">待处理通知 · {inbox.length}</span>
+									<span className="inbox-strip-title">{t("chat.inbox.pendingTitle", { count: inbox.length })}</span>
 									{!inboxOpen && inbox[inbox.length - 1] && (
 										<span className="inbox-strip-preview">{inbox[inbox.length - 1]!.title}</span>
 									)}
@@ -2568,7 +2580,7 @@ export function ChatView({
 									disabled={inboxBusy || streaming}
 									onClick={() => void deliverInbox()}
 								>
-									<Icon name={inboxBusy ? "spinner" : "play"} size={11} className={inboxBusy ? "spin" : undefined} /> 继续对话
+									<Icon name={inboxBusy ? "spinner" : "play"} size={11} className={inboxBusy ? "spin" : undefined} /> {t("chat.inbox.continueConversation")}
 								</button>
 							</div>
 							{inboxOpen && (
@@ -2612,9 +2624,9 @@ export function ChatView({
 					</div>
 						{!streaming && !continuingTurn && !pendingInteraction && canContinueTurn(entries, lastTurnAborted) && (
 							<div className="continue-turn-bar">
-								<span className="continue-turn-label">对话已中断，可直接续接</span>
+								<span className="continue-turn-label">{t("chat.continue.interrupted")}</span>
 								<button type="button" className="continue-turn-btn" onClick={() => void continueTurn()}>
-									<Icon name="zap" size={13} /> 继续
+									<Icon name="zap" size={13} /> {t("chat.continue.continue")}
 								</button>
 							</div>
 						)}
@@ -2630,16 +2642,16 @@ export function ChatView({
 												className="ref-tag-main"
 												data-tip={
 													isImage
-														? "预览 / 标注 / OCR"
+														? t("chat.ref.previewAnnotateOcr")
 														: ref.kind === "file" || ref.kind === "lines"
-															? "预览"
+															? t("chat.common.preview")
 															: ref.kind === "conversation"
-																? "对话"
+																? t("chat.ref.conversation")
 																: ref.kind === "dir"
-																	? "文件夹"
-																	: "引用"
+																	? t("chat.ref.folder")
+																	: t("chat.ref.reference")
 												}
-												title={ref.kind === "conversation" ? `引用对话：${ref.label}（点击打开）` : ref.kind === "lines" ? `引用 ${ref.path} 的行（点击预览）` : ref.path}
+												title={ref.kind === "conversation" ? t("chat.ref.refConversationTitle", { label: ref.label }) : ref.kind === "lines" ? t("chat.ref.refLinesTitle", { path: ref.path }) : ref.path}
 												onClick={() => { if (ref.kind === "conversation") onSelectConversation?.(ref.path.slice("conv:".length)); else previewComposerRef(ref); }}
 											>
 												{isImage && workspace ? (
@@ -2652,13 +2664,13 @@ export function ChatView({
 														size={11}
 													/>
 												)}
-												<span className="ref-tag-label">{ref.kind === "conversation" ? `对话：${ref.label}` : ref.label}</span>
+												<span className="ref-tag-label">{ref.kind === "conversation" ? t("chat.ref.conversationLabel", { label: ref.label }) : ref.label}</span>
 											</button>
 											<button
 												type="button"
 												className="ref-tag-remove"
-												data-tip="移除"
-												aria-label="移除引用"
+												data-tip={t("chat.common.remove")}
+												aria-label={t("chat.ref.removeRefAria")}
 												onClick={() => removeComposerRef(ref.id)}
 											>
 												<Icon name="x" size={10} />
@@ -2675,11 +2687,11 @@ export function ChatView({
 							suppressContentEditableWarning
 							role="textbox"
 							aria-multiline="true"
-							aria-label="输入消息"
+							aria-label={t("chat.composer.inputAria")}
 							data-placeholder={
 								streaming
-									? "正在生成回复…可继续输入消息，Enter 插队 / 排队发送"
-									: "描述你的任务，Enter 发送，Shift+Enter 换行"
+									? t("chat.composer.placeholderStreaming")
+									: t("chat.composer.placeholderIdle")
 							}
 							onInput={syncEditor}
 							onClick={handleEditorClick}
@@ -2782,9 +2794,9 @@ export function ChatView({
 								<button
 									type="button"
 									className={"composer-plus-btn" + (plusSheetOpen ? " active" : "")}
-									data-tip={isMobile ? undefined : "附件与工具"}
+									data-tip={isMobile ? undefined : t("chat.composer.attachmentsToolsTip")}
 									data-tip-align="start"
-									aria-label="更多工具"
+									aria-label={t("chat.composer.moreTools")}
 									aria-expanded={plusSheetOpen}
 									onClick={(e) => {
 										const r = e.currentTarget.getBoundingClientRect();
@@ -2814,9 +2826,9 @@ export function ChatView({
 									onChange={(next) => void changePermission(next)}
 									direction="up"
 								/>
-								<button type="button" className="chip" data-tip="工作区" onClick={onOpenWorkspaces}>
+								<button type="button" className="chip" data-tip={t("chat.composer.workspace")} onClick={onOpenWorkspaces}>
 									<Icon name="folder" size={12} />
-									<span className="label">{workspace ? workspace.name : "选择工作区"}</span>
+									<span className="label">{workspace ? workspace.name : t("chat.composer.selectWorkspace")}</span>
 								</button>
 							</div>
 							<div className="composer-tools-right">
@@ -2837,23 +2849,23 @@ export function ChatView({
 										<div
 											className={`split-send${sending || sendingModel || !workspace ? " disabled" : ""}`}
 											role="group"
-											aria-label="生成中发送"
+											aria-label={t("chat.composer.sendWhileGenerating")}
 										>
-											<button type="button" className="split-send-seg queue" data-tip="排队" aria-label="排队发送" disabled={sending || sendingModel || !workspace} onClick={() => void send("queue")}>
+											<button type="button" className="split-send-seg queue" data-tip={t("chat.composer.queueTip")} aria-label={t("chat.composer.queueAria")} disabled={sending || sendingModel || !workspace} onClick={() => void send("queue")}>
 												<Icon name="list" size={14} />
 											</button>
 											<span className="split-send-divider" aria-hidden="true" />
-											<button type="button" className="split-send-seg steer" data-tip="插队" aria-label="插队发送" disabled={sending || sendingModel || !workspace} onClick={() => void send("steer")}>
+											<button type="button" className="split-send-seg steer" data-tip={t("chat.composer.steerTip")} aria-label={t("chat.composer.steerAria")} disabled={sending || sendingModel || !workspace} onClick={() => void send("steer")}>
 												<Icon name="arrow-up" size={15} />
 											</button>
 										</div>
 									) : (
-										<button type="button" className="send-btn stop" data-tip="停止" aria-label="停止" onClick={() => void abort()}>
+										<button type="button" className="send-btn stop" data-tip={t("chat.composer.stop")} aria-label={t("chat.composer.stop")} onClick={() => void abort()}>
 											<Icon name="stop-outline" size={15} />
 										</button>
 									)
 								) : (
-									<button type="button" className="send-btn" data-tip="发送" disabled={!plainText.trim() || sending || sendingModel || !workspace} onClick={() => void send()}>
+									<button type="button" className="send-btn" data-tip={t("chat.composer.send")} disabled={!plainText.trim() || sending || sendingModel || !workspace} onClick={() => void send()}>
 										<Icon name="send" size={15} />
 									</button>
 								)}
@@ -2862,15 +2874,15 @@ export function ChatView({
 					</div>
 					{magpie && !magpie.gatewayRunning && (
 						<div className="faint" style={{ fontSize: 11, marginTop: 6, textAlign: "center" }}>
-							magpie 网关未运行{magpie.installing ? "，正在安装 magpie…" : "，可在「模型供应商」中启动或安装"}
+							{t("chat.magpie.gatewayStopped")}{magpie.installing ? t("chat.magpie.installingSuffix") : t("chat.magpie.startHintSuffix")}
 						</div>
 					)}
 				</div>
 			</div>
 			{commandHelpOpen && (
 				<Modal
-					title="斜杠命令"
-					meta={`${listSlashCommands().length} 个`}
+					title={t("chat.slash.helpTitle")}
+					meta={t("chat.slash.countMeta", { count: listSlashCommands().length })}
 					narrow
 					onClose={() => setCommandHelpOpen(false)}
 				>
@@ -2879,7 +2891,7 @@ export function ChatView({
 							<div key={command.name} className="composer-command-row">
 								<span className="composer-command-name">/{command.name}</span>
 								<span className={`composer-menu-badge tone-${command.source}`}>
-									{SLASH_SOURCE_LABELS[command.source] ?? command.source}
+									{slashSourceLabel(command.source)}
 								</span>
 								<span className="composer-command-desc">
 									{command.description}
@@ -2889,7 +2901,7 @@ export function ChatView({
 						))}
 					</div>
 					<div className="composer-command-tip">
-						输入 / 打开命令菜单，@ 引用工作区文件，↑↓ 浏览并恢复历史命令（含引用）。
+						{t("chat.slash.helpTip")}
 					</div>
 				</Modal>
 			)}
@@ -2898,7 +2910,7 @@ export function ChatView({
 					<div
 						className={"composer-plus-sheet" + (isMobile ? "" : " composer-plus-pop")}
 						role="dialog"
-						aria-label="输入框工具"
+						aria-label={t("chat.composer.toolsPanelAria")}
 						onClick={(e) => e.stopPropagation()}
 						style={!isMobile && plusAnchor ? { position: "fixed", left: plusAnchor.left, bottom: plusAnchor.bottom, top: "auto" } : undefined}
 					>
@@ -2906,27 +2918,27 @@ export function ChatView({
 						<button type="button" className="composer-plus-item" disabled={uploading || !workspace} onClick={() => { setPlusSheetOpen(false); setTimeout(() => fileInputRef.current?.click(), 60); }}>
 							<span className="composer-plus-ico">{uploading ? <Icon name="spinner" size={18} className="spin" /> : <Icon name="paperclip" size={18} />}</span>
 							<div className="composer-plus-text">
-								<span className="composer-plus-title">{uploading ? "正在上传文件…" : "上传文件"}</span>
-								<span className="composer-plus-sub">插入图片或文件附件</span>
+								<span className="composer-plus-title">{uploading ? t("chat.composer.uploadingFiles") : t("chat.composer.uploadFiles")}</span>
+								<span className="composer-plus-sub">{t("chat.composer.uploadSub")}</span>
 							</div>
 						</button>
 						<button type="button" className="composer-plus-item" onClick={() => { setPlusSheetOpen(false); onOpenWorkspaces(); }}>
 							<span className="composer-plus-ico"><Icon name="folder" size={18} /></span>
 							<div className="composer-plus-text">
-								<span className="composer-plus-title">选择工作区</span>
-								<span className="composer-plus-sub">{workspace ? workspace.name : "当前未选择工作区"}</span>
+								<span className="composer-plus-title">{t("chat.composer.selectWorkspace")}</span>
+								<span className="composer-plus-sub">{workspace ? workspace.name : t("chat.composer.noWorkspaceSelected")}</span>
 							</div>
 						</button>
 						{conversationId && !streaming && (
 							<button type="button" className="composer-plus-item" onClick={() => { setPlusSheetOpen(false); onForkEntry(entries[entries.length - 1]?.id ?? ""); }}>
 								<span className="composer-plus-ico"><Icon name="link" size={18} /></span>
 								<div className="composer-plus-text">
-									<span className="composer-plus-title">分支当前对话</span>
-									<span className="composer-plus-sub">从最后一条回复创建一个新的分支会话</span>
+									<span className="composer-plus-title">{t("chat.composer.branchCurrent")}</span>
+									<span className="composer-plus-sub">{t("chat.composer.branchSub")}</span>
 								</div>
 							</button>
 						)}
-						{isMobile && <button type="button" className="composer-plus-cancel" onClick={() => setPlusSheetOpen(false)}>取消</button>}
+						{isMobile && <button type="button" className="composer-plus-cancel" onClick={() => setPlusSheetOpen(false)}>{t("chat.common.cancel")}</button>}
 					</div>
 				</div>
 			)}
@@ -2946,7 +2958,7 @@ export function ChatView({
 					onSaveAnnotated={async (dataUrl, fileName) => {
 						const file = await dataUrlToFile(dataUrl, fileName);
 						const ok = await uploadComposerFiles([file]);
-						if (!ok) throw new Error("上传标注图片失败");
+						if (!ok) throw new Error(t("chat.composer.annotatedUploadFailed"));
 					}}
 				/>
 			)}

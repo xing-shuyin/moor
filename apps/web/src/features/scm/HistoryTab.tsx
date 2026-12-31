@@ -3,6 +3,7 @@ import type { ScmCommitDetail, ScmDiffResult, ScmLogEntry, ScmSyncResult } from 
 import { api, errorText } from "../../api";
 import { Dropdown } from "../../components/Dropdown";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 import type { ScmContext } from "./context";
 import { computeGraph, type GraphRow } from "./diff-utils";
 import { DiffView } from "./DiffView";
@@ -34,6 +35,7 @@ function GraphCell({ row }: { row: GraphRow }) {
 type CommitSelection = { hash: string; subject: string; filePath?: string };
 
 export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: HistoryTabProps) {
+	const { t } = useI18n();
 	const { workspaceId, notify, post, refresh } = ctx;
 	const [entries, setEntries] = useState<ScmLogEntry[]>([]);
 	const [hasMore, setHasMore] = useState(false);
@@ -119,16 +121,16 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 	const copyHash = async (hash: string) => {
 		try {
 			await navigator.clipboard.writeText(hash);
-			notify("已复制提交哈希", "ok");
+			notify(t("scm.history.hashCopied"), "ok");
 		} catch {
-			notify("复制失败，请手动复制", "error");
+			notify(t("scm.history.copyFailedManual"), "error");
 		}
 	};
 
 	const createBranchFromCommit = async (hash: string) => {
-		const name = window.prompt("新分支名（将从该提交创建并切换）", `from-${hash.slice(0, 7)}`);
+		const name = window.prompt(t("scm.history.newBranchPrompt"), `from-${hash.slice(0, 7)}`);
 		if (!name?.trim()) return;
-		await ctx.runAction("branch-from-commit", "从提交创建分支", async () => {
+		await ctx.runAction("branch-from-commit", t("scm.history.branchFromCommitLabel"), async () => {
 			const res = await post("branch", { branch: name.trim() });
 			return res;
 		});
@@ -138,17 +140,17 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 		void ctx.runAction("cherry-pick", "Cherry-pick", async () => {
 			const res = await api.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/cherry-pick`, { hash });
 			refresh();
-			notify(res.status.operation ? "Cherry-pick 出现冲突，请解决后继续" : res.output || "已 Cherry-pick", res.status.operation ? "info" : "ok");
+			notify(res.status.operation ? t("scm.history.cherryPickConflict") : res.output || t("scm.history.cherryPickDone"), res.status.operation ? "info" : "ok");
 			return { message: "" };
 		});
 	};
 
 	const revert = (hash: string) => {
-		if (!window.confirm("回滚此提交（生成一个新的反向提交）？")) return;
-		void ctx.runAction("revert", "回滚提交", async () => {
+		if (!window.confirm(t("scm.history.confirmRevert"))) return;
+		void ctx.runAction("revert", t("scm.history.revertLabel"), async () => {
 			const res = await api.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/revert`, { hash });
 			refresh();
-			notify(res.status.operation ? "回滚出现冲突，请解决后继续" : res.output || "已生成回滚提交", res.status.operation ? "info" : "ok");
+			notify(res.status.operation ? t("scm.history.revertConflict") : res.output || t("scm.history.revertDone"), res.status.operation ? "info" : "ok");
 			return { message: "" };
 		});
 	};
@@ -171,10 +173,10 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 						style={{ height: 26, fontSize: 12 }}
 						value={queryInput}
 						onChange={(e) => setQueryInput(e.target.value)}
-						placeholder="按提交说明搜索…"
+						placeholder={t("scm.history.searchPlaceholder")}
 					/>
 					<button type="submit" className="btn sm">
-						搜索
+						{t("scm.common.search")}
 					</button>
 					{(query || pathFilter) && (
 						<button
@@ -186,7 +188,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 								onPathFilterChange("");
 							}}
 						>
-							清除
+							{t("scm.common.clear")}
 						</button>
 					)}
 				</form>
@@ -194,15 +196,15 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 					<div className="git-filter-chip">
 						<Icon name="file" size={11} />
 						<span className="mono">{pathFilter}</span>
-						<button type="button" className="icon-btn sm" data-tip="清除文件过滤" aria-label="清除文件过滤" onClick={() => onPathFilterChange("")}>
+						<button type="button" className="icon-btn sm" data-tip={t("scm.history.clearFileFilter")} aria-label={t("scm.history.clearFileFilter")} onClick={() => onPathFilterChange("")}>
 							<Icon name="x" size={11} />
 						</button>
 					</div>
 				)}
 				{loading ? (
-					<div className="scm-empty">正在加载提交历史…</div>
+					<div className="scm-empty">{t("scm.history.loadingCommits")}</div>
 				) : entries.length === 0 ? (
-					<div className="scm-empty">{query || pathFilter ? "没有匹配的提交" : "还没有任何提交"}</div>
+					<div className="scm-empty">{query || pathFilter ? t("scm.history.noMatchingCommits") : t("scm.history.noCommits")}</div>
 				) : (
 					<>
 						{entries.map((entry, idx) => (
@@ -235,7 +237,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 						{hasMore && (
 							<div style={{ padding: 10, textAlign: "center" }}>
 								<button type="button" className="btn sm" disabled={loadingMore} onClick={() => void load(false)}>
-									{loadingMore ? "加载中…" : "加载更多"}
+									{loadingMore ? t("scm.common.loading") : t("scm.history.loadMore")}
 								</button>
 							</div>
 						)}
@@ -252,7 +254,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 								<button
 									type="button"
 									className="commit-hash mono"
-									data-tip="复制完整哈希"
+									data-tip={t("scm.history.copyFullHash")}
 									onClick={() => void copyHash(selection.hash)}
 								>
 									{selection.hash.slice(0, 8)}
@@ -268,7 +270,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 								variant="icon"
 								align="right"
 								direction="down"
-								title="提交操作"
+								title={t("scm.history.commitActions")}
 								className="icon-btn sm"
 								trigger={<Icon name="more" size={13} />}
 							>
@@ -282,7 +284,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 												void copyHash(selection.hash);
 											}}
 										>
-											<span className="di-main">复制完整哈希</span>
+											<span className="di-main">{t("scm.history.copyFullHash")}</span>
 										</button>
 										<button
 											type="button"
@@ -292,7 +294,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 												void createBranchFromCommit(selection.hash);
 											}}
 										>
-											<span className="di-main">从该提交创建分支</span>
+											<span className="di-main">{t("scm.history.branchFromThisCommit")}</span>
 										</button>
 										<button
 											type="button"
@@ -302,7 +304,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 												cherryPick(selection.hash);
 											}}
 										>
-											<span className="di-main">Cherry-pick 到当前分支</span>
+											<span className="di-main">{t("scm.history.cherryPickToCurrent")}</span>
 										</button>
 										<button
 											type="button"
@@ -312,7 +314,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 												revert(selection.hash);
 											}}
 										>
-											<span className="di-main">回滚此提交</span>
+											<span className="di-main">{t("scm.history.revertThisCommit")}</span>
 										</button>
 									</>
 								)}
@@ -325,7 +327,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 									className={`scm-file-chip ${!selection.filePath ? "active" : ""}`}
 									onClick={() => setSelection({ hash: selection.hash, subject: selection.subject })}
 								>
-									全部 ({detail.files.length})
+									{t("scm.common.allCount", { count: detail.files.length })}
 								</button>
 								{detail.files.map((f) => (
 									<button
@@ -343,7 +345,7 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 						{detail && detail.body && <pre className="scm-commit-body">{detail.body}</pre>}
 						<div className="diff-scroll" style={{ maxHeight: "none", flex: 1 }}>
 							{loadingDetail ? (
-								<div className="files-placeholder">正在读取提交…</div>
+								<div className="files-placeholder">{t("scm.history.readingCommit")}</div>
 							) : (
 								<>
 									{selectedFile && (
@@ -353,19 +355,19 @@ export function HistoryTab({ ctx, refreshKey, pathFilter, onPathFilterChange }: 
 												type="button"
 												className="btn sm ghost"
 												onClick={() => onPathFilterChange(selectedFile.path)}
-												data-tip="只看该文件的提交历史"
+												data-tip={t("scm.history.onlyThisFileHistory")}
 											>
-												该文件的历史
+												{t("scm.history.fileHistory")}
 											</button>
 										</div>
 									)}
-									<DiffView text={visibleDiff} emptyText="此文件没有文本差异（可能是二进制或空提交）" />
+									<DiffView text={visibleDiff} emptyText={t("scm.history.noTextDiff")} />
 								</>
 							)}
 						</div>
 					</>
 				) : (
-					<div className="files-placeholder">选择左侧提交查看详情（可按单个文件筛选差异）</div>
+					<div className="files-placeholder">{t("scm.history.selectCommitHint")}</div>
 				)}
 			</div>
 		</div>

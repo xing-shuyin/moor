@@ -1,0 +1,19 @@
+{
+	"id": "moor-lang-ja",
+	"name": "Japanese Language Pack (日本語)",
+	"version": "1.0.0",
+	"description": "Community Japanese language pack for Moor. Contributes partial host UI translations and demonstrates pure-JSON locale pack plugins.",
+	"engines": { "moor": ">=0.4.0" },
+	"permissions": ["i18n"],
+	"contributes": {
+		"locales": [
+			{
+				"locale": "ja",
+				"label": "日本語",
+				"dir": "ltr",
+				"priority": 0,
+				"host": true
+			}
+		]
+	}
+}

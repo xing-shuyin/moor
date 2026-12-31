@@ -12,6 +12,7 @@ export function safeSliceIndex(text, limit) {
 }
 
 export function chunkMarkdownText(text, options = {}) {
+	const omittedSuffix = typeof options.omittedSuffix === "string" && options.omittedSuffix ? options.omittedSuffix : "…（后续内容已省略，请在 Moor 中查看完整回复）";
 	const maxChars = Math.max(50, Number(options.maxChars) || QQ_TEXT_CHUNK_SIZE);
 	const maxChunks = Math.max(1, Number(options.maxChunks) || QQ_MAX_TEXT_CHUNKS);
 	const clean = String(text ?? "").replace(/\r\n/g, "\n").trim();
@@ -35,7 +36,7 @@ export function chunkMarkdownText(text, options = {}) {
 	if (rest) {
 		const prefix = chunks.pop() ?? "";
 		const combined = `${prefix}\n\n${rest}`.trim();
-		chunks.push(`${combined.slice(0, safeSliceIndex(combined, Math.max(50, maxChars - 20))).trimEnd()}…（后续内容已省略，请在 Moor 中查看完整回复）`);
+		chunks.push(`${combined.slice(0, safeSliceIndex(combined, Math.max(50, maxChars - omittedSuffix.length))).trimEnd()}${omittedSuffix}`);
 	}
 	return chunks.filter(Boolean);
 }

@@ -22,7 +22,7 @@ export function createMockPluginHost(
 	const allPermissions = [
 		"tools", "prompt", "http", "events", "storage", "ui:slots", "ui:commands", "ui:notify",
 		"pipeline", "features", "services", "fs:plugins", "ui:pipeline",
-		"sessions", "models", "jobs", "secrets", "blobs", "data", "policy", "telemetry",
+		"sessions", "models", "jobs", "secrets", "blobs", "data", "policy", "telemetry", "i18n",
 	] as const;
 	const fullManifest: PluginManifest = {
 		id: manifest.id ?? "mock-plugin",
@@ -45,6 +45,12 @@ export function createMockPluginHost(
 
 	const host: Record<string, unknown> = {
 		manifest: fullManifest,
+		i18n: {
+			resolve: () => "zh-CN",
+			localeFor: () => "zh-CN",
+			t: (key: string) => key,
+			tAsync: async (key: string) => key,
+		},
 		epoch: 1,
 		signal: controller.signal,
 		effect: (fn: () => void | Promise<void>) => { cleanups.push(fn); },

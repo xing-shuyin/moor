@@ -8,6 +8,7 @@ import { FileBlockCard } from "./FileBlockCard";
 import { HtmlPreviewBlock, MermaidBlock } from "./RichBlocks";
 import { localFilePathFromHref } from "./file-links";
 import { currentWorkspaceId, rewriteLocalMediaImages } from "./media";
+import { useI18n } from "../../i18n";
 
 export interface MarkdownBodyProps {
 	text: string;
@@ -77,6 +78,7 @@ export const MarkdownBody = memo(function MarkdownBody({
 }: MarkdownBodyProps) {
 	const [fallbackWorkspaceId] = useState<string | null>(() => (workspaceIdProp === undefined ? currentWorkspaceId() : null));
 	const workspaceId = workspaceIdProp ?? fallbackWorkspaceId;
+	const { t } = useI18n();
 	const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
 	// Incremental block split: streaming text only grows at the end, so the frozen prefix is reused and
 	// only the open tail block is rescanned per frame (see streamingSplitState).
@@ -109,11 +111,11 @@ export const MarkdownBody = memo(function MarkdownBody({
 			if (!code) return;
 			void copyText(code).then((ok) => {
 				if (!ok) return;
-				copyButton.textContent = "已复制";
+				copyButton.textContent = t("chat.md.copied");
 				copyButton.classList.add("copied");
 				window.setTimeout(() => {
 					if (!copyButton.isConnected) return;
-					copyButton.textContent = "复制";
+					copyButton.textContent = t("chat.md.copy");
 					copyButton.classList.remove("copied");
 				}, 1500);
 			});
@@ -137,7 +139,7 @@ export const MarkdownBody = memo(function MarkdownBody({
 		const src = image.getAttribute("src") ?? "";
 		if (!src) return;
 		event.stopPropagation();
-		setZoom({ src, alt: image.getAttribute("alt") ?? "图片" });
+		setZoom({ src, alt: image.getAttribute("alt") ?? t("chat.md.image") });
 	};
 
 	return (

@@ -2,6 +2,7 @@ import { Fragment, memo, useMemo } from "react";
 import { parseThinkingBlocks, parseThinkingInline, type ThinkingInline } from "./thinking-markdown";
 import { splitStreamingBlocks } from "../../markdown-stream";
 import { useStickyScroll } from "./useStickyScroll";
+import { useI18n } from "../../i18n";
 
 function renderInline(part: ThinkingInline, key: number) {
 	switch (part.kind) {
@@ -79,6 +80,7 @@ function ThinkingMarkdownBlocks({ text }: { text: string }) {
 
 /** Lightweight Markdown view for thinking text: paragraphs, lists, quotes, fences and inline emphasis. */
 export function ThinkingMarkdown({ text }: { text: string }) {
+
 	return <ThinkingMarkdownBlocks text={text} />;
 }
 
@@ -87,6 +89,7 @@ export function ThinkingMarkdown({ text }: { text: string }) {
  * Follows the tail while the user is at the bottom, pausing once the user scrolls up.
  */
 export function LiveThinkingText({ text }: { text: string }) {
+	const { t } = useI18n();
 	const { ref, contentRef, onScroll } = useStickyScroll<HTMLDivElement>();
 	const { frozen, tail } = useMemo(() => splitStreamingBlocks(text), [text]);
 	return (
@@ -96,7 +99,7 @@ export function LiveThinkingText({ text }: { text: string }) {
 				className="thinking-detail-text thinking-md-wrap live-thinking-text"
 				onScroll={onScroll}
 				tabIndex={0}
-				aria-label="实时思考内容"
+				aria-label={t("chat.thinking.liveAria")}
 			>
 				<div ref={contentRef}>
 					{frozen.map((chunk, index) => (

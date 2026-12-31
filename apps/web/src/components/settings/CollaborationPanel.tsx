@@ -1,4 +1,5 @@
 import { Icon } from "../Icon";
+import { useI18n, t } from "../../i18n";
 
 export interface CollaborationPanelProps {
 	subagentMaxDepth: number;
@@ -24,6 +25,7 @@ const MAX_DEPTH = 6;
 
 /** Settings → 协作: subagent nesting depth, auto-continue for background agents, cross-workspace conversation links. */
 export function CollaborationPanel(props: CollaborationPanelProps) {
+	const { t } = useI18n();
 	const {
 		subagentMaxDepth,
 		subagentMaxSteps,
@@ -49,8 +51,8 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 	const clampDepth = (value: number) => Math.max(0, Math.min(MAX_DEPTH, Math.round(value || 0)));
 	const depthChain =
 		subagentMaxDepth === 0
-			? "当前已禁止派发子代理（spawn_subagent 会直接报错）。"
-			: `主对话(0) → ${Array.from({ length: subagentMaxDepth }, (_, i) => `子代理(${i + 1})`).join(" → ")}`;
+			? t("settings.collab.depthForbidden")
+			: `${t("settings.collab.depthChainRoot")} → ${Array.from({ length: subagentMaxDepth }, (_, i) => t("settings.collab.depthChainChild", { index: i + 1 })).join(" → ")}`;
 
 	const toggleRow = (
 		id: string,
@@ -63,7 +65,7 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 			<div className="row-main">
 				<div className="row-title-line">
 					<span className="row-title">{title}</span>
-					<span className={`badge ${checked ? "green" : ""}`}>{checked ? "已开启" : "已关闭"}</span>
+					<span className={`badge ${checked ? "green" : ""}`}>{checked ? t("settings.collab.enabledBadge") : t("settings.collab.disabledBadge")}</span>
 				</div>
 				<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
 					{desc}
@@ -86,26 +88,26 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 		<div className="settings-panel collab-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">协作</h2>
-					<span className="settings-tok">子代理 · 对话间交流</span>
+					<h2 className="settings-title">{t("settings.collab.title")}</h2>
+					<span className="settings-tok">{t("settings.collab.subtitle")}</span>
 				</div>
 			</header>
 
 			{depthSectionVisible(subagentMaxDepth, query, matches) && (
 				<section className="settings-group">
 					<div className="settings-group-head">
-						<span className="settings-group-title">子代理</span>
+						<span className="settings-group-title">{t("settings.collab.subagentGroup")}</span>
 						<span className="settings-group-meta">spawn_subagent / cancel_subagent / list_subagents / wait_subagent</span>
 					</div>
 					<div className="settings-rows">
 						<div className="settings-row" data-collab-row="subagent-depth">
 							<div className="row-main">
 								<div className="row-title-line">
-									<span className="row-title">子代理嵌套深度上限</span>
-									<span className="badge accent">深度 {subagentMaxDepth}</span>
+									<span className="row-title">{t("settings.collab.depthTitle")}</span>
+									<span className="badge accent">{t("settings.collab.depthBadge", { depth: subagentMaxDepth })}</span>
 								</div>
 								<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
-									主对话可以派发子代理，子代理也可以继续派发下级子代理，最多嵌套到这一层。设为 0 表示禁止派发子代理。默认 3，修改后下一轮对话生效。
+									{t("settings.collab.depthDesc")}
 								</div>
 								<div className="faint mono" style={{ fontSize: 11.5, marginTop: 4 }}>
 									{depthChain}
@@ -116,7 +118,7 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 									<button
 										type="button"
 										className="icon-btn sm"
-										aria-label="减少嵌套深度"
+										aria-label={t("settings.collab.ariaDecreaseDepth")}
 										disabled={subagentMaxDepth <= 0}
 										onClick={() => onSubagentMaxDepthChange(clampDepth(subagentMaxDepth - 1))}
 									>
@@ -129,13 +131,13 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 										max={MAX_DEPTH}
 										step={1}
 										value={subagentMaxDepth}
-										aria-label="子代理嵌套深度上限"
+										aria-label={t("settings.collab.depthTitle")}
 										onChange={(e) => onSubagentMaxDepthChange(clampDepth(Number(e.target.value)))}
 									/>
 									<button
 										type="button"
 										className="icon-btn sm"
-										aria-label="增加嵌套深度"
+										aria-label={t("settings.collab.ariaIncreaseDepth")}
 										disabled={subagentMaxDepth >= MAX_DEPTH}
 										onClick={() => onSubagentMaxDepthChange(clampDepth(subagentMaxDepth + 1))}
 									>
@@ -144,15 +146,15 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 								</div>
 							</div>
 						</div>
-						{matches("子代理最大步数", "步数上限", "maxSteps", "subagentMaxSteps") && (
+						{matches(...t("settings.searchKw.collabMaxSteps").split(","), "maxSteps", "subagentMaxSteps") && (
 						<div className="settings-row" data-collab-row="subagent-max-steps">
 							<div className="row-main">
 								<div className="row-title">
-									<span>子代理最大步数</span>
-									<span className="badge accent">{subagentMaxSteps === 0 ? "不限" : subagentMaxSteps}</span>
+									<span>{t("settings.collab.maxStepsTitle")}</span>
+									<span className="badge accent">{subagentMaxSteps === 0 ? t("settings.collab.unlimited") : subagentMaxSteps}</span>
 								</div>
 								<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
-									限制单个子代理一次运行中的工具调用轮数，达到上限会被截停。默认 0 表示不限步数，让子代理自己跑完并输出结论。
+									{t("settings.collab.maxStepsDesc")}
 								</div>
 							</div>
 							<div className="row-side">
@@ -164,7 +166,7 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 									className="input"
 									style={{ width: 110 }}
 									value={subagentMaxSteps}
-									aria-label="子代理最大步数"
+									aria-label={t("settings.collab.maxStepsTitle")}
 									onChange={(e) => {
 										const n = Math.round(Number(e.target.value));
 										onSubagentMaxStepsChange(Number.isFinite(n) ? Math.max(0, Math.min(10000, n)) : 0);
@@ -173,11 +175,11 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 							</div>
 						</div>
 					)}
-					{matches("自动继续", "后台子代理", "通知", "subagent", "background", "auto") &&
+					{matches(...t("settings.searchKw.collabAuto").split(","), "subagent", "background", "auto") &&
 							toggleRow(
 								"subagent-auto",
-								"后台子代理完成后自动继续主对话",
-								"后台子代理（background: true）结束时，把结果投入当前对话并自动发起一轮对话，让主代理据此继续推进或向用户汇报。关闭后只在输入框上方提示「待处理通知」，点击「继续对话」才会交给主代理。",
+								t("settings.collab.autoContinueTitle"),
+								t("settings.collab.autoContinueDesc"),
 								subagentAutoContinue,
 								onSubagentAutoContinueChange,
 							)}
@@ -185,45 +187,45 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 				</section>
 			)}
 
-			{matches("对话间", "跨工作区", "对话回复", "link", "conversation", "workspace", "自动继续", "通知") && (
+			{matches(...t("settings.searchKw.collabLinks").split(","), "link", "conversation", "workspace") && (
 				<section className="settings-group">
 					<div className="settings-group-head">
-						<span className="settings-group-title">对话间交流</span>
+						<span className="settings-group-title">{t("settings.collab.linkGroupTitle")}</span>
 						<span className="settings-group-meta">list_conversations / read_conversation / send_to_conversation / start_conversation / reply_to_conversation</span>
 					</div>
 					<div className="settings-rows">
 						{toggleRow(
 							"link-cross",
-							"允许跨工作区对话交流",
-							"关闭时，代理只能发现并联系同一工作区内的对话；开启后，list_conversations / read_conversation / send_to_conversation / start_conversation 可以跨项目（包括远程 SSH 项目）使用。无论开关如何，每封来信都会以「对话来信」的形式显示在目标对话里，用户始终可见。",
+							t("settings.collab.linkCrossTitle"),
+							t("settings.collab.linkCrossDesc"),
 							linkCrossWorkspace,
 							onLinkCrossWorkspaceChange,
 						)}
 						{toggleRow(
 							"link-auto",
-							"收到其他对话主动来信后自动继续对话",
-							"其他对话主动发来的新消息（send_to_conversation 等）进入当前对话后，开启时会作为一轮对话让本对话处理；关闭时排队等待或手动处理。不影响自己提问收到的回信（见下一项）。",
+							t("settings.collab.linkAutoTitle"),
+							t("settings.collab.linkAutoDesc"),
 							linkAutoContinue,
 							onLinkAutoContinueChange,
 						)}
 						{toggleRow(
 							"link-reply-auto",
-							"收到我问出的问题回信后自动继续对话",
-							"本对话发问（含 wait:false 或等待超时/中止后）收到的配对回信进入收件箱时，开启即自动唤醒本对话消化答案（默认开启）；关闭时只保留未读提示，手动点击「继续对话」投递。",
+							t("settings.collab.linkReplyAutoTitle"),
+							t("settings.collab.linkReplyAutoDesc"),
 							linkReplyAutoContinue,
 							onLinkReplyAutoContinueChange,
 						)}
 						{toggleRow(
 							"link-interrupt",
-							"允许对话来信打断正在运行的回合",
-							"开启时，其他对话的提问会插到当前回合的下一步（你正在干活也能立刻看到并作答），回信也会直接注入你的回合，不必等整轮跑完；关闭后所有来信一律排队，等当前回合结束再处理（更安静，但对方要等）。",
+							t("settings.collab.linkInterruptTitle"),
+							t("settings.collab.linkInterruptDesc"),
 							linkInterrupt,
 							onLinkInterruptChange,
 						)}
 						{toggleRow(
 							"link-progress",
-							"把对方正在做的步骤回传给我",
-							"开启后，当别的对话因为我发出的提问而在干活时，每 8 秒（每封信最多 5 条）回传一行「↳ 正在做：<工具>」的进展播报，不必干等；属于单向通知，不需要回复。默认关闭，避免刷屏。",
+							t("settings.collab.linkProgressTitle"),
+							t("settings.collab.linkProgressDesc"),
 							linkProgress,
 							onLinkProgressChange,
 						)}
@@ -237,6 +239,6 @@ export function CollaborationPanel(props: CollaborationPanelProps) {
 function depthSectionVisible(maxDepth: number, query: string, matches: (...texts: string[]) => boolean): boolean {
 	return (
 		maxDepth >= 0 &&
-		(matches("子代理", "嵌套", "深度", "subagent", "depth", "spawn", "步数", "maxSteps") || query.trim().length === 0)
+		(matches(...t("settings.searchKw.collabDepth").split(","), "subagent", "depth", "spawn", "maxSteps") || query.trim().length === 0)
 	);
 }

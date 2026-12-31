@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { statusLabel, statusTone, agentTone } from "./acp-format";
+import { useI18n } from "../../i18n";
 
 export type AcpIconName =
 	| "close"
@@ -153,7 +154,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 export function CopyButton({
 	text,
-	label = "复制",
+	label,
 	title,
 	className = "",
 	iconOnly = false,
@@ -164,6 +165,8 @@ export function CopyButton({
 	className?: string;
 	iconOnly?: boolean;
 }) {
+	const { t } = useI18n();
+	const resolvedLabel = label ?? t("acp.common.copy");
 	const [copied, setCopied] = useState(false);
 	const timer = useRef<number | null>(null);
 	useEffect(
@@ -180,11 +183,11 @@ export function CopyButton({
 		if (timer.current !== null) window.clearTimeout(timer.current);
 		timer.current = window.setTimeout(() => setCopied(false), 1400);
 	};
-	const accessible = title ?? label;
+	const accessible = title ?? resolvedLabel;
 	return (
 		<button type="button" className={`acpv-copy${className ? ` ${className}` : ""}`} title={accessible} aria-label={accessible} onClick={(event) => void onClick(event)}>
 			<AcpIcon name={copied ? "check" : "copy"} size={12} />
-			{!iconOnly && <span>{copied ? "已复制" : label}</span>}
+			{!iconOnly && <span>{copied ? t("acp.common.copied") : resolvedLabel}</span>}
 		</button>
 	);
 }

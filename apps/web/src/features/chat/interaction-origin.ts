@@ -1,4 +1,5 @@
 import type { InteractionView } from "@app/protocol";
+import { t } from "../../i18n";
 
 /**
  * Cross-client bookkeeping for pending interactions (`question` / approval).
@@ -29,11 +30,11 @@ export function isLocalInteractionAnswer(id: string): boolean {
 /** Toast text for a resolved interaction this window did not answer. */
 export function resolvedElsewhereNotice(interaction: Pick<InteractionView, "kind" | "status">): string {
 	if (interaction.kind === "approval") {
-		if (interaction.status === "approved") return "该审批已在其他端被批准";
-		if (interaction.status === "denied") return "该审批已在其他端被拒绝";
-		return "该审批已在其他端被取消";
+		if (interaction.status === "approved") return t("chat.resolved.approved");
+		if (interaction.status === "denied") return t("chat.resolved.denied");
+		return t("chat.resolved.approvalCancelled");
 	}
-	if (interaction.status === "answered") return "该问卷已在其他端被回答";
-	if (interaction.status === "cancelled") return "该问卷已在其他端被取消";
-	return "该问卷已在其他端处理";
+	if (interaction.status === "answered") return t("chat.resolved.answered");
+	if (interaction.status === "cancelled") return t("chat.resolved.questionCancelled");
+	return t("chat.resolved.other");
 }

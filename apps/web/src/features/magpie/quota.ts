@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { MagpieQuotaCard } from "@app/protocol";
 import { api, errorText } from "../../api";
+import { t } from "../../i18n";
 
 /** How long a reading stays fresh before the next consumer re-reads it. */
 const STALE_MS = 60_000;
@@ -164,21 +165,33 @@ export function formatResetTime(iso: string | null): string | null {
 export function quotaTooltip(quota: ProviderQuota): string {
 	const lines: string[] = [];
 	if (quota.balances.length > 0) {
-		lines.push(`剩余余额：${quota.balances.join(" / ")}`);
+		lines.push(t("quota.balanceRemaining", { balances: quota.balances.join(" / ") }));
 	}
 	if (quota.avgRemaining !== null && quota.window) {
-		lines.push(`${quota.perAccount.length} 个账号平均剩余 ${quota.avgRemaining.toFixed(1)}%（窗口：${quota.window}）`);
+		lines.push(
+			t("quota.avgRemaining", {
+				count: quota.perAccount.length,
+				percent: quota.avgRemaining.toFixed(1),
+				window: quota.window,
+			}),
+		);
 	}
-	lines.push("—— 各账号明细 ——");
+	lines.push(t("quota.perAccountHeader"));
 	const items = quota.perAccount.length > 0 ? [...quota.perAccount].sort((a, b) => b.remaining - a.remaining) : quota.slices;
 	for (const slice of items) {
 		const reset = formatResetTime(slice.resetsAt);
 		const who = slice.user ? `${slice.user} · ` : "";
 		lines.push(
-			`${who}${slice.window} 剩余 ${slice.remaining.toFixed(1)}%${slice.display ? ` (${slice.display})` : ""}${reset ? ` · ${reset} 重置` : ""}`,
+			t("quota.sliceLine", {
+				who,
+				window: slice.window,
+				percent: slice.remaining.toFixed(1),
+				display: slice.display ? ` (${slice.display})` : "",
+				reset: reset ? t("quota.resetSuffix", { time: reset }) : "",
+			}),
 		);
 	}
-	for (const error of quota.errors) lines.push(`读取失败：${error}`);
+	for (const error of quota.errors) lines.push(t("quota.readFailed", { error }));
 	return lines.join("\n");
 }
 

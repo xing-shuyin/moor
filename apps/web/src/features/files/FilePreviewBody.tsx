@@ -4,6 +4,7 @@ import { highlightCode, isHtmlPath, isMarkdownPath } from "../../markdown";
 import { Icon } from "../../components/Icon";
 import { formatBytes } from "../../format";
 import { MarkdownBody } from "../chat/MarkdownBody";
+import { useI18n } from "../../i18n";
 
 export type PreviewMode = "preview" | "code" | "edit";
 
@@ -73,6 +74,7 @@ export interface FilePreviewBodyProps {
 
 /** Renders a file according to its kind: markdown, sandboxed HTML, highlighted code, image with zoom, or binary placeholder. */
 export function FilePreviewBody({ file, path, mode, draft, onDraftChange, selection }: FilePreviewBodyProps) {
+	const { t } = useI18n();
 	const [zoom, setZoom] = useState(1);
 	const isText = file.kind === "text";
 	const content = isText ? (file.content ?? "") : "";
@@ -116,13 +118,13 @@ export function FilePreviewBody({ file, path, mode, draft, onDraftChange, select
 			<div className="files-image-wrap">
 				<img src={file.dataUrl} alt={path} style={{ transform: `scale(${zoom})` }} />
 				<div className="image-zoom-bar">
-					<button type="button" className="icon-btn sm" title="缩小" onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.25) * 100) / 100))}>
+					<button type="button" className="icon-btn sm" title={t("files.preview.zoomOut")} onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.25) * 100) / 100))}>
 						<Icon name="zoom-out" size={13} />
 					</button>
-					<button type="button" className="btn sm ghost" title="重置缩放" onClick={() => setZoom(1)}>
+					<button type="button" className="btn sm ghost" title={t("files.preview.resetZoom")} onClick={() => setZoom(1)}>
 						{Math.round(zoom * 100)}%
 					</button>
-					<button type="button" className="icon-btn sm" title="放大" onClick={() => setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}>
+					<button type="button" className="icon-btn sm" title={t("files.preview.zoomIn")} onClick={() => setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}>
 						<Icon name="zoom-in" size={13} />
 					</button>
 				</div>
@@ -134,7 +136,7 @@ export function FilePreviewBody({ file, path, mode, draft, onDraftChange, select
 		return (
 			<div className="files-placeholder">
 				<Icon name="file" size={26} />
-				<span>二进制文件（{formatBytes(file.size)}），不支持预览</span>
+				<span>{t("files.preview.binaryUnsupported", { size: formatBytes(file.size) })}</span>
 			</div>
 		);
 	}
@@ -167,7 +169,7 @@ export function FilePreviewBody({ file, path, mode, draft, onDraftChange, select
 	if (selection) {
 		return (
 			<div className="code-view code-selectable">
-				<div className="code-lines" role="listbox" aria-multiselectable="true" aria-label={`${path} 源码（可选中行）`}>
+				<div className="code-lines" role="listbox" aria-multiselectable="true" aria-label={t("files.preview.sourceListboxAria", { path })}>
 					{Array.from({ length: lineCount }, (_, index) => {
 						const line = index + 1;
 						const selected = selection.selected.has(line);
@@ -178,7 +180,7 @@ export function FilePreviewBody({ file, path, mode, draft, onDraftChange, select
 								data-line={line}
 								role="option"
 								aria-selected={selected}
-								title={`第 ${line} 行 · 点击${selected ? "取消选中" : "选中"}，按住拖动可多选，Shift+点击连选`}
+								title={t(selected ? "files.preview.lineTipDeselect" : "files.preview.lineTipSelect", { line: String(line) })}
 								onMouseDown={(event) => {
 									if (event.button !== 0) return;
 									event.preventDefault();

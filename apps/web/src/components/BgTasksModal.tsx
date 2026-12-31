@@ -4,13 +4,7 @@ import { api, errorText } from "../api";
 import { formatDuration } from "../format";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
-
-const STATUS_LABEL: Record<BgTaskInfo["status"], string> = {
-	running: "运行中",
-	exited: "已退出",
-	failed: "失败",
-	stopped: "已停止",
-};
+import { useI18n } from "../i18n";
 
 function elapsedLabel(startedAt: number, now: number): string {
 	const ms = Math.max(0, now - startedAt);
@@ -30,6 +24,13 @@ export interface BgTasksModalProps {
  * elapsed time, workspace, pid, stop action and expandable output tail.
  */
 export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) {
+	const { t, formatTime, locale } = useI18n();
+	const statusLabels: Record<BgTaskInfo["status"], string> = {
+		running: t("shell.bg.status.running"),
+		exited: t("shell.bg.status.exited"),
+		failed: t("shell.bg.status.failed"),
+		stopped: t("shell.bg.status.stopped"),
+	};
 	const [tasks, setTasks] = useState<BgTaskInfo[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 				if (!cancelled) {
 					setOutputs((prev) => ({
 						...prev,
-						[expandedId]: { taskId: expandedId, status: "failed", output: `读取输出失败：${errorText(err)}` },
+						[expandedId]: { taskId: expandedId, status: "failed", output: t("shell.bg.readOutputFailed", { detail: errorText(err) }) },
 					}));
 				}
 			}
@@ -91,7 +92,7 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 			cancelled = true;
 			window.clearInterval(timer);
 		};
-	}, [expandedId, refresh]);
+	}, [locale, expandedId, refresh]);
 
 	const stopTask = async (taskId: string) => {
 		setStopping((prev) => new Set(prev).add(taskId));
@@ -100,7 +101,7 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 			await refresh(true);
 			onChanged?.();
 		} catch (err) {
-			notify(`停止后台任务失败：${errorText(err)}`, "error");
+			notify(t("shell.bg.stopFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setStopping((prev) => {
 				const next = new Set(prev);
@@ -117,7 +118,7 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 			await refresh(true);
 			onChanged?.();
 		} catch (err) {
-			notify(`清理后台任务失败：${errorText(err)}`, "error");
+			notify(t("shell.bg.clearFailed", { detail: errorText(err) }), "error");
 		}
 	};
 
@@ -130,21 +131,21 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 			size="lg"
 			title={
 				<span className="row" style={{ gap: 7 }}>
-					<Icon name="layers" size={15} /> 后台任务
+					<Icon name="layers" size={15} /> {t("shell.bg.title")}
 				</span>
 			}
 			meta={
 				tasks.length > 0
-					? `${runningCount} 个运行中${finishedCount > 0 ? ` · ${finishedCount} 个已结束` : ""}`
+					? t("shell.bg.metaSummary", { running: runningCount, finished: finishedCount > 0 ? t("shell.bg.metaFinishedPart", { count: finishedCount }) : "" })
 					: undefined
 			}
 			headExtra={
 				<button
 					type="button"
 					className="icon-btn sm"
-					data-tip="刷新"
+					data-tip={t("common.refresh")}
 					data-tip-align="end"
-					aria-label="刷新后台任务"
+					aria-label={t("shell.bg.refreshAria")}
 					onClick={() => {
 						void refresh();
 						if (expandedId) {
@@ -168,12 +169,12 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 						<span className="grow">{error}</span>
 					</div>
 				)}
-				{loading && tasks.length === 0 && <div className="settings-empty">正在读取后台任务…</div>}
+				{loading && tasks.length === 0 && <div className="settings-empty">{t("shell.bg.loading")}</div>}
 				{!loading && tasks.length === 0 && !error && (
 					<div className="bg-tasks-empty">
 						<Icon name="layers" size={22} />
-						<span>暂无后台任务</span>
-						<small>代理通过 bg_task 启动的后台进程会显示在这里，跨对话、跨项目统一管理。</small>
+						<span>{t("shell.bg.empty")}</span>
+						<small>{t("shell.bg.emptyHint")}</small>
 					</div>
 				)}
 				{tasks.length > 0 && (
@@ -199,9 +200,9 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 													{task.kind === "ssh" && <span className="badge accent">SSH</span>}
 												</span>
 												<span className="bg-task-sub">
-													<span className={`bg-task-state ${task.status}`}>{STATUS_LABEL[task.status]}</span>
+													<span className={`bg-task-state ${task.status}`}>{statusLabels[task.status]}</span>
 													{task.pid !== undefined && <span>pid {task.pid}</span>}
-													<span>{task.status === "running" ? `已运行 ${elapsedLabel(task.startedAt, now)}` : `开始于 ${new Date(task.startedAt).toLocaleTimeString()}`}</span>
+													<span>{task.status === "running" ? t("shell.bg.elapsed", { time: elapsedLabel(task.startedAt, now) }) : t("shell.bg.startedAt", { time: formatTime(task.startedAt) })}</span>
 													<span className="bg-task-id mono">{task.taskId}</span>
 												</span>
 												<span className="bg-task-cmd mono" title={task.command}>
@@ -219,7 +220,7 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 													disabled={busy}
 													onClick={() => void stopTask(task.taskId)}
 												>
-													<Icon name={busy ? "spinner" : "stop"} size={11} className={busy ? "spin" : undefined} /> 停止
+													<Icon name={busy ? "spinner" : "stop"} size={11} className={busy ? "spin" : undefined} /> {t("shell.bg.stop")}
 												</button>
 											) : null}
 										</div>
@@ -227,11 +228,11 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 									{expanded && (
 										<div className="bg-task-detail">
 											<div className="bg-task-detail-meta">
-												<span>工作区 {task.workspaceName}</span>
+												<span>{t("shell.bg.workspace", { name: task.workspaceName })}</span>
 												<span>cwd {task.cwd}</span>
 												{task.exitCode !== undefined && <span>exit {task.exitCode}</span>}
 											</div>
-											<pre className="bg-task-output">{out ? out.output || "(暂无输出)" : "正在读取输出…"}</pre>
+											<pre className="bg-task-output">{out ? out.output || t("shell.bg.noOutput") : t("shell.bg.readingOutput")}</pre>
 										</div>
 									)}
 								</div>
@@ -242,11 +243,11 @@ export function BgTasksModal({ notify, onClose, onChanged }: BgTasksModalProps) 
 			</div>
 			<div className="bg-tasks-foot">
 				<span className="faint" style={{ fontSize: 11 }}>
-					共 {tasks.length} 个任务{runningCount > 0 ? ` · ${runningCount} 个运行中` : ""}
+					{t("shell.bg.footerSummary", { total: tasks.length, running: runningCount > 0 ? t("shell.bg.footerRunningPart", { count: runningCount }) : "" })}
 				</span>
 				<span className="spacer" />
 				<button type="button" className="btn sm" disabled={finishedCount === 0} onClick={() => void clearFinished()}>
-					<Icon name="trash" size={11} /> 清理已结束
+					<Icon name="trash" size={11} /> {t("shell.bg.clearFinished")}
 				</button>
 			</div>
 		</Modal>

@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
 	GitHubCheck,
@@ -16,6 +17,7 @@ import { api, errorText } from "../../api";
 import { Dropdown } from "../../components/Dropdown";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
+import { useI18n } from "../../i18n";
 import type { ScmContext } from "./context";
 import { splitPatchByFile } from "./diff-utils";
 import { DiffView } from "./DiffView";
@@ -59,13 +61,13 @@ export interface GitHubConnectPanelProps {
 	onRecheck: () => void;
 }
 
-const CODE_HINT: Record<string, string> = {
-	gh_missing: "先安装 GitHub CLI（下面的命令可复制），装好后回来点「重新检测」，再一键登录即可。",
-	gh_not_authed: "还没登录 GitHub。点「一键登录 GitHub」：这里会给出一次性验证码，在 GitHub 输入后自动完成登录——不用去 GitHub 设置，也不用开终端敲 gh auth login。",
-	no_remote: "为仓库添加 GitHub 远端：`git remote add origin git@github.com:owner/repo.git`。",
-	unsupported_host: "当前只集成 GitHub（github.com）；其他托管平台的 PR 仍可在浏览器中查看。",
-	no_repo: "先在当前工作区执行 `git init` 并关联远端仓库。",
-	gh_error: "gh 已安装但访问仓库失败：可能是令牌权限/过期，重新登录通常可以修好；也可能是当前账号没有该仓库的访问权限。",
+const CODE_HINT_KEYS: Record<string, string> = {
+	gh_missing: "scm.gh.hintMissing",
+	gh_not_authed: "scm.gh.hintNotAuthed",
+	no_remote: "scm.gh.hintNoRemote",
+	unsupported_host: "scm.gh.hintUnsupportedHost",
+	no_repo: "scm.gh.hintNoRepo",
+	gh_error: "scm.gh.hintGhError",
 };
 
 /**
@@ -75,6 +77,7 @@ const CODE_HINT: Record<string, string> = {
  * copy the platform's install command.
  */
 export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }: GitHubConnectPanelProps) {
+	const { t, locale } = useI18n();
 	const code = ghStatus?.code ?? "";
 	const [login, setLogin] = useState<GitHubLoginStart | null>(null);
 	const [loginBusy, setLoginBusy] = useState(false);
@@ -126,7 +129,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 				if (!aliveRef.current) return;
 				if (Date.now() > expiresAt) {
 					setLogin(null);
-					setLoginError("验证码已过期，请重新点击「一键登录 GitHub」。");
+					setLoginError(t("scm.gh.codeExpired"));
 					return;
 				}
 				try {
@@ -135,7 +138,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 					});
 					if (!aliveRef.current) return;
 					if (res.status === "pending") {
-						setLoginStatus("等待你在浏览器里确认授权…");
+						setLoginStatus(t("scm.gh.waitingAuth"));
 						schedulePoll(session, expiresAt, res.intervalSec ?? intervalSec);
 						return;
 					}
@@ -147,7 +150,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 						return;
 					}
 					setLogin(null);
-					setLoginError(res.message ?? (res.status === "denied" ? "你取消了 GitHub 授权。" : "登录失败，请重试。"));
+					setLoginError(res.message ?? (res.status === "denied" ? t("scm.gh.authDenied") : t("scm.gh.loginFailed")));
 				} catch (err) {
 					if (!aliveRef.current) return;
 					setLogin(null);
@@ -155,7 +158,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 				}
 			}, Math.max(2, intervalSec) * 1000);
 		},
-		[workspaceId, onRecheck, stopPolling],
+		[workspaceId, onRecheck, stopPolling, t, locale],
 	);
 
 	const startLogin = async () => {
@@ -164,7 +167,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 		try {
 			const res = await api.post<GitHubLoginStart>(`/api/workspaces/${workspaceId}/github/login/start`, {});
 			setLogin(res);
-			setLoginStatus("等待你在浏览器里确认授权…");
+			setLoginStatus(t("scm.gh.waitingAuth"));
 			copy(res.userCode, "code");
 			schedulePoll(res, Date.now() + res.expiresInSec * 1000, res.intervalSec);
 		} catch (err) {
@@ -177,42 +180,42 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 	return (
 		<div className="git-gh-panel">
 			<Icon name="git" size={26} />
-			<strong style={{ fontSize: 13 }}>GitHub 集成未连接</strong>
-			<span className="git-gh-reason">{loading ? "正在检测 gh 与远端仓库…" : (ghStatus?.reason ?? "尚未检测")}</span>
-			{code && CODE_HINT[code] && !login && <span className="faint git-gh-hint">{CODE_HINT[code]}</span>}
+			<strong style={{ fontSize: 13 }}>{t("scm.gh.notConnected")}</strong>
+			<span className="git-gh-reason">{loading ? t("scm.gh.probing") : (ghStatus?.reason ?? t("scm.gh.notChecked"))}</span>
+			{code && CODE_HINT_KEYS[code] && !login && <span className="faint git-gh-hint">{t((CODE_HINT_KEYS[code]) as MessageKey)}</span>}
 
 			{login ? (
 				<div className="git-gh-login">
 					<div className="git-gh-login-step">
 						<span className="git-gh-step-num">1</span>
 						<span>
-							打开 <span className="mono">github.com/login/device</span>
+							{t("scm.gh.openAuthStep")} <span className="mono">github.com/login/device</span>
 						</span>
 						<button
 							type="button"
 							className="btn sm"
 							onClick={() => window.open(login.verificationUri, "_blank", "noopener,noreferrer")}
 						>
-							<Icon name="external" size={12} /> 打开授权页
+							<Icon name="external" size={12} /> {t("scm.gh.openAuthPage")}
 						</button>
 					</div>
 					<div className="git-gh-login-step">
 						<span className="git-gh-step-num">2</span>
-						<span>输入一次性验证码</span>
+						<span>{t("scm.gh.enterCode")}</span>
 						<button
 							type="button"
 							className="git-gh-user-code mono"
-							data-tip="点击复制验证码"
-							aria-label="复制验证码"
+							data-tip={t("scm.gh.clickCopyCode")}
+							aria-label={t("scm.gh.copyCodeAria")}
 							onClick={() => copy(login.userCode, "code")}
 						>
 							{login.userCode}
 						</button>
 						<button type="button" className="btn sm ghost" onClick={() => copy(login.userCode, "code")}>
-							<Icon name={copied === "code" ? "check" : "copy"} size={12} /> {copied === "code" ? "已复制" : "复制"}
+							<Icon name={copied === "code" ? "check" : "copy"} size={12} /> {copied === "code" ? t("scm.common.copied") : t("scm.common.copy")}
 						</button>
 					</div>
-					<span className="faint git-gh-hint">{loginStatus || "等待你在浏览器里确认授权…"}（自动检测，无需刷新）</span>
+					<span className="faint git-gh-hint">{loginStatus || t("scm.gh.waitingAuth")}{t("scm.gh.autoDetectHint")}</span>
 					<button
 						type="button"
 						className="btn sm ghost"
@@ -221,7 +224,7 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 							setLogin(null);
 						}}
 					>
-						取消登录
+						{t("scm.gh.cancelLogin")}
 					</button>
 				</div>
 			) : (
@@ -230,16 +233,16 @@ export function GitHubConnectPanel({ workspaceId, ghStatus, loading, onRecheck }
 						{(code === "gh_not_authed" || code === "gh_error") && (
 							<button type="button" className="btn sm primary" disabled={loginBusy} onClick={() => void startLogin()}>
 								<Icon name="git" size={12} />{" "}
-								{loginBusy ? "正在请求验证码…" : code === "gh_error" ? "重新登录 GitHub" : "一键登录 GitHub"}
+								{loginBusy ? t("scm.gh.requestingCode") : code === "gh_error" ? t("scm.gh.reloginGitHub") : t("scm.gh.loginGitHub")}
 							</button>
 						)}
 						{code === "gh_missing" && ghStatus?.installCommand && (
 							<button type="button" className="btn sm" onClick={() => copy(ghStatus.installCommand!, "install")}>
-								<Icon name={copied === "install" ? "check" : "copy"} size={12} /> {copied === "install" ? "已复制安装命令" : "复制安装命令"}
+								<Icon name={copied === "install" ? "check" : "copy"} size={12} /> {copied === "install" ? t("scm.gh.copiedInstall") : t("scm.gh.copyInstall")}
 							</button>
 						)}
 						<button type="button" className="btn sm" disabled={loading} onClick={onRecheck}>
-							<Icon name="refresh" size={12} /> 重新检测
+							<Icon name="refresh" size={12} /> {t("scm.gh.recheck")}
 						</button>
 					</div>
 					{code === "gh_missing" && ghStatus?.installCommand && (
@@ -284,6 +287,7 @@ function CommentItem({
 	onReply?: (comment: GitHubComment, body: string) => Promise<void>;
 	replyBusy?: boolean;
 }) {
+	const { t } = useI18n();
 	const [replyOpen, setReplyOpen] = useState(false);
 	const [replyBody, setReplyBody] = useState("");
 	const reactions = useMemo(() => comment.reactions ?? [], [comment.reactions]);
@@ -293,11 +297,11 @@ function CommentItem({
 				<span className="gh-avatar" aria-hidden="true">
 					{(comment.author || "?").slice(0, 1).toUpperCase()}
 				</span>
-				<strong className="gh-comment-author">{comment.author || "未知"}</strong>
+				<strong className="gh-comment-author">{comment.author || t("scm.common.unknown")}</strong>
 				<span className="faint">{relativeTime(comment.createdAt)}</span>
 				<span className="spacer" />
 				{comment.url && (
-					<a className="icon-btn sm" href={comment.url} target="_blank" rel="noreferrer" data-tip="在 GitHub 打开" aria-label="在 GitHub 打开评论">
+					<a className="icon-btn sm" href={comment.url} target="_blank" rel="noreferrer" data-tip={t("scm.common.openInGitHub")} aria-label={t("scm.common.openCommentInGitHub")}>
 						<Icon name="external" size={12} />
 					</a>
 				)}
@@ -309,7 +313,7 @@ function CommentItem({
 						key={r.content}
 						type="button"
 						className={`gh-reaction ${r.viewerHasReacted ? "active" : ""}`}
-						data-tip={`${reactionLabel(r.content)}（${r.count}）`}
+						data-tip={t("scm.pr.reactionCountTip", { label: reactionLabel(r.content), count: r.count })}
 						onClick={() => onReaction(comment, r.content, r.viewerHasReacted)}
 					>
 						<span aria-hidden="true">{reactionEmoji(r.content)}</span>
@@ -320,7 +324,7 @@ function CommentItem({
 					variant="icon"
 					align="left"
 					direction="down"
-					title="添加表情反应"
+					title={t("scm.pr.addReaction")}
 					className="icon-btn sm"
 					trigger={<span className="gh-reaction-add" aria-hidden="true">＋</span>}
 				>
@@ -345,7 +349,7 @@ function CommentItem({
 					)}
 				</Dropdown>
 				{onReply && comment.databaseId && (
-					<button type="button" className="icon-btn sm" data-tip="回复" aria-label="回复此评论" onClick={() => setReplyOpen((v) => !v)}>
+					<button type="button" className="icon-btn sm" data-tip={t("scm.pr.replyTip")} aria-label={t("scm.pr.replyCommentAria")} onClick={() => setReplyOpen((v) => !v)}>
 						<Icon name="chat" size={12} />
 					</button>
 				)}
@@ -357,11 +361,11 @@ function CommentItem({
 						style={{ minHeight: 52, fontSize: 12 }}
 						value={replyBody}
 						onChange={(e) => setReplyBody(e.target.value)}
-						placeholder="回复这条评审意见…"
+						placeholder={t("scm.pr.replyPlaceholder")}
 					/>
 					<div className="row" style={{ gap: 6 }}>
 						<button type="button" className="btn sm ghost" onClick={() => setReplyOpen(false)}>
-							取消
+							{t("scm.common.cancel")}
 						</button>
 						<span className="spacer" />
 						<button
@@ -377,7 +381,7 @@ function CommentItem({
 								});
 							}}
 						>
-							{replyBusy ? "发送中…" : "回复"}
+							{replyBusy ? t("scm.issues.sending") : t("scm.pr.replyAction")}
 						</button>
 					</div>
 				</div>
@@ -397,6 +401,7 @@ export function ReviewTab({
 	initialComposerOpen,
 	onInitialComposerConsumed,
 }: ReviewTabProps) {
+	const { t } = useI18n();
 	const { workspaceId, notify } = ctx;
 	const available = Boolean(ghStatus?.available);
 	const [stateFilter, setStateFilter] = useState<"open" | "closed" | "all">("open");
@@ -547,7 +552,7 @@ export function ReviewTab({
 					body: body.trim() || undefined,
 					draft,
 				});
-				notify(`已创建 PR #${created.number}`, "ok");
+				notify(t("scm.pr.createdPr", { number: created.number }), "ok");
 				setComposerOpen(false);
 				setBody("");
 				setDraft(false);
@@ -561,20 +566,20 @@ export function ReviewTab({
 	const toggleState = (kind: "close" | "reopen" | "ready") =>
 		void act(kind, async () => {
 			await api.post(`/api/workspaces/${workspaceId}/github/pulls/${detail?.number}/${kind}`, {});
-			notify(kind === "close" ? "已关闭 PR" : kind === "reopen" ? "已重新打开 PR" : "已标记为可评审", "ok");
+			notify(kind === "close" ? t("scm.pr.closedPrNotify") : kind === "reopen" ? t("scm.pr.reopenedPrNotify") : t("scm.pr.markedReadyNotify"), "ok");
 		});
 
 	const merge = (method: string, auto: boolean, removeBranch: boolean) => {
 		if (!detail) return;
 		const label = MERGE_METHOD_LABEL[method] ?? method;
-		if (!auto && !window.confirm(`确定以「${label}」合并 PR #${detail.number}？`)) return;
+		if (!auto && !window.confirm(t("scm.pr.confirmMerge", { label, number: detail.number }))) return;
 		void act("merge", async () => {
 			await api.post(`/api/workspaces/${workspaceId}/github/pulls/${detail.number}/merge`, {
 				method,
 				auto,
 				deleteBranch: removeBranch,
 			});
-			notify(auto ? "已启用自动合并" : "已合并 PR", "ok");
+			notify(auto ? t("scm.pr.autoMergeEnabled") : t("scm.pr.mergedPrNotify"), "ok");
 		});
 	};
 
@@ -582,7 +587,7 @@ export function ReviewTab({
 		if (!detail) return;
 		void act("disable-auto", async () => {
 			await api.post(`/api/workspaces/${workspaceId}/github/pulls/${detail.number}/auto-merge/disable`, {});
-			notify("已取消自动合并", "ok");
+			notify(t("scm.pr.autoMergeDisabled"), "ok");
 		});
 	};
 
@@ -590,7 +595,7 @@ export function ReviewTab({
 		if (!detail) return;
 		void act("review", async () => {
 			await api.post(`/api/workspaces/${workspaceId}/github/pulls/${detail.number}/review`, { event, body: text.trim() || undefined });
-			notify(event === "approve" ? "已批准 PR" : event === "request_changes" ? "已要求修改" : "已提交评审", "ok");
+			notify(event === "approve" ? t("scm.pr.approvedPrNotify") : event === "request_changes" ? t("scm.pr.requestedChangesNotify") : t("scm.pr.submittedReviewNotify"), "ok");
 			setReviewOpen(false);
 			setReviewBody("");
 		});
@@ -602,7 +607,7 @@ export function ReviewTab({
 		void act("comment", async () => {
 			await api.post(`/api/workspaces/${workspaceId}/github/pulls/${detail.number}/comments`, { body: text });
 			setCommentBody("");
-			notify("已发表评论", "ok");
+			notify(t("scm.pr.commentedNotify"), "ok");
 		});
 	};
 
@@ -613,7 +618,7 @@ export function ReviewTab({
 				commentId: threadComment.databaseId,
 				body: text,
 			});
-			notify("已回复评论", "ok");
+			notify(t("scm.pr.repliedNotify"), "ok");
 		});
 	};
 
@@ -647,7 +652,7 @@ export function ReviewTab({
 	const openCheckLog = async (check: GitHubCheck) => {
 		if (!check.link) return;
 		setCheckLogLoading(true);
-		setCheckLog({ available: false, link: check.link, log: "", message: "正在读取日志…" });
+		setCheckLog({ available: false, link: check.link, log: "", message: t("scm.pr.readingLog") });
 		try {
 			const res = await api.post<GitHubCheckLog>(`/api/workspaces/${workspaceId}/github/checks/log`, { link: check.link });
 			setCheckLog(res);
@@ -699,25 +704,25 @@ export function ReviewTab({
 				<div className="git-review-head">
 					<Icon name="globe" size={13} />
 					{ghStatus?.repo && (
-						<a className="mono git-review-repo" href={ghStatus.repo.url} target="_blank" rel="noreferrer" data-tip="在 GitHub 打开仓库">
+						<a className="mono git-review-repo" href={ghStatus.repo.url} target="_blank" rel="noreferrer" data-tip={t("scm.pr.openRepoOnGitHub")}>
 							{ghStatus.repo.nameWithOwner}
 						</a>
 					)}
 					{ghStatus?.login && <span className="faint" style={{ fontSize: 11 }}>@{ghStatus.login}</span>}
 					<span className="spacer" />
-					<button type="button" className="icon-btn sm" data-tip="刷新 PR 列表" aria-label="刷新 PR 列表" onClick={() => setTick((t) => t + 1)}>
+					<button type="button" className="icon-btn sm" data-tip={t("scm.pr.refreshPrList")} aria-label={t("scm.pr.refreshPrList")} onClick={() => setTick((t) => t + 1)}>
 						<Icon name="refresh" size={12} />
 					</button>
 				</div>
 				<div className="git-review-toolbar">
 					{(["open", "closed", "all"] as const).map((s) => (
 						<button key={s} type="button" className={`btn sm ${stateFilter === s ? "primary" : "ghost"}`} onClick={() => setStateFilter(s)}>
-							{s === "open" ? "开放" : s === "closed" ? "已关闭" : "全部"}
+							{s === "open" ? t("scm.common.stateOpen") : s === "closed" ? t("scm.common.stateClosed") : t("scm.common.allStates")}
 						</button>
 					))}
 					<span className="spacer" />
-					<button type="button" className="btn sm primary" data-tip="从当前分支创建 PR" onClick={() => setComposerOpen((v) => !v)}>
-						<Icon name="plus" size={12} /> 新建 PR
+					<button type="button" className="btn sm primary" data-tip={t("scm.pr.newPrTip")} onClick={() => setComposerOpen((v) => !v)}>
+						<Icon name="plus" size={12} /> {t("scm.pr.newPr")}
 					</button>
 				</div>
 				<form
@@ -732,9 +737,9 @@ export function ReviewTab({
 						style={{ height: 26, fontSize: 12 }}
 						value={searchInput}
 						onChange={(e) => setSearchInput(e.target.value)}
-						placeholder="搜索 PR（标题/编号/作者）…"
+						placeholder={t("scm.pr.searchPrPlaceholder")}
 					/>
-					<button type="submit" className="btn sm">搜索</button>
+					<button type="submit" className="btn sm">{t("scm.common.search")}</button>
 					{search && (
 						<button
 							type="button"
@@ -744,7 +749,7 @@ export function ReviewTab({
 								setSearch("");
 							}}
 						>
-							清除
+							{t("scm.common.clear")}
 						</button>
 					)}
 				</form>
@@ -752,39 +757,39 @@ export function ReviewTab({
 				{composerOpen && (
 					<div className="git-pr-composer">
 						<div className="git-pr-composer-row">
-							<label>合并到</label>
+							<label>{t("scm.pr.mergeInto")}</label>
 							<select className="input" value={base} onChange={(e) => setBase(e.target.value)}>
-								<option value="">选择目标分支…</option>
+								<option value="">{t("scm.pr.selectBaseBranch")}</option>
 								{baseChoices.map((b) => (
 									<option key={b} value={b}>{b}</option>
 								))}
 							</select>
 						</div>
 						<div className="git-pr-composer-row">
-							<label>来源分支</label>
+							<label>{t("scm.pr.headBranch")}</label>
 							<select className="input" value={head} onChange={(e) => setHead(e.target.value)}>
-								<option value="">选择来源分支…</option>
+								<option value="">{t("scm.pr.selectHeadBranch")}</option>
 								{Array.from(new Set([status.branch, ...ctx.branchNames].filter(Boolean))).map((b) => (
 									<option key={b} value={b}>{b}</option>
 								))}
 							</select>
 						</div>
-						<input className="input" placeholder="PR 标题" value={title} onChange={(e) => setTitle(e.target.value)} />
+						<input className="input" placeholder={t("scm.pr.titlePlaceholder")} value={title} onChange={(e) => setTitle(e.target.value)} />
 						<textarea
 							className="input"
 							style={{ minHeight: 60, fontSize: 12 }}
-							placeholder="描述（可选）"
+							placeholder={t("scm.issues.descOptional")}
 							value={body}
 							onChange={(e) => setBody(e.target.value)}
 						/>
 						<div className="row" style={{ gap: 8 }}>
 							<label className="row" style={{ gap: 5, fontSize: 11.5 }}>
 								<input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
-								创建为草稿
+								{t("scm.pr.createAsDraft")}
 							</label>
 							<span className="spacer" />
 							<button type="button" className="btn sm ghost" onClick={() => setComposerOpen(false)}>
-								取消
+								{t("scm.common.cancel")}
 							</button>
 							<button
 								type="button"
@@ -792,7 +797,7 @@ export function ReviewTab({
 								disabled={!base || !head || base === head || !title.trim() || busy === "create-pr"}
 								onClick={createPull}
 							>
-								{busy === "create-pr" ? "创建中…" : draft ? "创建草稿 PR" : "创建 PR"}
+								{busy === "create-pr" ? t("scm.issues.creating") : draft ? t("scm.pr.createDraftPr") : t("scm.workbench.createPrShort")}
 							</button>
 						</div>
 					</div>
@@ -800,9 +805,9 @@ export function ReviewTab({
 
 				<div className="git-pr-list">
 					{listLoading && pulls.length === 0 ? (
-						<div className="scm-empty">正在读取 Pull Request…</div>
+						<div className="scm-empty">{t("scm.pr.loadingPrs")}</div>
 					) : pulls.length === 0 ? (
-						<div className="scm-empty">没有匹配的 Pull Request</div>
+						<div className="scm-empty">{t("scm.pr.noMatchingPrs")}</div>
 					) : (
 						pulls.map((pull) => {
 							const badge = pullStateBadge(pull);
@@ -823,7 +828,7 @@ export function ReviewTab({
 									</span>
 									<span className="commit-meta">
 										{pull.author} · {relativeTime(pull.updatedAt)}
-										{pull.checks.total > 0 ? ` · 检查 ${checkSummaryText(pull.checks)}` : ""}
+										{pull.checks.total > 0 ? t("scm.pr.checksPrefix", { summary: checkSummaryText(pull.checks) }) : ""}
 									</span>
 								</button>
 							);
@@ -834,20 +839,20 @@ export function ReviewTab({
 
 			<div className="files-preview git-pr-detail">
 				{selectedNumber === null ? (
-					<div className="files-placeholder">选择左侧 Pull Request 查看详情，或点「新建 PR」</div>
+					<div className="files-placeholder">{t("scm.pr.selectPrHint")}</div>
 				) : !detail || detail.number !== selectedNumber ? (
 					<div className="git-detail-head">
 						<div className="git-detail-head-main">
-							<GitDetailBack label="返回评审列表" onClick={backToList} />
+							<GitDetailBack label={t("scm.pr.backToReviewList")} onClick={backToList} />
 							<span className="git-detail-number mono">#{selectedNumber}</span>
-							<strong className="git-detail-title">正在读取 PR 详情…</strong>
+							<strong className="git-detail-title">{t("scm.pr.loadingPrDetail")}</strong>
 						</div>
 					</div>
 				) : (
 					<>
 						<div className="git-detail-head">
 							<div className="git-detail-head-main">
-								<GitDetailBack label="返回评审列表" onClick={backToList} />
+								<GitDetailBack label={t("scm.pr.backToReviewList")} onClick={backToList} />
 								<span className="git-detail-number mono">#{detail.number}</span>
 								<strong className="git-detail-title" title={detail.title}>
 									{detail.title}
@@ -855,14 +860,14 @@ export function ReviewTab({
 								{stateBadge && <span className={stateBadgeClass(stateBadge.tone)}>{stateBadge.label}</span>}
 								<span className="spacer" />
 								<div className="git-detail-head-actions">
-									<button type="button" className="btn sm ghost" data-tip="在浏览器打开 PR 页面" onClick={() => openInBrowser(detail.url)}>
+									<button type="button" className="btn sm ghost" data-tip={t("scm.pr.openPrPageBrowser")} onClick={() => openInBrowser(detail.url)}>
 										<Icon name="external" size={12} /> GitHub
 									</button>
 									<Dropdown
 										variant="icon"
 										align="right"
 										direction="down"
-										title="PR 操作"
+										title={t("scm.pr.prActions")}
 										className="icon-btn sm"
 										trigger={<Icon name="more" size={13} />}
 									>
@@ -873,10 +878,10 @@ export function ReviewTab({
 													className="dropdown-item"
 													onClick={() => {
 														close();
-														void navigator.clipboard?.writeText(detail.url).then(() => notify("已复制 PR 链接", "ok")).catch(() => notify("复制失败", "error"));
+														void navigator.clipboard?.writeText(detail.url).then(() => notify(t("scm.pr.copiedPrLink"), "ok")).catch(() => notify(t("scm.pr.copyFailed"), "error"));
 													}}
 												>
-													<span className="di-main">复制评审链接</span>
+													<span className="di-main">{t("scm.pr.copyReviewLink")}</span>
 												</button>
 												{detail.isDraft && (
 													<button
@@ -888,7 +893,7 @@ export function ReviewTab({
 															toggleState("ready");
 														}}
 													>
-														<span className="di-main">标记为可评审</span>
+														<span className="di-main">{t("scm.pr.markReady")}</span>
 													</button>
 												)}
 												{detail.state === "OPEN" ? (
@@ -898,10 +903,10 @@ export function ReviewTab({
 														disabled={busy === "close"}
 														onClick={() => {
 															close();
-															if (window.confirm(`关闭 PR #${detail.number}？`)) toggleState("close");
+															if (window.confirm(t("scm.pr.confirmClose", { number: detail.number }))) toggleState("close");
 														}}
 													>
-														<span className="di-main danger-text">关闭 PR</span>
+														<span className="di-main danger-text">{t("scm.pr.closePr")}</span>
 													</button>
 												) : (
 													<button
@@ -913,7 +918,7 @@ export function ReviewTab({
 															toggleState("reopen");
 														}}
 													>
-														<span className="di-main">重新打开 PR</span>
+														<span className="di-main">{t("scm.pr.reopenPr")}</span>
 													</button>
 												)}
 												<button
@@ -924,7 +929,7 @@ export function ReviewTab({
 														setTick((t) => t + 1);
 													}}
 												>
-													<span className="di-main">刷新详情</span>
+													<span className="di-main">{t("scm.pr.refreshDetail")}</span>
 												</button>
 											</>
 										)}
@@ -944,10 +949,10 @@ export function ReviewTab({
 									<Icon name="arrow-right" size={11} />
 									<span className="mono git-detail-branch">{detail.baseRefName}</span>
 								</span>
-								<span className="git-detail-delta" title={`+${detail.additions} -${detail.deletions} · ${detail.changedFiles} 个文件`}>
+								<span className="git-detail-delta" title={`+${detail.additions} -${detail.deletions} · ${t("scm.pr.filesCount", { count: detail.changedFiles })}`}>
 									<span className="git-delta-add">+{detail.additions}</span>
 									<span className="git-delta-del">-{detail.deletions}</span>
-									<span className="faint">{detail.changedFiles} 个文件</span>
+									<span className="faint">{t("scm.pr.filesCount", { count: detail.changedFiles })}</span>
 								</span>
 								<span className="git-detail-pills">
 									{detail.reviewDecision && <span className="badge blue">{reviewDecisionLabel(detail.reviewDecision)}</span>}
@@ -957,7 +962,7 @@ export function ReviewTab({
 										{checkSummaryText(detail.checks)}
 									</span>
 									{detail.viewerReview && <span className="badge accent">{viewerReviewLabel(detail.viewerReview)}</span>}
-									{detail.autoMerge?.enabled && <span className="badge blue">自动合并已开启</span>}
+									{detail.autoMerge?.enabled && <span className="badge blue">{t("scm.pr.autoMergeOnBadge")}</span>}
 								</span>
 								{blocker && <span className="git-pr-blocker">{blocker}</span>}
 							</div>
@@ -965,39 +970,39 @@ export function ReviewTab({
 
 						<div className="git-pr-actions">
 							<button type="button" className="btn sm" onClick={() => setReviewOpen((v) => !v)}>
-								<Icon name="edit" size={12} /> 评审
+								<Icon name="edit" size={12} /> {t("scm.workbench.tabReview")}
 							</button>
 							{!detail.viewerDidAuthor && detail.state === "OPEN" && detail.viewerReview !== "APPROVED" && (
 								<button
 									type="button"
 									className="btn sm"
 									disabled={busy === "review"}
-									data-tip="快速批准（可填写可选说明）"
+									data-tip={t("scm.pr.quickApproveTip")}
 									onClick={() => {
 										setReviewEvent("approve");
 										setReviewOpen(true);
 									}}
 								>
-									<Icon name="check" size={12} /> 批准
+									<Icon name="check" size={12} /> {t("scm.pr.approve")}
 								</button>
 							)}
 							{detail.autoMerge?.enabled ? (
 								<button type="button" className="btn sm" disabled={busy === "disable-auto"} onClick={disableAutoMerge}>
-									取消自动合并
+									{t("scm.pr.cancelAutoMerge")}
 								</button>
 							) : (
 								<Dropdown
 									disabled={!mergeReady || methods.length === 0 || Boolean(busy)}
-									title={mergeReady ? "合并 PR" : (blocker || "暂不能合并")}
+									title={mergeReady ? t("scm.pr.mergePr") : (blocker || t("scm.pr.cannotMergeYet"))}
 									trigger={
 										<>
-											<Icon name="git" size={12} /> {detail.state === "MERGED" ? "已合并" : "合并"}
+											<Icon name="git" size={12} /> {detail.state === "MERGED" ? t("scm.pr.stateMerged") : t("scm.pr.mergeAction")}
 										</>
 									}
 								>
 									{(close) => (
 										<>
-											<div className="dropdown-label">立即合并</div>
+											<div className="dropdown-label">{t("scm.pr.mergeNow")}</div>
 											{methods.map((method) => (
 												<button
 													key={method}
@@ -1013,7 +1018,7 @@ export function ReviewTab({
 											))}
 											{canAutoMerge && (
 												<>
-													<div className="dropdown-label">满足条件后自动合并</div>
+													<div className="dropdown-label">{t("scm.pr.autoMergeWhenReady")}</div>
 													{methods.map((method) => (
 														<button
 															key={`auto-${method}`}
@@ -1024,16 +1029,16 @@ export function ReviewTab({
 																merge(method, true, mergeDeleteBranch);
 															}}
 														>
-															<span className="di-main">自动 · {MERGE_METHOD_LABEL[method] ?? method}</span>
-															<span className="di-sub">检查与评审通过后自动合并（合并队列仓库会入队）</span>
+															<span className="di-main">{t("scm.pr.autoPrefix", { label: MERGE_METHOD_LABEL[method] ?? method })}</span>
+															<span className="di-sub">{t("scm.pr.autoMergeSub")}</span>
 														</button>
 													))}
 												</>
 											)}
-											<div className="dropdown-label">合并后</div>
+											<div className="dropdown-label">{t("scm.pr.afterMerge")}</div>
 											<label className="dropdown-item" style={{ cursor: "pointer" }} onClick={(e) => e.stopPropagation()}>
 												<input type="checkbox" checked={mergeDeleteBranch} onChange={(e) => setMergeDeleteBranch(e.target.checked)} />
-												<span className="di-main">删除分支</span>
+												<span className="di-main">{t("scm.pr.deleteBranch")}</span>
 											</label>
 										</>
 									)}
@@ -1050,21 +1055,21 @@ export function ReviewTab({
 											type="button"
 											className={`btn sm ${reviewEvent === ev ? "primary" : "ghost"}`}
 											disabled={ev !== "comment" && detail.viewerDidAuthor}
-											data-tip={ev !== "comment" && detail.viewerDidAuthor ? "不能评审自己的 PR" : undefined}
+											data-tip={ev !== "comment" && detail.viewerDidAuthor ? t("scm.pr.cannotReviewOwn") : undefined}
 											onClick={() => setReviewEvent(ev)}
 										>
-											{ev === "approve" ? "批准" : ev === "request_changes" ? "要求修改" : "评论"}
+											{ev === "approve" ? t("scm.pr.approve") : ev === "request_changes" ? t("scm.review.decisionChangesRequested") : t("scm.issues.comment")}
 										</button>
 									))}
 									<span className="spacer" />
 									<button type="button" className="btn sm ghost" onClick={() => setReviewOpen(false)}>
-										取消
+										{t("scm.common.cancel")}
 									</button>
 								</div>
 								<textarea
 									className="input"
 									style={{ minHeight: 70, fontSize: 12 }}
-									placeholder={reviewEvent === "approve" ? "批准说明（可选）" : "评审说明（必填）"}
+									placeholder={reviewEvent === "approve" ? t("scm.pr.approveNotePlaceholder") : t("scm.pr.reviewNotePlaceholder")}
 									value={reviewBody}
 									onChange={(e) => setReviewBody(e.target.value)}
 									onKeyDown={(e) => {
@@ -1076,7 +1081,7 @@ export function ReviewTab({
 								/>
 								<div className="row" style={{ gap: 6 }}>
 									<span className="faint" style={{ fontSize: 11 }}>
-										{detail.viewerDidAuthor ? "这是你自己的 PR，只能提交评论型评审。" : "Ctrl+Enter 提交"}
+										{detail.viewerDidAuthor ? t("scm.pr.ownPrCommentOnly") : t("scm.pr.ctrlEnterSubmit")}
 									</span>
 									<span className="spacer" />
 									<button
@@ -1085,7 +1090,7 @@ export function ReviewTab({
 										disabled={busy === "review" || (reviewEvent !== "approve" && !reviewBody.trim())}
 										onClick={() => submitReview(reviewEvent, reviewBody)}
 									>
-										{busy === "review" ? "提交中…" : "提交评审"}
+										{busy === "review" ? t("scm.pr.submitting") : t("scm.pr.submitReview")}
 									</button>
 								</div>
 							</div>
@@ -1094,10 +1099,10 @@ export function ReviewTab({
 						<div className="scm-tabs git-pr-tabs">
 							{(
 								[
-									["overview", "概览"],
-									["conversation", `对话 (${detail.comments.length + detail.threads.length + detail.reviews.length})`],
-									["checks", `检查 (${detail.checkList.length})`],
-									["files", `文件 (${detail.files.length})`],
+									["overview", t("scm.pr.tabOverview")],
+									["conversation", t("scm.pr.tabConversation", { count: detail.comments.length + detail.threads.length + detail.reviews.length })],
+									["checks", t("scm.pr.tabChecks", { count: detail.checkList.length })],
+									["files", t("scm.pr.tabFiles", { count: detail.files.length })],
 								] as const
 							).map(([key, label]) => (
 								<button key={key} type="button" className={`btn sm ${detailTab === key ? "primary" : "ghost"}`} onClick={() => setDetailTab(key)}>
@@ -1116,13 +1121,13 @@ export function ReviewTab({
 											))}
 										</div>
 									)}
-									<pre className="gh-body-text">{detail.body?.trim() || "（没有描述）"}</pre>
+									<pre className="gh-body-text">{detail.body?.trim() || t("scm.common.noDescription")}</pre>
 									{sortedReviews.length > 0 && (
 										<>
-											<div className="git-subhead">评审</div>
+											<div className="git-subhead">{t("scm.pr.reviewsHeading")}</div>
 											{sortedReviews.map((review, i) => (
 												<div key={`${review.author}-${i}`} className="gh-review-row">
-													<strong>{review.author || "未知"}</strong>
+													<strong>{review.author || t("scm.common.unknown")}</strong>
 													<span className="badge blue">{review.state}</span>
 													<span className="faint">{relativeTime(review.submittedAt)}</span>
 													{review.body && <div className="gh-comment-body">{review.body}</div>}
@@ -1139,7 +1144,7 @@ export function ReviewTab({
 										<textarea
 											className="input"
 											style={{ minHeight: 60, fontSize: 12 }}
-											placeholder="写评论（Ctrl+Enter 发送）"
+											placeholder={t("scm.issues.writeCommentPlaceholder")}
 											value={commentBody}
 											onChange={(e) => setCommentBody(e.target.value)}
 											onKeyDown={(e) => {
@@ -1152,20 +1157,20 @@ export function ReviewTab({
 										<div className="row">
 											<span className="spacer" />
 											<button type="button" className="btn sm primary" disabled={!commentBody.trim() || busy === "comment"} onClick={comment}>
-												{busy === "comment" ? "发送中…" : "发表评论"}
+												{busy === "comment" ? t("scm.issues.sending") : t("scm.issues.comment")}
 											</button>
 										</div>
 									</div>
 
 									{sortedThreads.length > 0 && (
 										<>
-											<div className="git-subhead">行内评审意见（{sortedThreads.length}）</div>
+											<div className="git-subhead">{t("scm.pr.inlineThreadsHeading", { count: sortedThreads.length })}</div>
 											{sortedThreads.map((thread: GitHubReviewThread) => (
 												<div key={thread.id} className={`gh-thread ${thread.resolved ? "resolved" : ""}`}>
 													<div className="gh-thread-head">
 														<span className="mono">{thread.path}{typeof thread.line === "number" ? `:${thread.line}` : ""}</span>
-														{thread.resolved && <span className="badge green">已解决</span>}
-														{thread.outdated && <span className="badge">已过时</span>}
+														{thread.resolved && <span className="badge green">{t("scm.changes.markResolved")}</span>}
+														{thread.outdated && <span className="badge">{t("scm.pr.outdated")}</span>}
 													</div>
 													{thread.comments.map((c) => (
 														<CommentItem
@@ -1181,9 +1186,9 @@ export function ReviewTab({
 										</>
 									)}
 
-									<div className="git-subhead">对话评论（{conversationComments.length}）</div>
+									<div className="git-subhead">{t("scm.pr.conversationCommentsHeading", { count: conversationComments.length })}</div>
 									{conversationComments.length === 0 ? (
-										<div className="scm-empty">还没有评论</div>
+										<div className="scm-empty">{t("scm.issues.noComments")}</div>
 									) : (
 										conversationComments.map((c) => <CommentItem key={c.id} comment={c} onReaction={react} />)
 									)}
@@ -1198,10 +1203,10 @@ export function ReviewTab({
 										</span>
 										<span className="spacer" />
 										<button type="button" className="btn sm ghost" onClick={() => setTick((t) => t + 1)}>
-											<Icon name="refresh" size={11} /> 刷新
+											<Icon name="refresh" size={11} /> {t("scm.common.refresh")}
 										</button>
 									</div>
-									{detail.checkList.length === 0 && <div className="scm-empty">该 PR 没有检查项</div>}
+									{detail.checkList.length === 0 && <div className="scm-empty">{t("scm.pr.noPrChecks")}</div>}
 									{detail.checkList.map((check) => (
 										<div key={`${check.workflow ?? ""}-${check.name}`} className="git-check-row">
 											<span className={`git-check-dot tone-${checkBucketTone(check.bucket)}`} aria-hidden="true" />
@@ -1220,10 +1225,10 @@ export function ReviewTab({
 												<>
 													{(check.bucket === "fail" || check.bucket === "cancel") && (
 														<button type="button" className="btn sm ghost" disabled={checkLogLoading} onClick={() => void openCheckLog(check)}>
-															查看日志
+															{t("scm.pr.viewLog")}
 														</button>
 													)}
-													<button type="button" className="icon-btn sm" data-tip="在 GitHub 打开" aria-label="在 GitHub 打开检查" onClick={() => openInBrowser(check.link!)}>
+													<button type="button" className="icon-btn sm" data-tip={t("scm.common.openInGitHub")} aria-label={t("scm.pr.openCheckOnGitHub")} onClick={() => openInBrowser(check.link!)}>
 														<Icon name="external" size={12} />
 													</button>
 												</>
@@ -1241,7 +1246,7 @@ export function ReviewTab({
 											className={`btn sm ${selectedFile === null ? "primary" : "ghost"}`}
 											onClick={() => setSelectedFile(null)}
 										>
-											全部 ({detail.files.length})
+											{t("scm.common.allCount", { count: detail.files.length })}
 										</button>
 										{detail.files.map((f) => (
 											<button
@@ -1256,9 +1261,9 @@ export function ReviewTab({
 										))}
 									</div>
 									{prFilesLoading ? (
-										<div className="files-placeholder">正在读取 PR 差异…</div>
+										<div className="files-placeholder">{t("scm.pr.readingPrDiff")}</div>
 									) : filesForTab.length === 0 ? (
-										<div className="files-placeholder">没有可显示的差异</div>
+										<div className="files-placeholder">{t("scm.pr.noDiffToShow")}</div>
 									) : (
 										filesForTab
 											.filter((file) => selectedFile === null || file.path === selectedFile)
@@ -1278,26 +1283,26 @@ export function ReviewTab({
 
 			{checkLog && (
 				<Modal
-					title={<span className="mono" style={{ fontSize: 12.5 }}>检查日志{checkLog.jobId ? ` · job ${checkLog.jobId}` : checkLog.runId ? ` · run ${checkLog.runId}` : ""}</span>}
+					title={<span className="mono" style={{ fontSize: 12.5 }}>{t("scm.pr.checkLogTitle", { suffix: checkLog.jobId ? ` · job ${checkLog.jobId}` : checkLog.runId ? ` · run ${checkLog.runId}` : "" })}</span>}
 					onClose={() => setCheckLog(null)}
 					size="xl"
 					flushBody
 					footer={
 						<>
 							<button type="button" className="btn" onClick={() => window.open(checkLog.link ?? "", "_blank", "noopener,noreferrer")}>
-								在 GitHub 打开
+								{t("scm.common.openInGitHub")}
 							</button>
-							<button type="button" className="btn" onClick={() => setCheckLog(null)}>关闭</button>
+							<button type="button" className="btn" onClick={() => setCheckLog(null)}>{t("scm.common.close")}</button>
 						</>
 					}
 				>
 					<div className="git-check-log">
 						{checkLogLoading ? (
-							<div className="files-placeholder">正在读取日志…</div>
+							<div className="files-placeholder">{t("scm.pr.readingLog")}</div>
 						) : checkLog.available ? (
-							<pre>{checkLog.log || "（日志为空）"}</pre>
+							<pre>{checkLog.log || t("scm.pr.emptyLog")}</pre>
 						) : (
-							<div className="files-placeholder">{checkLog.message ?? "无法读取日志"}</div>
+							<div className="files-placeholder">{checkLog.message ?? t("scm.pr.cannotReadLog")}</div>
 						)}
 					</div>
 				</Modal>

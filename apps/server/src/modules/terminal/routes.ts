@@ -7,6 +7,7 @@ import type { SettingsService } from "../settings/index.js";
 import type { WorkspaceService } from "../workspaces/service.js";
 import { detectProjectCommands, listAgentClis, mergeCommands, saveAgentCliArgs } from "./commands.js";
 import type { ServiceRestartManager } from "./restart.js";
+import type { TerminalService } from "./service.js";
 
 const RunCommandQuery = z.object({
 	cwd: z.string().max(500).optional(),
@@ -14,9 +15,9 @@ const RunCommandQuery = z.object({
 
 export function registerTerminalRoutes(
 	app: Express,
-	deps: { settings: SettingsService; workspaces: WorkspaceService; restart?: ServiceRestartManager; dataDir: string },
+	deps: { settings: SettingsService; workspaces: WorkspaceService; restart?: ServiceRestartManager; dataDir: string; terminals?: TerminalService },
 ): void {
-	const { settings, workspaces, restart } = deps;
+	const { settings, workspaces, restart, terminals } = deps;
 
 	app.get("/api/workspaces/:id/terminal-commands", handle(async (req) => {
 		const workspace = await workspaces.getRecord(param(req, "id"));
@@ -31,6 +32,17 @@ export function registerTerminalRoutes(
 			custom: merged.custom,
 			detected: merged.detected,
 		};
+	}));
+
+	app.get("/api/terminals", handle(async () => {
+		return { sessions: terminals ? terminals.listSessions() : [] };
+	}));
+
+	app.delete("/api/terminals/:id", handle(async (req, res) => {
+		if (!terminals) throw notFound("终端会话");
+		const id = param(req, "id");
+		terminals.handleMessage({ id: `http-${Date.now()}`, send: () => {} }, { type: "terminal_close", terminalId: id });
+		return { ok: true };
 	}));
 
 	app.get("/api/terminal/agent-clis", handle(async () => {

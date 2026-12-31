@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ToolInfo, ToolsView } from "@app/protocol";
 import { Icon } from "../Icon";
 import { formatNumber, toolAccessLabel, toolTokens } from "./shared";
+import { useI18n } from "../../i18n";
 
 export type ToolGroupTab = "all" | "builtin" | "mcp" | "deferred";
 
@@ -30,6 +31,7 @@ export interface ToolsPanelProps {
  * works for both built-in and MCP tools).
  */
 export function ToolsPanel(props: ToolsPanelProps) {
+	const { t } = useI18n();
 	const {
 		toolsView,
 		loading,
@@ -98,7 +100,7 @@ export function ToolsPanel(props: ToolsPanelProps) {
 				<button
 					type="button"
 					className={`row-check as-btn${enabled ? " on" : " off"}`}
-					data-tip={enabled ? "点击停用该工具（模型将看不到它，调用也会被拒绝）" : "点击启用该工具"}
+					data-tip={enabled ? t("settings.tools.tipDisable") : t("settings.tools.tipEnable")}
 					onClick={() => onToggleTool(tool.name)}
 				>
 					<Icon name={enabled ? "check" : "minus"} size={13} />
@@ -107,15 +109,15 @@ export function ToolsPanel(props: ToolsPanelProps) {
 					<div className="row-title-line">
 						<span className="row-title mono">{tool.name}</span>
 						<span className={`badge ${tool.source === "mcp" ? "blue" : "accent"}`}>
-							{tool.source === "mcp" ? `MCP · ${tool.serverName ?? "server"}` : "内置"}
+							{tool.source === "mcp" ? `MCP · ${tool.serverName ?? "server"}` : t("settings.tools.builtinBadge")}
 						</span>
 						<span className={`badge ${tool.readOnly ? "green" : "amber"}`}>{access}</span>
 						{deferred && (
-							<span className="badge blue" data-tip="按需加载：默认不发给模型，需要时由 tool_search 激活（本轮有效）">
-								按需
+							<span className="badge blue" data-tip={t("settings.tools.deferredTip")}>
+								{t("settings.tools.deferredBadge")}
 							</span>
 						)}
-						{!enabled && <span className="row-mod off">已停用</span>}
+						{!enabled && <span className="row-mod off">{t("settings.tools.disabled")}</span>}
 						<span className="row-desc">{tool.description}</span>
 					</div>
 
@@ -123,34 +125,34 @@ export function ToolsPanel(props: ToolsPanelProps) {
 						<div className="row-expand tool-expand">
 							<div className="tool-expand-meta">
 								<span>
-									名称 <code>{tool.name}</code>
+									{t("settings.tools.metaName")} <code>{tool.name}</code>
 								</span>
 								<span>
-									命名空间 <code>{tool.namespace}</code>
+									{t("settings.tools.metaNamespace")} <code>{tool.namespace}</code>
 								</span>
 								<span>
-									只读 <code>{String(tool.readOnly)}</code>
+									{t("settings.tools.metaReadOnly")} <code>{String(tool.readOnly)}</code>
 								</span>
 								<span>
-									加载方式{" "}
-									<code>{deferred ? "按需（需 tool_search 激活，本轮生效）" : "直接可见（每次请求都附带 schema）"}</code>
+									{t("settings.tools.metaLoadMode")}{" "}
+									<code>{deferred ? t("settings.tools.loadModeDeferred") : t("settings.tools.loadModeDirect")}</code>
 								</span>
 								{tool.capabilities.length > 0 && (
 									<span>
-										能力{" "}
+										{t("settings.tools.metaCapabilities")}{" "}
 										{tool.capabilities.map((cap) => (
 											<code key={cap}>{cap}</code>
 										))}
 									</span>
 								)}
 							</div>
-							<div className="tool-expand-label">参数 Schema</div>
+							<div className="tool-expand-label">{t("settings.tools.schemaLabel")}</div>
 							<pre className="tool-schema">{JSON.stringify(tool.parameters, null, 2)}</pre>
-							<div className="tool-expand-label">完整描述</div>
+							<div className="tool-expand-label">{t("settings.tools.fullDesc")}</div>
 							<pre className="row-content">{tool.description}</pre>
 							{tool.promptGuideline?.trim() && (
 								<>
-									<div className="tool-expand-label">调用准则</div>
+									<div className="tool-expand-label">{t("settings.tools.guidelineLabel")}</div>
 									<pre className="row-content">{tool.promptGuideline}</pre>
 								</>
 							)}
@@ -164,19 +166,19 @@ export function ToolsPanel(props: ToolsPanelProps) {
 						className={`btn sm defer-btn${deferred ? " on" : ""}`}
 						data-tip={
 							deferred
-								? "当前按需加载（默认不占上下文，由 tool_search 激活）。点击改为直接可见"
-								: "当前直接可见（每次请求都附带 schema）。点击改为按需加载（需要时由 tool_search 激活）"
+								? t("settings.tools.tipDeferOn")
+								: t("settings.tools.tipDeferOff")
 						}
 						data-tip-align="end"
 						aria-pressed={deferred}
 						onClick={() => onToggleDeferred(tool.name)}
 					>
-						<Icon name={deferred ? "clock" : "check"} size={11} /> {deferred ? "按需" : "直接"}
+						<Icon name={deferred ? "clock" : "check"} size={11} /> {deferred ? t("settings.tools.deferredBadge") : t("settings.tools.directBadge")}
 					</button>
 					<button
 						type="button"
 						className="icon-btn sm"
-						data-tip={open ? "收起详情" : "查看描述与参数 Schema"}
+						data-tip={open ? t("settings.tools.tipCollapse") : t("settings.tools.tipExpand")}
 						data-tip-align="end"
 						onClick={toggle}
 					>
@@ -195,14 +197,14 @@ export function ToolsPanel(props: ToolsPanelProps) {
 		<div className="settings-panel tools-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">工具</h2>
-					<span className="settings-tok" data-tip="直接可见的工具每个请求都会附带名称、描述与参数 JSON Schema；按需工具默认不发，模型调用 tool_search 激活后才在后续步骤生效">
-						{enabledTools.length}/{tools.length} 个启用 · 直接 ~{formatNumber(visibleTokens)} tok
-						{deferredEnabled.length > 0 ? ` · 按需 ${deferredEnabled.length} 个（~${formatNumber(deferredTokens)} tok 不占默认上下文）` : ""}
+					<h2 className="settings-title">{t("settings.tools.title")}</h2>
+					<span className="settings-tok" data-tip={t("settings.tools.headerTip")}>
+						{t("settings.tools.headerSummary", { enabled: enabledTools.length, total: tools.length, tokens: formatNumber(visibleTokens) })}
+						{deferredEnabled.length > 0 ? t("settings.tools.headerSummaryDeferred", { count: deferredEnabled.length, tokens: formatNumber(deferredTokens) }) : ""}
 					</span>
 					<span
 						className="settings-help"
-						data-tip="「直接 / 按需」只改变工具何时进入模型的 tools 列表，对系统内置工具和 MCP 工具都生效：按需工具在模型调用 tool_search 时被搜索并激活（支持按名称/描述关键字检索，内建与 MCP 一起搜）。停用的工具则完全不可见、不可调用。更改自动保存，下一轮对话生效。"
+						data-tip={t("settings.tools.helpTip")}
 						tabIndex={0}
 					>
 						<Icon name="help" size={14} />
@@ -212,7 +214,7 @@ export function ToolsPanel(props: ToolsPanelProps) {
 					<button
 						type="button"
 						className="icon-btn sm"
-						data-tip={loading ? "正在发现工具…" : "重新发现内置工具与 MCP 工具"}
+						data-tip={loading ? t("settings.tools.tipDiscovering") : t("settings.tools.tipRefresh")}
 						data-tip-align="end"
 						onClick={onRefresh}
 					>
@@ -223,39 +225,39 @@ export function ToolsPanel(props: ToolsPanelProps) {
 
 			<div className="settings-tabs" role="tablist">
 				<button type="button" role="tab" aria-selected={groupTab === "all"} className={`settings-tab${groupTab === "all" ? " active" : ""}`} onClick={() => setGroupTab("all")}>
-					全部 ({tools.length + orphanDeferred.length})
+					{t("settings.tools.tabAll", { count: tools.length + orphanDeferred.length })}
 				</button>
 				<button type="button" role="tab" aria-selected={groupTab === "builtin"} className={`settings-tab${groupTab === "builtin" ? " active" : ""}`} onClick={() => setGroupTab("builtin")}>
-					内置工具 ({builtinAll.length})
+					{t("settings.tools.tabBuiltin", { count: builtinAll.length })}
 				</button>
 				<button type="button" role="tab" aria-selected={groupTab === "mcp"} className={`settings-tab${groupTab === "mcp" ? " active" : ""}`} onClick={() => setGroupTab("mcp")}>
-					MCP 工具 ({mcpAll.length})
+					{t("settings.tools.tabMcp", { count: mcpAll.length })}
 				</button>
 				<button type="button" role="tab" aria-selected={groupTab === "deferred"} className={`settings-tab${groupTab === "deferred" ? " active" : ""}`} onClick={() => setGroupTab("deferred")}>
-					按需加载 ({deferredAll.length + orphanDeferred.length})
+					{t("settings.tools.tabDeferred", { count: deferredAll.length + orphanDeferred.length })}
 				</button>
 			</div>
 
 			{error && (
 				<div className="settings-banner error">
-					<Icon name="x" size={13} /> 读取工具清单失败：{error}
+					<Icon name="x" size={13} /> {t("settings.tools.loadError", { error })}
 				</div>
 			)}
 
-			{loading && tools.length === 0 && <div className="settings-empty">正在发现内置工具与 MCP 工具…</div>}
+			{loading && tools.length === 0 && <div className="settings-empty">{t("settings.tools.loading")}</div>}
 
-			{!loading && tools.length === 0 && !error && <div className="settings-empty">没有发现任何工具。</div>}
+			{!loading && tools.length === 0 && !error && <div className="settings-empty">{t("settings.tools.emptyAll")}</div>}
 
 			{showBuiltin && builtinAll.length > 0 && (
 				<section className="settings-group">
 					<div className="settings-group-head">
-						<span className="settings-group-title">内置工具</span>
+						<span className="settings-group-title">{t("settings.tools.builtinGroup")}</span>
 						<span className="settings-group-meta">
-							{builtinEnabled}/{builtinAll.length} 个启用 · 由引擎工具插件注册，运行在本地或远程 SSH 工作区
+							{t("settings.tools.builtinGroupMeta", { enabled: builtinEnabled, total: builtinAll.length })}
 						</span>
 					</div>
 					<div className="settings-rows">
-						{visibleBuiltin.length === 0 && <div className="settings-empty">没有匹配「{query.trim()}」的内置工具。</div>}
+						{visibleBuiltin.length === 0 && <div className="settings-empty">{t("settings.tools.noMatchBuiltin", { query: query.trim() })}</div>}
 						{visibleBuiltin.map(renderTool)}
 					</div>
 				</section>
@@ -264,15 +266,15 @@ export function ToolsPanel(props: ToolsPanelProps) {
 			{showMcp && (
 				<section className="settings-group">
 					<div className="settings-group-head">
-						<span className="settings-group-title">MCP 工具</span>
+						<span className="settings-group-title">{t("settings.tools.mcpGroupTitle")}</span>
 						<span className="settings-group-meta">
 							{mcpAll.length > 0
-								? `${mcpEnabled}/${mcpAll.length} 个启用 · 来自已启用的 MCP 服务器，注册为 mcp__<服务器>__<工具>`
-								: "来自已启用的 MCP 服务器"}
+								? t("settings.tools.mcpGroupMetaActive", { enabled: mcpEnabled, total: mcpAll.length })
+								: t("settings.tools.mcpGroupMetaEmpty")}
 						</span>
 						<span className="spacer" />
 						<button type="button" className="btn sm" onClick={onOpenMcp}>
-							<Icon name="server" size={12} /> 管理 MCP 服务器
+							<Icon name="server" size={12} /> {t("settings.tools.manageMcpServers")}
 						</button>
 					</div>
 
@@ -282,11 +284,11 @@ export function ToolsPanel(props: ToolsPanelProps) {
 								<div className="settings-banner error" key={err.serverId}>
 									<Icon name="x" size={13} />
 									<span>
-										MCP 服务器「{err.serverName}」连接失败：{err.error}
+										{t("settings.tools.mcpConnectError", { server: err.serverName, error: err.error })}
 									</span>
 									<button type="button" className="settings-link-btn" onClick={onOpenMcp}>
-										去检查
-									</button>
+										{t("settings.tools.goCheck")}
+										</button>
 								</div>
 							))}
 						</div>
@@ -294,10 +296,10 @@ export function ToolsPanel(props: ToolsPanelProps) {
 
 					{mcpAll.length === 0 && mcpErrors.length === 0 && (
 						<div className="settings-empty">
-							还没有发现 MCP 工具。{mcpErrors.length === 0 ? "前往「MCP 服务器」添加并启用服务器后，它的工具会自动出现在这里。" : ""}
+							{t("settings.tools.mcpEmpty")}{mcpErrors.length === 0 ? t("settings.tools.mcpEmptyHint") : ""}
 							<div style={{ marginTop: 8 }}>
 								<button type="button" className="btn sm" onClick={onOpenMcp}>
-									<Icon name="server" size={12} /> 前往 MCP 服务器
+									<Icon name="server" size={12} /> {t("settings.tools.goMcpServers")}
 								</button>
 							</div>
 						</div>
@@ -305,7 +307,7 @@ export function ToolsPanel(props: ToolsPanelProps) {
 
 					{mcpAll.length > 0 && (
 						<div className="settings-rows">
-							{visibleMcp.length === 0 && <div className="settings-empty">没有匹配「{query.trim()}」的 MCP 工具。</div>}
+							{visibleMcp.length === 0 && <div className="settings-empty">{t("settings.tools.noMatchMcp", { query: query.trim() })}</div>}
 							{visibleMcp.map(renderTool)}
 						</div>
 					)}
@@ -315,15 +317,15 @@ export function ToolsPanel(props: ToolsPanelProps) {
 			{showDeferred && (
 				<section className="settings-group">
 					<div className="settings-group-head">
-						<span className="settings-group-title">按需加载的工具</span>
+						<span className="settings-group-title">{t("settings.tools.deferredGroup")}</span>
 						<span className="settings-group-meta">
-							默认不发给模型；模型调用 tool_search 时在「内置工具 + MCP 工具」中一起检索并激活（本轮后续步骤有效）
+							{t("settings.tools.deferredGroupMeta")}
 						</span>
 					</div>
 					<div className="settings-rows">
 						{visibleDeferred.length === 0 && orphanDeferred.length === 0 && (
 							<div className="settings-empty">
-								{query.trim() ? `没有匹配「${query.trim()}」的按需工具。` : "当前没有按需加载的工具：所有已启用工具都直接可见。"}
+								{query.trim() ? t("settings.tools.noMatchDeferred", { query: query.trim() }) : t("settings.tools.emptyDeferred")}
 							</div>
 						)}
 						{visibleDeferred.map(renderTool)}
@@ -335,13 +337,13 @@ export function ToolsPanel(props: ToolsPanelProps) {
 								<div className="row-main">
 									<div className="row-title-line">
 										<span className="row-title mono">{name}</span>
-										<span className="badge">未注册</span>
-										<span className="row-desc">已设为按需，但当前工具清单里没有它（MCP 服务器未启用/未连接，或工具已被移除）</span>
+										<span className="badge">{t("settings.tools.unregistered")}</span>
+										<span className="row-desc">{t("settings.tools.orphanDesc")}</span>
 									</div>
 								</div>
 								<div className="row-side">
-									<button type="button" className="btn sm defer-btn on" data-tip="从按需列表移除" onClick={() => onToggleDeferred(name)}>
-										<Icon name="x" size={11} /> 移除
+									<button type="button" className="btn sm defer-btn on" data-tip={t("settings.tools.tipRemoveDeferred")} onClick={() => onToggleDeferred(name)}>
+										<Icon name="x" size={11} /> {t("settings.tools.remove")}
 									</button>
 								</div>
 							</div>
@@ -353,14 +355,14 @@ export function ToolsPanel(props: ToolsPanelProps) {
 			<div className="settings-reset-row" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
 				{disabledCount > 0 ? (
 					<button type="button" className="settings-link-btn" onClick={onEnableAll}>
-						全部启用（恢复默认，当前已停用 {disabledCount} 个）
+						{t("settings.tools.enableAll", { count: disabledCount })}
 					</button>
 				) : (
-					<span className="settings-note">所有工具均已启用</span>
+					<span className="settings-note">{t("settings.tools.allEnabled")}</span>
 				)}
 				{deferredCustomized && (
 					<button type="button" className="settings-link-btn" onClick={onResetDeferred}>
-						恢复默认按需工具（{defaultDeferredTools.length} 个）
+						{t("settings.tools.resetDeferred", { count: defaultDeferredTools.length })}
 					</button>
 				)}
 			</div>

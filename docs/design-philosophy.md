@@ -135,6 +135,16 @@ data/
   - 新功能设计方案先在 `design/` 写文档（模板见 `design/README.md`），实现后把最终结论/取舍补回本文件或对应文档；
   - 用户可感知的功能/接口/快捷键变化 → 更新根目录 `README.md`。
 
+
+- **界面多语言（i18n）原则（2026-12-31，日常开发与维护强制手册见 [`docs/i18n.md`](./i18n.md)，设计见 `design/2026-12-31-i18n-multilingual.md`）**：
+  - 共享零框架包 `@app/i18n`（`packages/i18n`，只依赖 `intl-messageformat` 与 `@formatjs/icu-messageformat-parser` 核心）由 web 与 server 共用；`packages/engine` 保持零依赖，绝不依赖 `@app/i18n`。
+  - **内置只维护 `zh-CN` 与 `en` 两套目录**：`zh-CN` 是键真源（`MessageKey = keyof typeof zhCN`），`en` 用 `satisfies Record<MessageKey, string>` 强制 100% 覆盖；守卫测试（`apps/web/src/i18n/guard.test.ts`）额外校验无空值、ICU 变量/富文本标签一致、`plural` 含 `other`。**新增或修改任何用户可见文案必须在同一改动同时写中英两套目录**。
+  - **默认跟随系统语言**：`settings.locale` 默认 `"system"`（持久化在服务端，镜像到 `localStorage` 与多标签 `BroadcastChannel("moor-locale")`）。系统解析只在内置中英之间进行：`navigator.languages` 任一以 `zh` 开头 → `zh-CN`，否则 → `en`；插件语言必须用户显式选择，不自动启用。
+  - **语言包即插件**：其它所有语言由声明 `contributes.locales` 的插件提供（纯 JSON 目录即可，无需脚本）。`host: true` 向宿主界面贡献文案必须有 `"i18n"` 权限；否则只能写 `plugin.<id>.*` 或 `<id>.*` 插件自身命名空间。合并/校验规则只在 `@app/i18n`（`merge.ts`）实现一份，前后端共用。
+  - **界面语言热切换**：React 组件在渲染或回调内用 `useI18n().t()`；`useMemo`/`useCallback` 内用到 `t()` 必须把 `locale` 加入依赖。非组件模块（`tool-meta.ts`、`shortcuts.ts`、`notify.ts` 等）严禁在模块顶层调用 `t()` 固化字符串——改为函数内调用或 Proxy getter 动态求值。
+  - **UI 文案前端渲染，协议传代码/描述符**：后端错误尽量返回稳定 `code`（可带 `params`），前端按当前语言查 `error.<code>`（`api.ts` 与 `describeErrorText`），保留后端 `message` 作未知 code 兜底；内置状态/规则理由/ACP 说明传 `reasonCode`/`noteCode` 由前端目录渲染。只有**离开浏览器的文字**（如 QQ 消息、Webhook 测试消息）与**整篇冻结快照文档**（自动任务交付报告）在创建/发送时按当时 locale 渲染，渲染后冻结不改写。模型侧提示词、工具 description、`aiLanguage` 不属于 UI 多语言范围，永不随界面语言改动。
+  - **只翻译界面，不翻译内容**：用户消息、文件名、路径、对话历史、工具输出、模型回复、用户数据永不翻译。
+
 ## 9. 新增功能检查清单
 
 - [ ] 是否必须先改引擎端口/破坏零依赖？—— 优先用回调 options / 宿主服务 / `tools.register` 解决。
@@ -145,3 +155,6 @@ data/
 - [ ] 是否清理了测试产生的对话/工作区/文件/定时任务/记忆并确认用户数据未变？临时测试数据/脚本/截图是否按 `docs/dev-conventions.md` 只放在系统临时目录或 `.tmp/` 并已删除（集成测试优先用 `createTestEnv`，自动临时目录与先 close 后删目录）？
 - [ ] 涉及跨模块/工具/审批/转录的行为是否补了 `tests/integration/*.itest.ts`（假网关驱动真实服务，用条件等待而非固定 sleep）？前端表单/弹卡交互是否补了 `*.test.tsx`（role+name 定位）？
 - [ ] 新代码是否保持「模块只依赖对方 `index.ts`、在 `start-app.ts` 组合根注入」，且生产代码未 import `testkit/`？
+- [ ] 新增用户可见文案是否同时加入 `packages/i18n` 的 `zh-CN` 与 `en` 目录（用 `t()` 渲染、未在模块顶层固化中文、未把模型提示词/历史内容拿去翻译）？
+
+**独立终端会话模型（2026-12-31，设计见 `design/2026-12-31-independent-terminal.md`）**：终端 PTY 生命周期与「当前项目」「右侧栏是否展开」「WS 连接 clientId」彻底解耦——服务端 `TerminalService` 以 `terminalId` 全局唯一管理会话并维护 512KB 输出环形缓冲，WS 断连（`closeClient`）与 `terminal_detach` 只移除订阅者、绝不 kill PTY；只有显式 `terminal_close`（或重跑时主动 close 旧会话）和进程自身退出才结束 PTY。前端 `terminalRuntime` 是模块级单例，xterm 实例不随 React 组件卸载而销毁，右侧栏与独立终端工作台（Portal 浮层）通过 `mountHost` 借用同一个 DOM 挂载点无缝切换。切换项目只影响「新建终端/项目命令检测的默认项目」与可选过滤，绝不清空或终止已有会话。

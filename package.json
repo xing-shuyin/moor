@@ -1,59 +1,63 @@
 {
-  "name": "app",
-  "version": "0.4.0",
-  "private": true,
-  "description": "App workspace — chat, conversations, files and scheduled tasks on the app engine, with magpie as the model gateway.",
-  "type": "module",
-  "license": "MIT",
-  "engines": {
-    "node": ">=26.0.0"
-  },
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
-  "scripts": {
-    "dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "tsx watch apps/server/src/main.ts",
-    "dev:web": "vite --config apps/web/vite.config.ts",
-    "build": "vite build --config apps/web/vite.config.ts",
-    "start": "tsx apps/server/src/main.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --project unit --project web-components",
-    "test:watch": "vitest",
-    "test:scroll": "tsx scripts/scroll-stability-e2e.ts",
-    "test:e2e": "tsx scripts/e2e-kit/run-all.ts",
-    "test:e2e:chat": "tsx scripts/chat-ui-e2e.ts",
-    "test:e2e:acp": "tsx scripts/acp-conversations-e2e.ts",
-    "test:e2e:mobile": "tsx scripts/mobile-ui-e2e.ts",
-    "test:e2e:plugins": "tsx scripts/plugins-e2e.ts",
-    "test:it": "vitest run --project integration",
-    "test:all": "npm run test && npm run test:it",
-    "build:sea": "node scripts/build-sea.mjs",
-    "test:e2e:omni-plugins": "tsx scripts/omni-plugins-e2e.ts"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "ssh2@1.17.0": true,
-    "node-pty@1.1.0": true
-  },
-  "devDependencies": {
-    "@testing-library/jest-dom": "^8.0.0",
-    "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.15",
-    "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@types/ssh2": "^1.15.6",
-    "@types/ws": "^8.18.2",
-    "@vitejs/plugin-react": "^6.3.0",
-    "concurrently": "^10.0.7",
-    "jsdom": "^31.3.0",
-    "postject": "^1.0.0-alpha.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
-  }
+	"name": "app",
+	"version": "0.4.0",
+	"private": true,
+	"description": "App workspace — chat, conversations, files and scheduled tasks on the app engine, with magpie as the model gateway.",
+	"type": "module",
+	"license": "MIT",
+	"engines": {
+		"node": ">=26.0.0"
+	},
+	"workspaces": [
+		"packages/*",
+		"apps/*"
+	],
+	"scripts": {
+		"dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
+		"dev:server": "tsx watch apps/server/src/main.ts",
+		"dev:web": "vite --config apps/web/vite.config.ts",
+		"build": "vite build --config apps/web/vite.config.ts",
+		"start": "tsx apps/server/src/main.ts",
+		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"test": "vitest run --project unit --project web-components",
+		"test:watch": "vitest",
+		"test:scroll": "tsx scripts/scroll-stability-e2e.ts",
+		"test:e2e": "tsx scripts/e2e-kit/run-all.ts",
+		"test:e2e:chat": "tsx scripts/chat-ui-e2e.ts",
+		"test:e2e:acp": "tsx scripts/acp-conversations-e2e.ts",
+		"test:e2e:mobile": "tsx scripts/mobile-ui-e2e.ts",
+		"test:e2e:plugins": "tsx scripts/plugins-e2e.ts",
+		"test:it": "vitest run --project integration",
+		"test:all": "npm run test && npm run test:it",
+		"build:sea": "node scripts/build-sea.mjs",
+		"test:e2e:omni-plugins": "tsx scripts/omni-plugins-e2e.ts",
+		"i18n:report": "tsx scripts/i18n-report.mjs --strict",
+		"i18n:pack": "tsx scripts/i18n-report.mjs --pack",
+		"test:e2e:i18n": "tsx scripts/i18n-e2e.ts",
+		"i18n:draft": "node scripts/i18n-draft.mjs"
+	},
+	"allowScripts": {
+		"esbuild@0.28.2": true,
+		"ssh2@1.17.0": true,
+		"node-pty@1.1.0": true
+	},
+	"devDependencies": {
+		"@testing-library/jest-dom": "^8.0.0",
+		"@testing-library/react": "^16.3.3",
+		"@testing-library/user-event": "^14.6.15",
+		"@types/express": "^5.0.6",
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@types/ssh2": "^1.15.6",
+		"@types/ws": "^8.18.2",
+		"@vitejs/plugin-react": "^6.3.0",
+		"concurrently": "^10.0.7",
+		"jsdom": "^31.3.0",
+		"postject": "^1.0.0-alpha.6",
+		"tsx": "^4.23.15",
+		"typescript": "^7.0.2",
+		"vite": "^8.4.0",
+		"vitest": "^5.1.2"
+	}
 }

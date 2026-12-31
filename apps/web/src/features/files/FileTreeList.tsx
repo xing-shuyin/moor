@@ -3,6 +3,7 @@ import type { FsEntry } from "@app/protocol";
 import { ContextMenu } from "../../context-menu";
 import { Icon } from "../../components/Icon";
 import type { FileTreeController } from "./useFileTree";
+import { useI18n } from "../../i18n";
 
 function InlineInput({
 	value,
@@ -74,6 +75,7 @@ export interface FileTreeListProps {
  * (including right-click on empty space) and hidden upload input.
  */
 export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = true, header, emptyText }: FileTreeListProps) {
+	const { t } = useI18n();
 	const parentDir = tree.parentDir;
 	return (
 		<>
@@ -93,7 +95,7 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 					<button
 						type="button"
 						className="file-row"
-						data-tip="返回上级"
+						data-tip={t("files.tree.backParent")}
 						onClick={() => tree.enterDir(parentDir)}
 						onContextMenu={(e) => tree.openContextMenu(e, { kind: "dir", path: parentDir, name: ".." })}
 					>
@@ -103,9 +105,9 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 						<span className="fname">..</span>
 					</button>
 				)}
-				{tree.loading && tree.entries.length === 0 && <div className="sidebar-empty">加载中…</div>}
+				{tree.loading && tree.entries.length === 0 && <div className="sidebar-empty">{t("files.common.loading")}</div>}
 				{!tree.loading && !tree.error && tree.entries.length === 0 && !tree.creating && (
-					<div className="sidebar-empty">{emptyText ?? "空目录 · 右键可新建文件或上传"}</div>
+					<div className="sidebar-empty">{emptyText ?? t("files.tree.emptyDir")}</div>
 				)}
 				{tree.entries.map((entry) => {
 					if (tree.renamingPath === entry.path) {
@@ -157,8 +159,8 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 									<button
 										type="button"
 										className="icon-btn sm"
-										data-tip="引用"
-										aria-label="引用到对话"
+										data-tip={t("files.tree.reference")}
+										aria-label={t("files.referenceToChat")}
 										onClick={(e) => {
 											e.stopPropagation();
 											tree.referenceTarget(target);
@@ -170,8 +172,8 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 								<button
 									type="button"
 									className="icon-btn sm"
-									data-tip="复制路径"
-									aria-label="复制文件路径"
+									data-tip={t("files.tree.copyPathTip")}
+									aria-label={t("files.tree.copyFilePath")}
 									onClick={(e) => {
 										e.stopPropagation();
 										tree.copyTargetPath(target);
@@ -193,7 +195,7 @@ export function FileTreeList({ tree, selectedPath, onActivateFile, showParent = 
 							onChange={tree.setCreateDraft}
 							onSubmit={() => void tree.submitCreate()}
 							onCancel={tree.cancelCreate}
-							placeholder={tree.creating.kind === "dir" ? "新文件夹名称…" : "新文件名称…"}
+							placeholder={tree.creating.kind === "dir" ? t("files.tree.newFolderPlaceholder") : t("files.tree.newFilePlaceholder")}
 						/>
 					</div>
 				)}

@@ -1,4 +1,6 @@
+import type { MessageKey } from "./../../i18n";
 import type { ApprovalRule, ExtraPrompt, McpServerRecord, ToolInfo } from "@app/protocol";
+import { t } from "../../i18n";
 
 /** True when `pattern` compiles as a regular expression (approval rules are matched case-insensitively). */
 export function isValidRegex(pattern: string): boolean {
@@ -13,9 +15,9 @@ export function isValidRegex(pattern: string): boolean {
 export function newApprovalRule(): ApprovalRule {
 	return {
 		id: `rule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-		label: "自定义规则",
+		label: t("settings.shared.customRuleLabel"),
 		pattern: "",
-		reason: "匹配自定义审批规则",
+		reason: t("settings.shared.customRuleReason"),
 		enabled: true,
 	};
 }
@@ -66,21 +68,23 @@ export function newMcpServer(): McpServerRecord {
 /** Short label for a tool's capability badges (read-only vs mutating). */
 export function toolAccessLabel(tool: Pick<ToolInfo, "capabilities" | "readOnly">): string {
 	const caps = tool.capabilities;
-	if (caps.includes("exec")) return "执行命令";
-	if (caps.includes("spawn")) return "子进程";
-	if (caps.includes("fs:write")) return "写入文件";
-	if (caps.includes("net")) return "网络";
-	if (tool.readOnly) return "只读";
-	if (caps.length === 0) return "外部";
-	return "有副作用";
+	if (caps.includes("exec")) return t("settings.shared.toolAccessExec");
+	if (caps.includes("spawn")) return t("settings.shared.toolAccessSpawn");
+	if (caps.includes("fs:write")) return t("settings.shared.toolAccessFsWrite");
+	if (caps.includes("net")) return t("settings.shared.toolAccessNet");
+	if (tool.readOnly) return t("settings.shared.toolAccessReadOnly");
+	if (caps.length === 0) return t("settings.shared.toolAccessExternal");
+	return t("settings.shared.toolAccessSideEffect");
 }
 
 export type SaveState = "loading" | "saved" | "dirty" | "saving" | "error";
 
-export const SAVE_LABELS: Record<SaveState, string> = {
-	loading: "读取中",
-	saved: "已保存",
-	dirty: "未保存",
-	saving: "保存中…",
-	error: "保存失败",
-};
+export const SAVE_LABELS: Record<SaveState, string> = new Proxy({} as Record<SaveState, string>, {
+	get: (_, key) => t((`settings.save.${String(key)}`) as MessageKey),
+	ownKeys: () => ["loading", "saved", "dirty", "saving", "error"],
+	getOwnPropertyDescriptor: (_, key) => ({
+		enumerable: true,
+		configurable: true,
+		value: t((`settings.save.${String(key)}`) as MessageKey),
+	}),
+});

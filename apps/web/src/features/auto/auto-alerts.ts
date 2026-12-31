@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { SoundEventId } from "@app/protocol";
 
 export interface AutoAlertState {
@@ -50,23 +51,26 @@ export function autoSoundEvent(previous: AutoAlertState | null | undefined, next
 	}
 }
 
-const PAUSE_REASON_LABEL: Record<string, string> = {
-	user: "用户暂停",
-	needs_input: "等待回答问题",
-	preflight: "运行前预检未通过",
-	confirm_milestone: "等待确认阶段完成",
-	stagnant: "连续无改善",
-	audit_exhausted: "审计未通过次数达上限",
-	audit_needs_human: "审计需人工裁决",
-	budget: "迭代/预算上限",
-	check_tampered: "冻结验收文件被改动",
-	mutation_dirty: "反证还原失败",
-	mutation_weak: "检查反证未通过",
-	error: "连续失败",
-	final_checks: "最终验收未通过",
-	executor_lost: "执行会话丢失",
-	delivery_blocked: "交付被阻断",
-};
+function pauseReasonLabel(reason: string): string {
+	switch (reason) {
+		case "user": return t("auto.pause.user");
+		case "needs_input": return t("auto.pause.needsInput");
+		case "preflight": return t("auto.pause.preflight");
+		case "confirm_milestone": return t("auto.pause.confirmMilestone");
+		case "stagnant": return t("auto.pause.stagnant");
+		case "audit_exhausted": return t("auto.pause.auditExhausted");
+		case "audit_needs_human": return t("auto.pause.auditNeedsHuman");
+		case "budget": return t("auto.pause.budget");
+		case "check_tampered": return t("auto.pause.checkTampered");
+		case "mutation_dirty": return t("auto.pause.mutationDirty");
+		case "mutation_weak": return t("auto.pause.mutationWeak");
+		case "error": return t("auto.pause.error");
+		case "final_checks": return t("auto.pause.finalChecks");
+		case "executor_lost": return t("auto.pause.executorLost");
+		case "delivery_blocked": return t("auto.pause.deliveryBlocked");
+		default: return reason;
+	}
+}
 
 function clip(text: string, max: number): string {
 	const flat = text.replace(/\s+/g, " ").trim();
@@ -75,45 +79,50 @@ function clip(text: string, max: number): string {
 
 /** Contextual system-notification title/body for an auto-run alert (same per-event notification toggle as chat). */
 export function autoAlertNotification(eventId: SoundEventId, info: AutoAlertInfo): { title: string; body: string } {
-	const goal = info.goal?.trim() ? `「${clip(info.goal, 60)}」` : "自动任务";
+	const goal = info.goal?.trim() ? t("auto.alert.goalQuote", { goal: clip(info.goal, 60) }) : t("auto.alert.goalDefault");
 	const applyStatus = info.applyStatus ?? null;
 	if ((applyStatus === "failed" || applyStatus === "rolled_back") && info.status !== "failed") {
 		return {
-			title: "自动任务应用失败",
-			body: `${goal}应用到工作区失败，请打开自动任务查看交付报告与原因。`,
+			title: t("auto.alert.applyFailedTitle"),
+			body: t("auto.alert.applyFailedBody", { goal }),
 		};
 	}
 	if (info.status === "awaiting_confirm") {
 		return {
-			title: "自动任务待确认章程",
-			body: `${goal}已完成章程起草，等待你确认后开始运行。`,
+			title: t("auto.alert.confirmTitle"),
+			body: t("auto.alert.confirmBody", { goal }),
 		};
 	}
 	if (eventId === "question") {
-		const reason = info.pauseReason ? (PAUSE_REASON_LABEL[info.pauseReason] ?? info.pauseReason) : "";
+		const reason = info.pauseReason ? pauseReasonLabel(info.pauseReason) : "";
 		return {
-			title: "自动任务需要你处理",
-			body: `${goal}已暂停，等待你回答或处理${reason ? `（${reason}）` : ""}。`,
+			title: t("auto.alert.actionNeededTitle"),
+			body: t("auto.alert.actionNeededBody", {
+				goal,
+				reason: reason ? t("auto.alert.reasonWrap", { reason }) : "",
+			}),
 		};
 	}
 	if (eventId === "error") {
-		const detail = info.error?.trim() ? `：${clip(info.error, 160)}` : "，请查看错误原因";
+		const detail = info.error?.trim() ? clip(info.error, 160) : "";
 		return {
-			title: "自动任务失败",
-			body: `${goal}运行失败${detail}。`,
+			title: t("auto.alert.failedTitle"),
+			body: detail
+				? t("auto.alert.failedBodyWithDetail", { goal, detail })
+				: t("auto.alert.failedBodyGeneric", { goal }),
 		};
 	}
 	if (eventId === "aborted") {
 		return {
-			title: "自动任务已停止",
-			body: `${goal}已停止/取消。`,
+			title: t("auto.alert.stoppedTitle"),
+			body: t("auto.alert.stoppedBody", { goal }),
 		};
 	}
 	if (eventId === "turnEnd") {
 		return {
-			title: "自动任务已完成",
-			body: `${goal}已完成，等待你审阅并应用。`,
+			title: t("auto.alert.doneTitle"),
+			body: t("auto.alert.doneBody", { goal }),
 		};
 	}
-	return { title: "自动任务更新", body: `${goal}状态已更新。` };
+	return { title: t("auto.alert.updateTitle"), body: t("auto.alert.updateBody", { goal }) };
 }

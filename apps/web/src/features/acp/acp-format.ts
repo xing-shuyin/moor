@@ -1,4 +1,6 @@
+import type { MessageKey } from "./../../i18n";
 import type { AcpTaskDetail, AcpTaskEvent, AcpTaskSummary, AcpToolCallRecord } from "./types";
+import { t } from "../../i18n";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -12,17 +14,17 @@ export type StatusTone = "amber" | "blue" | "green" | "red" | "gray";
 export function statusLabel(status: string): string {
 	switch (status) {
 		case "queued":
-			return "排队中";
+			return t("acp.status.queued");
 		case "running":
-			return "运行中";
+			return t("acp.status.running");
 		case "done":
-			return "已完成";
+			return t("acp.status.done");
 		case "error":
-			return "失败";
+			return t("acp.status.error");
 		case "cancelled":
-			return "已取消";
+			return t("acp.status.cancelled");
 		default:
-			return status || "未知";
+			return status || t("acp.common.unknown");
 	}
 }
 
@@ -112,31 +114,31 @@ export function formatClock(ts?: number): string {
 export function formatRelativeTime(ts: number, now = Date.now()): string {
 	if (!Number.isFinite(ts)) return "—";
 	const diff = Math.max(0, now - ts);
-	if (diff < 10_000) return "刚刚";
-	if (diff < 60_000) return `${Math.floor(diff / 1000)} 秒前`;
-	if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-	if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-	if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+	if (diff < 10_000) return t("acp.format.justNow");
+	if (diff < 60_000) return t("acp.format.secondsAgo", { count: Math.floor(diff / 1000) });
+	if (diff < 3_600_000) return t("acp.format.minutesAgo", { count: Math.floor(diff / 60_000) });
+	if (diff < 86_400_000) return t("acp.format.hoursAgo", { count: Math.floor(diff / 3_600_000) });
+	if (diff < 7 * 86_400_000) return t("acp.format.daysAgo", { count: Math.floor(diff / 86_400_000) });
 	const d = new Date(ts);
 	const nowDate = new Date(now);
 	const sameYear = d.getFullYear() === nowDate.getFullYear();
-	return sameYear ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+	return sameYear ? t("acp.format.monthDay", { month: d.getMonth() + 1, day: d.getDate() }) : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 export function formatDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return "—";
-	if (ms < 1000) return "<1 秒";
+	if (ms < 1000) return t("acp.format.durationLessThanSecond");
 	const seconds = ms / 1000;
-	if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} 秒`;
+	if (seconds < 60) return t("acp.format.durationSeconds", { value: seconds.toFixed(seconds < 10 ? 1 : 0) });
 	const wholeSeconds = Math.floor(seconds);
 	const minutes = Math.floor(wholeSeconds / 60);
 	if (minutes < 60) {
 		const rest = wholeSeconds % 60;
-		return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`;
+		return rest > 0 ? t("acp.format.durationMinutesSeconds", { minutes, seconds: rest }) : t("acp.format.durationMinutes", { minutes });
 	}
 	const hours = Math.floor(minutes / 60);
 	const restMinutes = minutes % 60;
-	return restMinutes > 0 ? `${hours} 小时 ${restMinutes} 分` : `${hours} 小时`;
+	return restMinutes > 0 ? t("acp.format.durationHoursMinutes", { hours, minutes: restMinutes }) : t("acp.format.durationHours", { hours });
 }
 
 export function taskDuration(task: Pick<AcpTaskDetail, "status" | "createdAt" | "startedAt" | "finishedAt">, now = Date.now()): string {
@@ -163,7 +165,7 @@ export function safeJson(value: unknown, maxChars = 24_000): string {
 			text = "[unserializable]";
 		}
 	}
-	if (maxChars > 0 && text.length > maxChars) return `${text.slice(0, maxChars)}\n…（已截断，共 ${text.length} 字符）`;
+	if (maxChars > 0 && text.length > maxChars) return `${text.slice(0, maxChars)}${t("acp.format.truncated", { count: text.length })}`;
 	return text;
 }
 
@@ -386,7 +388,7 @@ export function buildTimeline(events: readonly AcpTaskEvent[]): AcpTimelineItem[
 				items.push({
 					type: "tool",
 					...(event.toolCallId ? { toolCallId: event.toolCallId } : {}),
-					title: event.title || event.toolCallId || "工具调用",
+					title: event.title || event.toolCallId || t("acp.common.toolCall"),
 					...(event.status ? { status: event.status } : {}),
 					updates: [update],
 					firstSeq: event.seq,
@@ -401,29 +403,34 @@ export function buildTimeline(events: readonly AcpTaskEvent[]): AcpTimelineItem[
 	return items;
 }
 
-const EVENT_LABELS: Record<string, string> = {
-	agent_initialized: "Agent 初始化",
-	session_created: "创建会话",
-	task_queued: "任务排队",
-	task_started: "任务开始",
-	task_finished: "任务完成",
-	task_failed: "任务失败",
-	task_cancelled: "任务取消",
-	cancel_requested: "请求取消",
-	approval_requested: "请求审批",
-	approval_resolved: "审批结果",
-	tool_call: "工具调用",
-	tool_call_update: "工具更新",
-	plan: "计划更新",
-	usage_update: "用量更新",
-	update_normalization_error: "事件归一化错误",
-	agent_message_chunk: "Agent 回复",
-	agent_thought_chunk: "Agent 思考",
-	user_message_chunk: "用户消息",
-};
+const EVENT_LABEL_KEYS = [
+	"agent_initialized",
+	"session_created",
+	"task_queued",
+	"task_started",
+	"task_finished",
+	"task_failed",
+	"task_cancelled",
+	"cancel_requested",
+	"approval_requested",
+	"approval_resolved",
+	"tool_call",
+	"tool_call_update",
+	"plan",
+	"usage_update",
+	"update_normalization_error",
+	"agent_message_chunk",
+	"agent_thought_chunk",
+	"user_message_chunk",
+] as const;
+
+const EVENT_LABEL_MAP: Record<string, string> = Object.fromEntries(
+	EVENT_LABEL_KEYS.map((kind) => [kind, `acp.event.${kind}`]),
+);
 
 export function eventLabel(kind: string): string {
-	return EVENT_LABELS[kind] ?? kind;
+	const key = EVENT_LABEL_MAP[kind];
+	return key ? t((key) as MessageKey) : kind;
 }
 
 export function firstLine(text: string, max = 120): string {
@@ -436,8 +443,8 @@ export function firstLine(text: string, max = 120): string {
 export function listResultText(task: Pick<AcpTaskSummary, "status" | "error" | "resultPreview">): string {
 	if (task.error) return task.error;
 	if (task.resultPreview) return task.resultPreview;
-	if (task.status === "running") return "正在执行…";
-	if (task.status === "queued") return "等待调度…";
-	if (task.status === "cancelled") return "任务已取消，没有回复";
-	return "（无回复内容）";
+	if (task.status === "running") return t("acp.format.listRunning");
+	if (task.status === "queued") return t("acp.format.listQueued");
+	if (task.status === "cancelled") return t("acp.format.listCancelled");
+	return t("acp.common.noReplyContentParen");
 }

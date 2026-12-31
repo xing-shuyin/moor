@@ -22,6 +22,7 @@ import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { ModelSelect, ProjectSelect, type ModelSelectAcpAgent } from "../../components/selectors";
 import { formatRelativeTime } from "../../format";
+import { t, useI18n } from "../../i18n";
 import { displayLabel, type DisplaySettings } from "../../display";
 import { TranscriptStream } from "../chat/TranscriptStream";
 import { DocPicker } from "./DocPicker";
@@ -41,90 +42,105 @@ export interface AutoRunsViewProps {
 type Tone = "ok" | "warn" | "bad" | "live" | "muted";
 type IconTone = "amber" | "blue" | "green" | "red" | "gray";
 
-const RUN_STATUS: Record<string, { label: string; tone: Tone; icon: string; iconTone: IconTone }> = {
-	drafting: { label: "起草章程中", tone: "live", icon: "brain", iconTone: "blue" },
-	awaiting_confirm: { label: "待确认章程", tone: "warn", icon: "edit", iconTone: "amber" },
-	running: { label: "运行中", tone: "live", icon: "play", iconTone: "blue" },
-	needs_input: { label: "待你回答", tone: "warn", icon: "help", iconTone: "amber" },
-	paused: { label: "已暂停", tone: "warn", icon: "pause", iconTone: "amber" },
-	done: { label: "机械验收通过 · 待审阅应用", tone: "ok", icon: "check", iconTone: "green" },
-	failed: { label: "失败", tone: "bad", icon: "x", iconTone: "red" },
-	cancelled: { label: "已取消", tone: "muted", icon: "stop", iconTone: "gray" },
-};
+function runStatusMap(): Record<string, { label: string; tone: Tone; icon: string; iconTone: IconTone }> {
+	return {
+		drafting: { label: t("auto.status.drafting"), tone: "live", icon: "brain", iconTone: "blue" },
+		awaiting_confirm: { label: t("auto.status.awaitingConfirm"), tone: "warn", icon: "edit", iconTone: "amber" },
+		running: { label: t("auto.status.running"), tone: "live", icon: "play", iconTone: "blue" },
+		needs_input: { label: t("auto.status.needsInput"), tone: "warn", icon: "help", iconTone: "amber" },
+		paused: { label: t("auto.status.paused"), tone: "warn", icon: "pause", iconTone: "amber" },
+		done: { label: t("auto.status.done"), tone: "ok", icon: "check", iconTone: "green" },
+		failed: { label: t("auto.status.failed"), tone: "bad", icon: "x", iconTone: "red" },
+		cancelled: { label: t("auto.status.cancelled"), tone: "muted", icon: "stop", iconTone: "gray" },
+	};
+}
 
 /** Human-readable sub-phase while `status === "running"`: delivery/finalization phases don't create a new iteration row. */
-const RUN_PHASE: Record<string, { short: string; title: string; hint: string; icon: string }> = {
-	prepare: {
-		short: "准备工作区",
-		title: "正在准备影子工作区",
-		hint: "复制工作区、计算基线检查并准备只读依赖缓存…",
-		icon: "folder",
-	},
-	iterate: {
-		short: "阶段迭代",
-		title: "正在执行阶段迭代",
-		hint: "执行者在影子工作区修改并提交，宿主运行当前阶段验收检查；全绿后进入独立审计。",
-		icon: "play",
-	},
-	final_gates: {
-		short: "最终验收 / 反证",
-		title: "正在做最终验收与反证",
-		hint: "重复运行全部 done 检查、抽样变异反证与终局审计…",
-		icon: "shield",
-	},
-	artifact: {
-		short: "生成交付工件",
-		title: "正在生成交付工件",
-		hint: "打包不可变交付树、补丁与交付清单…",
-		icon: "file-text",
-	},
-	clean_room: {
-		short: "clean room 隔离复验",
-		title: "正在 clean room 隔离复验",
-		hint: "在不含影子残留的临时干净副本里重复运行全部验收检查，并生成交付清单与报告（可能需要数分钟）。",
-		icon: "shield",
-	},
-};
+function runPhaseMap(): Record<string, { short: string; title: string; hint: string; icon: string }> {
+	return {
+		prepare: {
+			short: t("auto.phase.prepare.short"),
+			title: t("auto.phase.prepare.title"),
+			hint: t("auto.phase.prepare.hint"),
+			icon: "folder",
+		},
+		iterate: {
+			short: t("auto.phase.iterate.short"),
+			title: t("auto.phase.iterate.title"),
+			hint: t("auto.phase.iterate.hint"),
+			icon: "play",
+		},
+		final_gates: {
+			short: t("auto.phase.finalGates.short"),
+			title: t("auto.phase.finalGates.title"),
+			hint: t("auto.phase.finalGates.hint"),
+			icon: "shield",
+		},
+		artifact: {
+			short: t("auto.phase.artifact.short"),
+			title: t("auto.phase.artifact.title"),
+			hint: t("auto.phase.artifact.hint"),
+			icon: "file-text",
+		},
+		clean_room: {
+			short: t("auto.phase.cleanRoom.short"),
+			title: t("auto.phase.cleanRoom.title"),
+			hint: t("auto.phase.cleanRoom.hint"),
+			icon: "shield",
+		},
+	};
+}
 
-const ROLE_LABEL: Record<string, string> = { draft: "规划", executor: "执行", auditor: "审计", system: "系统错误" };
+function roleLabels(): Record<string, string> {
+	return { draft: t("auto.role.draft"), executor: t("auto.role.executor"), auditor: t("auto.role.auditor"), system: t("auto.role.system") };
+}
 
-const ITER_STATUS: Record<string, { label: string; tone: Tone }> = {
-	running: { label: "进行中", tone: "live" },
-	done: { label: "完成", tone: "ok" },
-	aborted: { label: "已中止", tone: "warn" },
-	failed: { label: "失败", tone: "bad" },
-};
+function iterStatusMap(): Record<string, { label: string; tone: Tone }> {
+	return {
+		running: { label: t("auto.iterStatus.running"), tone: "live" },
+		done: { label: t("auto.iterStatus.done"), tone: "ok" },
+		aborted: { label: t("auto.iterStatus.aborted"), tone: "warn" },
+		failed: { label: t("auto.iterStatus.failed"), tone: "bad" },
+	};
+}
 
-const PAUSE_REASON: Record<string, string> = {
-	user: "用户暂停",
-	needs_input: "等待回答问题",
-	preflight: "运行前预检未通过",
-	confirm_milestone: "等待确认阶段完成",
-	stagnant: "连续无改善",
-	audit_exhausted: "审计未通过次数达上限",
-	audit_needs_human: "审计需人工裁决",
-	budget: "迭代/预算上限",
-	check_tampered: "冻结验收文件被改动",
-	mutation_dirty: "反证还原失败",
-	mutation_weak: "检查反证未通过",
-	error: "连续失败",
-	final_checks: "最终验收未通过",
-	executor_lost: "执行会话丢失",
-	delivery_blocked: "交付被阻断",
-};
+function pauseReasonLabel(key: string): string {
+	switch (key) {
+		case "user": return t("auto.pause.user");
+		case "needs_input": return t("auto.pause.needsInput");
+		case "preflight": return t("auto.pause.preflight");
+		case "confirm_milestone": return t("auto.pause.confirmMilestone");
+		case "stagnant": return t("auto.pause.stagnant");
+		case "audit_exhausted": return t("auto.pause.auditExhausted");
+		case "audit_needs_human": return t("auto.pause.auditNeedsHuman");
+		case "budget": return t("auto.pause.budget");
+		case "check_tampered": return t("auto.pause.checkTampered");
+		case "mutation_dirty": return t("auto.pause.mutationDirty");
+		case "mutation_weak": return t("auto.pause.mutationWeak");
+		case "error": return t("auto.pause.error");
+		case "final_checks": return t("auto.pause.finalChecks");
+		case "executor_lost": return t("auto.pause.executorLost");
+		case "delivery_blocked": return t("auto.pause.deliveryBlocked");
+		default: return key;
+	}
+}
 
-const AUDIT_LABEL: Record<string, { label: string; tone: Tone }> = {
-	met: { label: "met · 阶段达成", tone: "ok" },
-	not_met: { label: "not_met · 打回返工", tone: "bad" },
-	needs_human: { label: "needs_human · 交人工裁决", tone: "warn" },
-};
+function auditLabelMap(): Record<string, { label: string; tone: Tone }> {
+	return {
+		met: { label: t("auto.audit.met"), tone: "ok" },
+		not_met: { label: t("auto.audit.notMet"), tone: "bad" },
+		needs_human: { label: t("auto.audit.needsHuman"), tone: "warn" },
+	};
+}
 
-const OUTCOME_LABEL: Record<string, { label: string; tone: Tone }> = {
-	done: { label: "机械验收通过 · 待你审阅应用", tone: "ok" },
-	failed: { label: "失败", tone: "bad" },
-	cancelled: { label: "已取消", tone: "muted" },
-	paused: { label: "暂停（可继续）", tone: "warn" },
-};
+function outcomeLabelMap(): Record<string, { label: string; tone: Tone }> {
+	return {
+		done: { label: t("auto.outcome.done"), tone: "ok" },
+		failed: { label: t("auto.outcome.failed"), tone: "bad" },
+		cancelled: { label: t("auto.outcome.cancelled"), tone: "muted" },
+		paused: { label: t("auto.outcome.paused"), tone: "warn" },
+	};
+}
 
 function fmtDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return "—";
@@ -241,7 +257,7 @@ function Fold({
 
 function CheckList({ results }: { results: readonly AutoCheckResult[] }) {
 	const [open, setOpen] = useState<Record<string, boolean>>({});
-	if (results.length === 0) return <div className="muted auto-small">（还没有检查结果）</div>;
+	if (results.length === 0) return <div className="muted auto-small">{t("auto.checks.empty")}</div>;
 	return (
 		<div className="auto-c-checks">
 			{results.map((r) => (
@@ -258,7 +274,7 @@ function CheckList({ results }: { results: readonly AutoCheckResult[] }) {
 							className="auto-c-chk-output-btn"
 							onClick={() => setOpen((cur) => ({ ...cur, [r.checkId]: !cur[r.checkId] }))}
 						>
-							{open[r.checkId] ? "收起输出" : "查看输出"}
+							{open[r.checkId] ? t("auto.checks.hideOutput") : t("auto.checks.viewOutput")}
 						</button>
 					) : null}
 					{open[r.checkId] && r.output ? <pre className="auto-pre">{r.output}</pre> : null}
@@ -286,10 +302,10 @@ function QuestionCard({
 		<div className={`auto-c-q${question.status === "open" && question.blocking ? " blocking" : ""}`}>
 			<div className="auto-c-q-head">
 				<span className={`auto-c-pill ${question.blocking ? "warn" : "live"}`}>
-					{question.blocking ? "阻塞问题" : "非阻塞 · 默认继续"}
+					{question.blocking ? t("auto.question.blocking") : t("auto.question.nonBlocking")}
 				</span>
 				<span className={`auto-c-pill ${question.status === "open" ? "warn" : question.status === "answered" ? "ok" : "live"}`}>
-					{question.status === "open" ? "等待回答" : question.status === "answered" ? "已回答" : "按默认值继续"}
+					{question.status === "open" ? t("auto.question.waitingAnswer") : question.status === "answered" ? t("auto.question.answered") : t("auto.question.defaultContinue")}
 				</span>
 				{kind ? <span className="auto-c-pill muted mono">{kind}</span> : null}
 				<span className="muted auto-small">{formatRelativeTime(question.createdAt)}</span>
@@ -297,9 +313,10 @@ function QuestionCard({
 			<div className="auto-c-q-text">{question.question}</div>
 			{question.status !== "open" && question.answer ? (
 				<div className="auto-c-q-answer">
-					回答：{chosen ? chosenLabel : ""}
-					{question.answer.text ? `${chosen ? "：" : ""}${question.answer.text}` : ""}
-					<span className="muted"> （{question.answer.answeredBy === "human" ? "人工" : "默认值"}）</span>
+					{t("auto.question.answerPrefix", {
+					answer: `${chosen ? chosenLabel : ""}${question.answer.text ? `${chosen ? t("auto.question.colon") : ""}${question.answer.text}` : ""}`,
+				})}
+				<span className="muted">{t("auto.question.byWrap", { who: question.answer.answeredBy === "human" ? t("auto.question.byHuman") : t("auto.question.byDefault") })}</span>
 				</div>
 			) : null}
 			{canAnswer && question.options.length > 0 ? (
@@ -314,9 +331,9 @@ function QuestionCard({
 						>
 							<span className="auto-c-q-opt-label">
 								{o.label}
-								{o.id === question.defaultOptionId ? "（默认）" : ""}
-								{o.reversible ? " · 可回退" : " · 不可回退"}
-								{o.checkChange ? ` · 将更新章程检查 ${o.checkChange.id}` : ""}
+								{o.id === question.defaultOptionId ? t("auto.question.defaultTag") : ""}
+								{o.reversible ? t("auto.question.reversible") : t("auto.question.irreversible")}
+								{o.checkChange ? t("auto.question.checkChange", { id: o.checkChange.id }) : ""}
 							</span>
 						</button>
 					))}
@@ -326,7 +343,7 @@ function QuestionCard({
 				<div className="auto-c-q-row">
 					<input
 						className="input"
-						placeholder="补充说明或文字回答…"
+						placeholder={t("auto.question.textPlaceholder")}
 						value={text}
 						onChange={(e) => setText(e.target.value)}
 					/>
@@ -336,7 +353,7 @@ function QuestionCard({
 						disabled={busy || !text.trim()}
 						onClick={() => onAnswer(undefined, text.trim())}
 					>
-						只提交文字
+						{t("auto.question.submitTextOnly")}
 					</button>
 				</div>
 			) : null}
@@ -345,19 +362,20 @@ function QuestionCard({
 }
 
 function CharterSummary({ charter, milestones }: { charter: AutoCharter; milestones: AutoMilestoneView[] }) {
+	const ROLE_LABEL = roleLabels();
 	const statusOf = (id: string) => milestones.find((m) => m.id === id)?.status ?? "pending";
 	const byId = new Map(charter.checks.map((c) => [c.id, c]));
 	return (
 		<div className="auto-c-charter">
 			<div className="auto-c-kv">
-				<span>目标</span>
+				<span>{t("auto.charter.goal")}</span>
 				<span>{charter.goal}</span>
 			</div>
 			<div className="auto-c-kv">
-				<span>约束</span>
+				<span>{t("auto.charter.constraints")}</span>
 				<span className="auto-c-tags">
 					{charter.constraints.length === 0 ? (
-						<span className="muted">（无）</span>
+						<span className="muted">{t("auto.charter.none")}</span>
 					) : (
 						charter.constraints.map((c, i) => (
 							<span key={i} className="auto-c-tag">
@@ -368,16 +386,21 @@ function CharterSummary({ charter, milestones }: { charter: AutoCharter; milesto
 				</span>
 			</div>
 			<div className="auto-c-kv">
-				<span>预算</span>
+				<span>{t("auto.charter.budget")}</span>
 				<span className="mono">
-					阶段迭代 ≤ {charter.budget.maxIterationsPerMilestone} · 总迭代 ≤ {charter.budget.maxTotalIterations} · 单轮超时 ≤{" "}
-					{charter.budget.iterationTimeoutMin ?? 60} 分钟 · 总时长 ≤ {charter.budget.maxWallClockMin} 分钟 · tokens ≤{" "}
-					{fmtInt(charter.budget.maxTokens)} · 审计重试 ≤ {charter.budget.maxAuditsPerMilestone}
+					{t("auto.charter.budgetSummary", {
+						maxPerMs: charter.budget.maxIterationsPerMilestone,
+						maxTotal: charter.budget.maxTotalIterations,
+						timeout: charter.budget.iterationTimeoutMin ?? 60,
+						maxWall: charter.budget.maxWallClockMin,
+						maxTokens: fmtInt(charter.budget.maxTokens),
+						maxAudits: charter.budget.maxAuditsPerMilestone,
+					})}
 				</span>
 			</div>
 			{charter.models && (charter.models.draft || charter.models.executor || charter.models.auditor) ? (
 				<div className="auto-c-kv">
-					<span>角色模型</span>
+					<span>{t("auto.charter.roleModels")}</span>
 					<span className="mono">
 						{(["draft", "executor", "auditor"] as const)
 							.filter((role) => Boolean(charter.models?.[role]))
@@ -387,7 +410,7 @@ function CharterSummary({ charter, milestones }: { charter: AutoCharter; milesto
 				</div>
 			) : null}
 			<div className="auto-c-kv">
-				<span>阶段</span>
+				<span>{t("auto.charter.milestones")}</span>
 				<div className="auto-c-ms-grid">
 					{charter.milestones.map((m) => {
 						const st = statusOf(m.id);
@@ -402,9 +425,9 @@ function CharterSummary({ charter, milestones }: { charter: AutoCharter; milesto
 											{m.id} {m.title}
 										</span>
 										<span className={`auto-c-pill ${st === "done" ? "ok" : st === "active" ? "live" : "muted"}`}>
-											{st === "done" ? "已完成" : st === "active" ? "进行中" : "待开始"}
+											{st === "done" ? t("auto.ms.done") : st === "active" ? t("auto.ms.active") : t("auto.ms.pending")}
 										</span>
-										{m.review === "ask" ? <span className="auto-c-pill warn">完成后需人工确认</span> : null}
+										{m.review === "ask" ? <span className="auto-c-pill warn">{t("auto.ms.reviewAsk")}</span> : null}
 									</div>
 									<p>{m.brief}</p>
 									<div className="auto-c-tags">
@@ -421,7 +444,7 @@ function CharterSummary({ charter, milestones }: { charter: AutoCharter; milesto
 				</div>
 			</div>
 			<div>
-				<div className="auto-c-sub">验收检查（宿主执行、判据冻结）</div>
+				<div className="auto-c-sub">{t("auto.charter.checksTitle")}</div>
 				<div className="auto-c-defs">
 					{charter.checks.map((c) => (
 						<div key={c.id} className="auto-c-def">
@@ -430,11 +453,11 @@ function CharterSummary({ charter, milestones }: { charter: AutoCharter; milesto
 							<code className="auto-c-def-cmd">
 								{c.cmd ??
 									(c.expect
-										? `${c.expect.file}${c.expect.contains !== undefined ? ` 包含 ${JSON.stringify(c.expect.contains)}` : ` jsonPath ${JSON.stringify(c.expect.jsonPath)}`}`
+										? `${c.expect.contains !== undefined ? t("auto.charter.checkContains", { file: c.expect.file, value: JSON.stringify(c.expect.contains) }) : `${c.expect.file} jsonPath ${JSON.stringify(c.expect.jsonPath)}`}`
 										: "")}
 							</code>
-							{c.negative ? <span className="auto-c-pill warn">负向</span> : null}
-							{charter.done.includes(c.id) ? <span className="auto-c-pill ok">最终验收</span> : null}
+							{c.negative ? <span className="auto-c-pill warn">{t("auto.charter.negative")}</span> : null}
+							{charter.done.includes(c.id) ? <span className="auto-c-pill ok">{t("auto.charter.finalCheck")}</span> : null}
 						</div>
 					))}
 				</div>
@@ -462,8 +485,11 @@ function IterationTurn({
 	expandedFolds: ReadonlySet<string>;
 	onToggleFold: (id: string) => void;
 }) {
+	const ROLE_LABEL = roleLabels();
+	const ITER_STATUS = iterStatusMap();
+	const AUDIT_LABEL = auditLabelMap();
 	const isSystem = it.role === "system";
-	const status = isSystem ? { label: "已记录", tone: "warn" as Tone } : ITER_STATUS[it.status] ?? { label: it.status, tone: "muted" as Tone };
+	const status = isSystem ? { label: t("auto.iter.logged"), tone: "warn" as Tone } : ITER_STATUS[it.status] ?? { label: it.status, tone: "muted" as Tone };
 	const handover = it.handover;
 	const audit = it.audit;
 	const auditMeta = audit ? AUDIT_LABEL[audit.verdict] : null;
@@ -511,7 +537,7 @@ function IterationTurn({
 				</span>
 				<span className="auto-c-t-name">
 					{isSystem ? (
-						"系统错误"
+						t("auto.role.system")
 					) : (
 						<>
 							{ROLE_LABEL[it.role] ?? it.role}
@@ -525,9 +551,9 @@ function IterationTurn({
 					{status.label}
 				</span>
 				{audit && auditMeta ? <span className={`auto-c-pill ${auditMeta.tone}`}>{auditMeta.label}</span> : null}
-				{handover?.status === "milestone_ready" ? <span className="auto-c-pill ok">声明阶段就绪</span> : null}
-				{handover?.status === "blocked" ? <span className="auto-c-pill warn">声明被阻塞</span> : null}
-				{handover?.updatedBy === "human" ? <span className="auto-c-pill warn">人工改过交接单</span> : null}
+				{handover?.status === "milestone_ready" ? <span className="auto-c-pill ok">{t("auto.iter.milestoneReady")}</span> : null}
+				{handover?.status === "blocked" ? <span className="auto-c-pill warn">{t("auto.iter.declaredBlocked")}</span> : null}
+				{handover?.updatedBy === "human" ? <span className="auto-c-pill warn">{t("auto.iter.handoverEdited")}</span> : null}
 				<span className="auto-c-t-right">
 					{!isSystem ? (
 						<span className="auto-c-t-when">
@@ -542,7 +568,7 @@ function IterationTurn({
 							disabled={sessionLoading}
 							onClick={onToggleSession}
 						>
-							<Icon name="eye" size={11} /> {sessionLoading ? "加载中…" : sessionShown ? "收起会话" : "查看会话"}
+							<Icon name="eye" size={11} /> {sessionLoading ? t("auto.common.loading") : sessionShown ? t("auto.iter.collapseSession") : t("auto.iter.viewSession")}
 						</button>
 					) : null}
 				</span>
@@ -552,37 +578,37 @@ function IterationTurn({
 					{it.error ? <p className={errClass}>{it.errorKind ? `[${it.errorKind}] ` : ""}{it.error}</p> : null}
 					{isSystem ? (
 						<p className="dim" style={{ marginTop: 4 }}>
-							运行没有因此中断：下一轮执行会先看到这条报错并尝试修复；连续多次失败会暂停询问是否继续。
+							{t("auto.iter.systemNote")}
 						</p>
 					) : null}
 					{handover?.summary ? <p className={it.error ? "dim" : ""}>{handover.summary}</p> : null}
 					{!handover?.summary && !it.error && it.role === "draft" ? (
-						<p className="dim">起草章程（阶段 / 验收检查 / 预算）</p>
+						<p className="dim">{t("auto.iter.draftingSummary")}</p>
 					) : null}
 					{hasHandoverExtra && handover ? (
-						<Fold summary="交接单详情">
+						<Fold summary={t("auto.iter.handoverDetails")}>
 							<div className="auto-c-well auto-c-kvs">
 								{handover.decisions.length > 0 ? (
 									<div>
-										<b>决定</b>
+										<b>{t("auto.iter.decisions")}</b>
 										{handover.decisions.join("；")}
 									</div>
 								) : null}
 								{handover.nextSteps.length > 0 ? (
 									<div>
-										<b>下一步</b>
+										<b>{t("auto.iter.nextSteps")}</b>
 										{handover.nextSteps.join("；")}
 									</div>
 								) : null}
 								{handover.openQuestions && handover.openQuestions.length > 0 ? (
 									<div>
-										<b>悬而未决</b>
+										<b>{t("auto.iter.openQuestions")}</b>
 										{handover.openQuestions.join("；")}
 									</div>
 								) : null}
 								{handover.updatedBy === "human" ? (
 									<div>
-										<b>来源</b>交接单已被人工修改
+										<b>{t("auto.iter.source")}</b>{t("auto.iter.humanModified")}
 									</div>
 								) : null}
 							</div>
@@ -592,20 +618,20 @@ function IterationTurn({
 						<div className="auto-c-audit">
 							<p>{audit.summary}</p>
 							{audit.concerns.length > 0 || audit.outOfScope.length > 0 ? (
-								<Fold summary="审计意见" hint={`${audit.concerns.length} 条关注 · ${audit.outOfScope.length} 条范围外`}>
+								<Fold summary={t("auto.iter.auditOpinions")} hint={t("auto.iter.auditHint", { concerns: audit.concerns.length, outOfScope: audit.outOfScope.length })}>
 									<div className="auto-c-well">
 										{audit.concerns.length > 0 ? (
 											<ul className="auto-c-bullets">
 												{audit.concerns.map((c, i) => (
 													<li key={i}>
-														{c.item} <span className="auto-c-ev">（证据：{c.evidence}）</span>
+														{c.item} <span className="auto-c-ev">{t("auto.iter.evidence", { evidence: c.evidence })}</span>
 													</li>
 												))}
 											</ul>
 										) : null}
 										{audit.outOfScope.length > 0 ? (
 											<div className="auto-c-kvs auto-c-audit-out">
-												<b>越界 / 范围外</b>
+												<b>{t("auto.iter.outOfScopeLabel")}</b>
 												{audit.outOfScope.join("；")}
 											</div>
 										) : null}
@@ -616,8 +642,8 @@ function IterationTurn({
 					) : null}
 					{it.checks ? (
 						<Fold
-							summary="检查结果"
-							hint={`${it.checks.filter((c) => c.ok).length} / ${it.checks.length} 通过`}
+							summary={t("auto.iter.checkResults")}
+							hint={t("auto.iter.checksPassed", { passed: it.checks.filter((c) => c.ok).length, total: it.checks.length })}
 							defaultOpen={it.status === "running"}
 						>
 							<div className="auto-c-well">
@@ -628,15 +654,15 @@ function IterationTurn({
 					{sessionShown ? (
 						<div className="auto-c-session">
 							<div className="auto-c-session-head">
-								<b>会话记录 · {session?.model ?? "…"}</b>
+								<b>{t("auto.iter.sessionRecord", { model: session?.model ?? "…" })}</b>
 								{session ? (
 									<span>
-										{session.messages.length} 条消息{session.running ? " · 进行中（每 2 秒刷新）" : ""}
+										{t("auto.iter.messageCount", { count: session.messages.length, running: session.running ? t("auto.iter.liveRefresh") : "" })}
 									</span>
 								) : (
-									<span>正在加载…</span>
+									<span>{t("auto.iter.loadingShort")}</span>
 								)}
-								<span className="auto-c-pill muted">显示模式：{displayLabel(display)}（跟随对话）</span>
+								<span className="auto-c-pill muted">{t("auto.iter.displayMode", { mode: displayLabel(display) })}</span>
 							</div>
 							{session ? (
 								session.entries && session.entries.length > 0 ? (
@@ -649,12 +675,12 @@ function IterationTurn({
 										/>
 									</div>
 								) : (
-									<div className="auto-c-session-empty">（尚无消息）</div>
+									<div className="auto-c-session-empty">{t("auto.iter.noMessagesYet")}</div>
 								)
 							) : sessionLoading ? (
-								<div className="auto-c-session-empty">正在加载会话记录…</div>
+								<div className="auto-c-session-empty">{t("auto.iter.loadingSession")}</div>
 							) : (
-								<div className="auto-c-session-empty">（会话暂时不可用）</div>
+								<div className="auto-c-session-empty">{t("auto.iter.sessionUnavailable")}</div>
 							)}
 						</div>
 					) : null}
@@ -675,15 +701,16 @@ function ReportView({
 	onContinueNext?: (() => void) | null;
 	notify: (text: string, kind?: "ok" | "error" | "info") => void;
 }) {
+	const OUTCOME_LABEL = outcomeLabelMap();
 	const outcome = OUTCOME_LABEL[report.outcome] ?? { label: report.outcome, tone: "muted" as Tone };
 	const outTone = report.outcome === "done" ? "executor" : report.outcome === "failed" ? "bad" : "warn";
 	const outIcon = report.outcome === "done" ? "check" : report.outcome === "failed" ? "x" : "clipboard";
 	const copyHint = async () => {
 		try {
 			await navigator.clipboard.writeText(report.applyHint);
-			notify("已复制应用命令", "ok");
+			notify(t("auto.report.copiedApplyCmd"), "ok");
 		} catch (err) {
-			notify(`复制失败：${errorText(err)}`, "error");
+			notify(t("auto.report.copyFailed", { error: errorText(err) }), "error");
 		}
 	};
 	return (
@@ -692,26 +719,33 @@ function ReportView({
 				<span className={`auto-c-av ${outTone}`}>
 					<Icon name={outIcon} size={14} />
 				</span>
-				<span className="auto-c-report-title">{report.outcome === "done" ? "全部阶段完成 · 交付报告" : "交付报告"}</span>
+				<span className="auto-c-report-title">{report.outcome === "done" ? t("auto.report.titleDone") : t("auto.report.title")}</span>
 				<span className={`auto-c-pill ${outcome.tone}`}>{outcome.label}</span>
 				<span className="auto-c-report-cost">
-					输入 {fmtTokens(report.cost.inputTokens)} · 输出 {fmtTokens(report.cost.outputTokens)} · 用时 {fmtDuration(report.cost.wallClockMs)}
+					{t("auto.report.costSummary", {
+						input: fmtTokens(report.cost.inputTokens),
+						output: fmtTokens(report.cost.outputTokens),
+						wall: fmtDuration(report.cost.wallClockMs),
+					})}
 					{report.cost.invocationTokens
-						? ` · 调用树叶子 输入 ${fmtTokens(report.cost.invocationTokens.input)} / 输出 ${fmtTokens(report.cost.invocationTokens.output)}`
+						? t("auto.report.leafCostSummary", {
+								input: fmtTokens(report.cost.invocationTokens.input),
+								output: fmtTokens(report.cost.invocationTokens.output),
+							})
 						: ""}
 				</span>
 			</div>
 			<div>
-				<div className="auto-c-sub">最终验收检查</div>
+				<div className="auto-c-sub">{t("auto.report.doneChecks")}</div>
 				{report.doneChecks.length > 0 ? (
 					<CheckList results={report.doneChecks} />
 				) : (
-					<div className="muted auto-small">（还没有跑过最终验收）</div>
+					<div className="muted auto-small">{t("auto.report.noFinalChecks")}</div>
 				)}
 			</div>
 			{report.mutationProofs && report.mutationProofs.length > 0 ? (
 				<div>
-					<div className="auto-c-sub">反证（变异 / 基线回退）</div>
+					<div className="auto-c-sub">{t("auto.report.proofsTitle")}</div>
 					<div className="auto-c-proofs">
 						{report.mutationProofs.map((p) => (
 							<div key={p.checkId} className="auto-c-proof">
@@ -727,7 +761,7 @@ function ReportView({
 			) : null}
 			{report.finalAudit ? (
 				<div>
-					<div className="auto-c-sub">终局审计（advisory，不改变 done 判定）</div>
+					<div className="auto-c-sub">{t("auto.report.finalAuditTitle")}</div>
 					<div className="auto-c-audit">
 						<div className="auto-c-audit-head">
 							<span>{report.finalAudit.summary}</span>
@@ -736,14 +770,14 @@ function ReportView({
 							<ul className="auto-c-bullets" style={{ marginTop: 4 }}>
 								{report.finalAudit.concerns.map((c, i) => (
 									<li key={i}>
-										{c.item} <span className="auto-c-ev">（证据：{c.evidence}）</span>
+										{c.item} <span className="auto-c-ev">{t("auto.iter.evidence", { evidence: c.evidence })}</span>
 									</li>
 								))}
 							</ul>
 						) : null}
 						{report.finalAudit.outOfScope.length > 0 ? (
 							<div className="auto-c-kvs auto-c-audit-out">
-								<b>范围外</b>
+								<b>{t("auto.report.outOfScope")}</b>
 								{report.finalAudit.outOfScope.join("；")}
 							</div>
 						) : null}
@@ -752,7 +786,7 @@ function ReportView({
 			) : null}
 			{report.advisories.length > 0 ? (
 				<div>
-					<div className="auto-c-sub">待你复核 / 提示</div>
+					<div className="auto-c-sub">{t("auto.report.advisories")}</div>
 					<ul className="auto-c-bullets">
 						{report.advisories.map((a, i) => (
 							<li key={i}>{a}</li>
@@ -762,7 +796,7 @@ function ReportView({
 			) : null}
 			{report.nextSteps.length > 0 ? (
 				<div>
-					<div className="auto-c-sub">下一步</div>
+					<div className="auto-c-sub">{t("auto.iter.nextSteps")}</div>
 					<ul className="auto-c-bullets">
 						{report.nextSteps.map((s, i) => (
 							<li key={i}>{s}</li>
@@ -772,21 +806,21 @@ function ReportView({
 			) : null}
 			{onContinueNext ? (
 				<div className="auto-c-report-copyrow">
-					<div className="auto-c-sub">接续下一任务</div>
+					<div className="auto-c-sub">{t("auto.report.continueTitle")}</div>
 					<span className="grow" />
 					<button type="button" className="btn sm" onClick={onContinueNext}>
-						<Icon name="play" size={11} /> 用下一步建议新建任务（可先修改）
+						<Icon name="play" size={11} /> {t("auto.report.newFromNextSteps")}
 					</button>
 				</div>
 			) : null}
 			{applyInfo ? (
 				<div>
-					<div className="auto-c-sub">应用到真实工作区</div>
+					<div className="auto-c-sub">{t("auto.report.applyTitle")}</div>
 					<div className="auto-c-applyinfo">
 						<span
 							className={`auto-c-pill ${applyInfo.status === "applied" ? "ok" : applyInfo.status === "failed" ? "bad" : "warn"}`}
 						>
-							{applyInfo.status === "applied" ? "已应用" : applyInfo.status === "failed" ? "未应用" : "已回滚"}
+							{applyInfo.status === "applied" ? t("auto.report.applied") : applyInfo.status === "failed" ? t("auto.report.notApplied") : t("auto.report.rolledBack")}
 						</span>
 						{applyInfo.status === "applied" && applyInfo.strategy === "git_branch" ? (
 							<span className="mono">
@@ -795,11 +829,11 @@ function ReportView({
 							</span>
 						) : null}
 						{applyInfo.status === "applied" && applyInfo.strategy === "files" ? (
-							<span>文件已写入工作区（可用「撤销应用」恢复原文件）</span>
+							<span>{t("auto.report.filesApplied")}</span>
 						) : null}
 						{applyInfo.message ? <span>{applyInfo.message}</span> : null}
-						{applyInfo.nextRunId ? <span>已自动接续下一任务（起草章程中）</span> : null}
-						{applyInfo.cleanedAt ? <span>影子工作区已清理（磁盘已释放；撤销应用仍可用分支/备份）</span> : null}
+						{applyInfo.nextRunId ? <span>{t("auto.report.autoContinued")}</span> : null}
+						{applyInfo.cleanedAt ? <span>{t("auto.report.shadowCleaned")}</span> : null}
 					</div>
 					{applyInfo.push ? (
 						<div className="auto-c-applyinfo" style={{ marginTop: 2 }}>
@@ -808,7 +842,7 @@ function ReportView({
 									applyInfo.push.status === "failed" ? "bad" : applyInfo.push.status === "pr_created" ? "ok" : "warn"
 								}`}
 							>
-								{applyInfo.push.status === "pr_created" ? "已创建 PR" : applyInfo.push.status === "pushed" ? "已推送分支" : "推送失败"}
+								{applyInfo.push.status === "pr_created" ? t("auto.report.prCreated") : applyInfo.push.status === "pushed" ? t("auto.report.branchPushed") : t("auto.report.pushFailed")}
 							</span>
 							{applyInfo.push.prUrl ? (
 								<a className="auto-c-extlink" href={applyInfo.push.prUrl} target="_blank" rel="noreferrer">
@@ -824,10 +858,10 @@ function ReportView({
 			{report.applyHint ? (
 				<div>
 					<div className="auto-c-report-copyrow">
-						<div className="auto-c-sub">影子工作区与审阅命令</div>
+						<div className="auto-c-sub">{t("auto.report.applyHintTitle")}</div>
 						<span className="grow" />
 						<button type="button" className="btn ghost sm" onClick={() => void copyHint()}>
-							<Icon name="copy" size={12} /> 复制命令
+							<Icon name="copy" size={12} /> {t("auto.report.copyCommand")}
 						</button>
 					</div>
 					<pre className="auto-c-report-pre">{report.applyHint}</pre>
@@ -838,14 +872,18 @@ function ReportView({
 }
 
 function modelTargetLabel(spec: string | null | undefined, models: readonly MagpieModel[], agents: readonly ModelSelectAcpAgent[]): string {
-	if (!spec) return "默认模型";
+	if (!spec) return t("auto.model.default");
 	const agentId = acpAgentFromModel(spec);
 	if (agentId) return `ACP · ${agents.find((agent) => agent.id === agentId)?.name?.trim() || agentId}`;
 	return models.find((model) => model.id === spec)?.name ?? spec;
 }
 
 export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, display, notify, onClose }: AutoRunsViewProps) {
-	const [runs, setRuns] = useState<AutoRun[]>([]);
+	const { t, locale } = useI18n();
+	const RUN_STATUS = useMemo(runStatusMap, [locale]);
+	const RUN_PHASE = useMemo(runPhaseMap, [locale]);
+	const ROLE_LABEL = useMemo(roleLabels, [locale]);
+		const [runs, setRuns] = useState<AutoRun[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -924,8 +962,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 	}, []);
 
 	const wsName = useCallback(
-		(id: string) => workspaces.find((w) => w.id === id)?.name ?? "（已移除的工作区）",
-		[workspaces],
+		(id: string) => workspaces.find((w) => w.id === id)?.name ?? t("auto.workspace.removed"),
+		[workspaces, locale],
 	);
 
 	const loadRuns = useCallback(async () => {
@@ -1086,8 +1124,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 
 	const createRun = async () => {
 		setFormError("");
-		if (!formWorkspace) return setFormError("请选择工作区（先在左侧打开一个项目）");
-		if (!formGoal.trim()) return setFormError("请填写目标（可以先写个大概，再让 AI 帮你整理成具体目标）");
+		if (!formWorkspace) return setFormError(t("auto.form.errNoWorkspace"));
+		if (!formGoal.trim()) return setFormError(t("auto.form.errNoGoal"));
 		setBusy("create");
 		try {
 			const roleModels: AutoModelOverrides = {
@@ -1103,7 +1141,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 				...(Object.keys(roleModels).length > 0 ? { models: roleModels } : {}),
 				thinkingLevel: formThinking,
 			});
-			notify("已创建自动任务，正在起草章程…", "ok");
+			notify(t("auto.form.createdNotify"), "ok");
 			setShowCreate(false);
 			setFormGoal("");
 			setFormDocs([]);
@@ -1168,7 +1206,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 		try {
 			return JSON.parse(charterDraft);
 		} catch (err) {
-			setCharterError(`JSON 解析失败：${errorText(err)}`);
+			setCharterError(t("auto.form.jsonParseError", { error: errorText(err) }));
 			return null;
 		}
 	};
@@ -1180,7 +1218,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 		const ok = await runAction(
 			"confirm",
 			() => api.post(`/api/auto/runs/${detail.run.id}/confirm`, parsed !== undefined ? { charter: parsed } : {}),
-			"已确认章程，开始运行",
+			t("auto.form.confirmedNotify"),
 		);
 		if (ok) {
 			setCharterDraft(null);
@@ -1197,7 +1235,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 		const ok = await runAction(
 			"charter",
 			() => api.patch(`/api/auto/runs/${detail.run.id}/charter`, { charter: parsed }),
-			"章程已更新",
+			t("auto.form.charterSavedNotify"),
 		);
 		if (ok) setCharterDraft(null);
 	};
@@ -1228,7 +1266,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 			}
 			setCharterError("");
 		} catch (err) {
-			setCharterError(`JSON 解析失败：${errorText(err)}`);
+			setCharterError(t("auto.form.jsonParseError", { error: errorText(err) }));
 		}
 	};
 
@@ -1251,7 +1289,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 				text: steerText.trim(),
 			});
 			setSteerText("");
-			notify(res.delivery === "steer" ? "已注入当前执行会话" : "已排入下一轮提示词", "ok");
+			notify(res.delivery === "steer" ? t("auto.form.steerInjected") : t("auto.form.steerQueued"), "ok");
 			await loadDetail(detail.run.id);
 		} catch (err) {
 			setActionError(errorText(err));
@@ -1282,12 +1320,12 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 	};
 
 	const removeRun = async (run: AutoRun) => {
-		if (!window.confirm(`丢弃自动任务「${run.goal.slice(0, 40)}」？会删除影子工作区与运行记录（真实工作区不受影响）。`)) return;
+		if (!window.confirm(t("auto.remove.confirm", { goal: run.goal.slice(0, 40) }))) return;
 		setBusy(`discard-${run.id}`);
 		setActionError("");
 		try {
 			await api.del(`/api/auto/runs/${run.id}`);
-			notify("已丢弃自动任务", "info");
+			notify(t("auto.remove.done"), "info");
 			setSelectedId(null);
 			setDetail(null);
 			await loadRuns();
@@ -1361,41 +1399,41 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 	const hasOpenBlockingQuestion = openQuestions.some((q) => q.blocking && q.status === "open");
 	let pauseHeadline: { icon: string; title: string; hint: string } | null = null;
 	if (run && (run.status === "paused" || run.status === "needs_input")) {
-		const reason = run.pauseReason ? PAUSE_REASON[run.pauseReason] ?? run.pauseReason : "已暂停";
+		const reason = run.pauseReason ? pauseReasonLabel(run.pauseReason) ?? run.pauseReason : t("auto.status.paused");
 		const err = clip(run.error ?? "", 160);
 		if (run.pauseReason === "budget") {
 			pauseHeadline = {
 				icon: "zap",
-				title: `已暂停 · ${clip(run.error || "预算已达上限", 140)}`,
-				hint: "点「突破上限并继续」会自动抬高已达到的上限（token / 总时长 / 迭代次数）并接着跑；也可以先「编辑章程」手动改预算。",
+				title: t("auto.common.pausedPrefix", { reason: clip(run.error || t("auto.pauseHeadline.budgetFallback"), 140) }),
+				hint: t("auto.pauseHeadline.budgetHint"),
 			};
 		} else if (run.pauseReason === "final_checks") {
 			pauseHeadline = {
 				icon: "help",
-				title: "已暂停 · 最终验收未全部通过",
-				hint: err ? `需要你决定是否继续收口迭代：${err}` : "需要你决定是否继续收口迭代；详情见上方问题卡与最终验收结果。",
+				title: t("auto.pauseHeadline.finalChecksTitle"),
+				hint: err ? t("auto.pauseHeadline.finalChecksHintErr", { error: err }) : t("auto.pauseHeadline.finalChecksHint"),
 			};
 		} else if (run.pauseReason === "confirm_milestone") {
 			pauseHeadline = {
 				icon: "check",
-				title: "已暂停 · 阶段已完成，等待你确认",
-				hint: "在上方问题卡选择「确认并继续下一阶段」或「停止运行」；确认前不会进入下一阶段。",
+				title: t("auto.pauseHeadline.confirmMilestoneTitle"),
+				hint: t("auto.pauseHeadline.confirmMilestoneHint"),
 			};
 		} else if (run.status === "needs_input") {
 			pauseHeadline = {
 				icon: "help",
-				title: `已暂停 · ${run.pauseReason === "error" ? "连续出错，等待你决定" : "等待你回答问题"}`,
+				title: t("auto.common.pausedPrefix", { reason: run.pauseReason === "error" ? t("auto.pauseHeadline.errorTitle") : t("auto.pauseHeadline.waitingAnswerTitle") }),
 				hint: hasOpenBlockingQuestion
 					? err
-						? `回答下方问题卡后继续：${err}`
-						: "回答下方问题卡后会自动继续，问题卡里可以选择继续或停止。"
-					: "没有待回答的问题卡；可以直接点「继续运行」，或先编辑章程调整预算。",
+						? t("auto.pauseHeadline.answerWithErr", { error: err })
+						: t("auto.pauseHeadline.answerHint")
+					: t("auto.pauseHeadline.noQuestionHint"),
 			};
 		} else {
 			pauseHeadline = {
 				icon: "pause",
-				title: `已暂停 · ${reason}`,
-				hint: "可以从这里继续运行；也可以先给运行留言，或编辑章程调整预算后再继续。",
+				title: t("auto.common.pausedPrefix", { reason }),
+				hint: t("auto.pauseHeadline.genericHint"),
 			};
 		}
 	}
@@ -1404,10 +1442,10 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 		<Modal
 			title={
 				<span className="row" style={{ gap: 6 }}>
-					<Icon name="workflow" size={14} /> 自动任务
+					<Icon name="workflow" size={14} /> {t("auto.modal.title")}
 				</span>
 			}
-			meta="目标章程 · 交接迭代 · 阶段审计 · 影子工作区（不碰真实工作区）"
+			meta={t("auto.modal.meta")}
 			onClose={onClose}
 			size="lg"
 			flushBody
@@ -1415,7 +1453,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 			headExtra={
 				showCreate ? undefined : (
 					<button type="button" className="btn sm primary" style={{ marginLeft: "auto" }} onClick={() => openCreate()}>
-						<Icon name="plus" size={12} /> 新建自动任务
+						<Icon name="plus" size={12} /> {t("auto.modal.newTask")}
 					</button>
 				)
 			}
@@ -1424,40 +1462,40 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 				{/* LEFT RAIL: runs list */}
 				<aside className="auto-c-rail">
 					<div className="auto-c-rail-head">
-						<b>自动任务</b>
+						<b>{t("auto.modal.title")}</b>
 						<small>{runs.length}</small>
 					</div>
 					<div className="auto-c-search">
 						<Icon name="search" size={12} />
 						<input
-							placeholder="搜索任务…"
-							aria-label="搜索自动任务"
+							placeholder={t("auto.rail.searchPlaceholder")}
+							aria-label={t("auto.rail.searchAria")}
 							value={runQuery}
 							onChange={(e) => setRunQuery(e.target.value)}
 						/>
 					</div>
 					<div className="auto-c-runs">
-						{loading && runs.length === 0 ? <div className="auto-c-rail-empty">正在加载…</div> : null}
+						{loading && runs.length === 0 ? <div className="auto-c-rail-empty">{t("auto.iter.loadingShort")}</div> : null}
 						{!loading && loadError ? <div className="auto-c-rail-empty">{loadError}</div> : null}
-						{!loading && !loadError && runs.length === 0 ? <div className="auto-c-rail-empty">还没有自动任务</div> : null}
+						{!loading && !loadError && runs.length === 0 ? <div className="auto-c-rail-empty">{t("auto.rail.empty")}</div> : null}
 						{!loading && runs.length > 0 && filteredRuns.length === 0 ? (
-							<div className="auto-c-rail-empty">没有匹配「{runQuery.trim()}」的任务</div>
+							<div className="auto-c-rail-empty">{t("auto.rail.noMatch", { query: runQuery.trim() })}</div>
 						) : null}
 						{todayRuns.length > 0 ? (
 							<>
-								<div className="auto-c-group">今天</div>
+								<div className="auto-c-group">{t("auto.rail.today")}</div>
 								{todayRuns.map(renderRunCard)}
 							</>
 						) : null}
 						{olderRuns.length > 0 ? (
 							<>
-								<div className="auto-c-group">更早</div>
+								<div className="auto-c-group">{t("auto.rail.earlier")}</div>
 								{olderRuns.map(renderRunCard)}
 							</>
 						) : null}
 					</div>
 					<div className="auto-c-rail-foot">
-						<Icon name="shield" size={12} /> 影子工作区 · 不触碰真实工作区
+						<Icon name="shield" size={12} /> {t("auto.rail.footer")}
 					</div>
 				</aside>
 
@@ -1467,24 +1505,24 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 						/* ============ CREATE VIEW ============ */
 						<div className="auto-c-view">
 							<div className="auto-c-create-head">
-								<b>新建自动任务</b>
-								<span className="auto-c-pill muted">只读规划会话先起草章程 · 确认后才开始</span>
+								<b>{t("auto.modal.newTask")}</b>
+								<span className="auto-c-pill muted">{t("auto.create.badge")}</span>
 								<span style={{ flex: 1 }} />
 								<button type="button" className="btn ghost sm" onClick={closeCreate}>
-									<Icon name="x" size={12} /> 取消
+									<Icon name="x" size={12} /> {t("auto.common.cancel")}
 								</button>
 							</div>
 							<div className="auto-c-create-scroll">
 								<div className="auto-c-create">
-									<h1>要自动完成什么？</h1>
+									<h1>{t("auto.create.heading")}</h1>
 									<p className="lede">
-										像发一条消息一样描述你的目标——可以只写个大概想法，也可以让 AI 参考工作区和选中的文档帮你整理。
+										{t("auto.create.lede")}
 									</p>
 
 									<div className="auto-c-bigbox">
 										<textarea
 											rows={3}
-											placeholder="例如：按迁移文档继续做阶段 2.1；或者留空，让 AI 参考工作区帮你提一个目标"
+											placeholder={t("auto.create.goalPlaceholder")}
 											value={formGoal}
 											onChange={(e) => {
 												setFormGoal(e.target.value);
@@ -1496,11 +1534,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												type="button"
 												className="auto-c-toolbtn ai"
 												disabled={goalGenerating || !formWorkspace || busy === "create"}
-												title="根据你的粗略想法和选中的参考文档，让 AI 起草一个具体目标；生成后可修改再使用"
+												title={t("auto.create.goalAiTip")}
 												onClick={() => void generateGoal()}
 											>
 												<Icon name="brain" size={12} />{" "}
-												{goalGenerating ? "正在生成目标…" : goalSuggestion ? "重新生成目标" : "AI 帮我生成目标"}
+												{goalGenerating ? t("auto.create.goalGenerating") : goalSuggestion ? t("auto.create.regenerateGoal") : t("auto.create.aiGenerateGoal")}
 											</button>
 											<button
 												type="button"
@@ -1508,7 +1546,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												disabled={!formWorkspace}
 												onClick={() => setDocPickerOpen(true)}
 											>
-												<Icon name="file-plus" size={12} /> 选择参考文档…
+												<Icon name="file-plus" size={12} /> {t("auto.create.selectDocs")}
 											</button>
 											<span className="grow" />
 											<button
@@ -1517,7 +1555,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												disabled={busy === "create"}
 												onClick={() => void createRun()}
 											>
-												<Icon name="play" size={13} /> {busy === "create" ? "创建中…" : "创建并起草章程"}
+												<Icon name="play" size={13} /> {busy === "create" ? t("auto.create.creating") : t("auto.create.createAndDraft")}
 											</button>
 										</div>
 									</div>
@@ -1530,20 +1568,20 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 											<div className="auto-c-suggest-card">
 												<div className="auto-c-suggest-head">
 													<Icon name="brain" size={12} />
-													<span>AI 建议的目标</span>
+													<span>{t("auto.create.suggestionTitle")}</span>
 													<span className="grow" />
 													{formGoal.trim() !== goalSuggestion.goal ? (
 														<button type="button" className="btn primary sm" onClick={adoptGoalSuggestion}>
-															<Icon name="check" size={11} /> 采用并替换
+															<Icon name="check" size={11} /> {t("auto.create.adoptReplace")}
 														</button>
 													) : (
-														<span className="auto-c-suggest-ok">已填入输入框，可直接修改</span>
+														<span className="auto-c-suggest-ok">{t("auto.create.suggestionFilled")}</span>
 													)}
 												</div>
 												<p>{renderGoal(goalSuggestion.goal)}</p>
-												{goalSuggestion.rationale ? <small>依据：{goalSuggestion.rationale}</small> : null}
+												{goalSuggestion.rationale ? <small>{t("auto.create.rationale", { text: goalSuggestion.rationale })}</small> : null}
 												<small>
-													这是目标建议：创建后仍会由规划会话生成章程（验收检查 + 阶段），并等你确认后才开始运行。
+													{t("auto.create.suggestionNote")}
 												</small>
 											</div>
 										</div>
@@ -1554,10 +1592,10 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										</div>
 									) : null}
 
-									<div className="auto-c-label">参考文档（可选 · 可多次添加，AI 生成目标与起草章程时都会读取）</div>
+									<div className="auto-c-label">{t("auto.create.docsLabel")}</div>
 									<div className="auto-c-docs">
 										{formDocs.length === 0 ? (
-											<span className="muted auto-small">尚未选择参考文档</span>
+											<span className="muted auto-small">{t("auto.create.noDocs")}</span>
 										) : (
 											formDocs.map((p) => (
 												<span key={p} className="docpicker-chip" title={p}>
@@ -1565,7 +1603,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													{p}
 													<button
 														type="button"
-														aria-label={`移除 ${p}`}
+														aria-label={t("auto.create.removeDoc", { path: p })}
 														onClick={() => setFormDocs((cur) => cur.filter((x) => x !== p))}
 													>
 														<Icon name="x" size={10} />
@@ -1579,25 +1617,25 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 											disabled={!formWorkspace}
 											onClick={() => setDocPickerOpen(true)}
 										>
-											<Icon name="plus" size={11} /> 选择文件…
+											<Icon name="plus" size={11} /> {t("auto.create.selectFiles")}
 										</button>
 									</div>
 
 									<div className="auto-c-selects">
 										<div className="field">
-											<label>工作区（切换后会清空已选的参考文档）</label>
+											<label>{t("auto.create.workspaceLabel")}</label>
 											<ProjectSelect
 												workspaces={workspaces}
 												value={formWorkspace}
 												onChange={changeWorkspace}
 												direction="down"
 												triggerVariant="field"
-												tip="工作区"
-												placeholder="选择工作区…"
+												tip={t("auto.create.workspaceTip")}
+												placeholder={t("auto.create.workspacePlaceholder")}
 											/>
 										</div>
 										<div className="field">
-											<label>默认模型与思考强度（未指定角色模型时使用）</label>
+											<label>{t("auto.create.defaultModelLabel")}</label>
 											<ModelSelect
 												models={models}
 												acpAgents={acpAgents}
@@ -1609,65 +1647,67 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												allowThinkingDefault
 												direction="down"
 												triggerVariant="field"
-												title="默认模型"
-												defaultLabel="默认模型"
-												placeholder="选择模型"
+												title={t("auto.model.default")}
+												defaultLabel={t("auto.model.default")}
+												placeholder={t("auto.create.selectModel")}
 											/>
 										</div>
 									</div>
 
 									<div className="auto-c-rolemodels">
 										<div className="auto-c-rolemodels-head">
-											<span>分角色模型（可选）</span>
+											<span>{t("auto.create.roleModelsTitle")}</span>
 											<small>
-												留空 = 跟随默认模型 / 设置里的角色模型；可选 magpie 模型或 ACP Agent
-												{acpAgents.length > 0 ? `（已发现 ${acpAgents.length} 个：${acpAgents.map((a) => a.name?.trim() || a.id).join("、")}）` : "（当前没有已配置的 ACP Agent）"}
+												{t("auto.create.roleModelsHint")}
+												{acpAgents.length > 0
+													? t("auto.create.acpFound", { count: acpAgents.length, names: acpAgents.map((a) => a.name?.trim() || a.id).join(t("auto.create.acpJoin")) })
+													: t("auto.create.acpNone")}
 											</small>
 										</div>
 										<div className="auto-c-selects auto-c-rolemodels-grid">
 											<div className="field">
-												<label>规划（章程 / 目标建议）</label>
+												<label>{t("auto.create.draftRoleLabel")}</label>
 												<ModelSelect
 													models={models}
 													acpAgents={acpAgents}
 													value={formDraftModel}
 													onChange={setFormDraftModel}
 													allowDefault
-													defaultLabel="跟随默认"
+													defaultLabel={t("auto.create.followDefault")}
 													direction="down"
 													triggerVariant="field"
-													title="规划模型"
-													placeholder="跟随默认"
+													title={t("auto.create.draftModelTitle")}
+													placeholder={t("auto.create.followDefault")}
 												/>
 											</div>
 											<div className="field">
-												<label>执行（阶段迭代 / 收口）</label>
+												<label>{t("auto.create.execRoleLabel")}</label>
 												<ModelSelect
 													models={models}
 													acpAgents={acpAgents}
 													value={formExecutorModel}
 													onChange={setFormExecutorModel}
 													allowDefault
-													defaultLabel="跟随默认"
+													defaultLabel={t("auto.create.followDefault")}
 													direction="down"
 													triggerVariant="field"
-													title="执行模型"
-													placeholder="跟随默认"
+													title={t("auto.create.execModelTitle")}
+													placeholder={t("auto.create.followDefault")}
 												/>
 											</div>
 											<div className="field">
-												<label>审计（阶段 / 终局审计）</label>
+												<label>{t("auto.create.auditRoleLabel")}</label>
 												<ModelSelect
 													models={models}
 													acpAgents={acpAgents}
 													value={formAuditorModel}
 													onChange={setFormAuditorModel}
 													allowDefault
-													defaultLabel="跟随默认"
+													defaultLabel={t("auto.create.followDefault")}
 													direction="down"
 													triggerVariant="field"
-													title="审计模型"
-													placeholder="跟随默认"
+													title={t("auto.create.auditModelTitle")}
+													placeholder={t("auto.create.followDefault")}
 												/>
 											</div>
 										</div>
@@ -1682,8 +1722,9 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									<div className="auto-c-boundary">
 										<Icon name="shield" size={13} />
 										<span>
-											真实工作区全程不会被修改：每次迭代提交在影子工作区，阶段完成由独立审计会话验收并冻结检查文件；交付时给你报告与{" "}
-											<code>git diff</code> 命令。预算上限默认读取 设置 → 自动任务。
+											{t("auto.create.boundaryBefore")}
+											<code>git diff</code>
+											{t("auto.create.boundaryAfter")}
 										</span>
 									</div>
 								</div>
@@ -1697,30 +1738,30 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									<span className={`auto-c-pill ${(RUN_STATUS[run.status] ?? { tone: "muted" as Tone }).tone}`}>
 										{run.status === "running" ? <span className="auto-c-pulse" /> : null}
 										{run.status === "needs_input" && run.pauseReason === "confirm_milestone"
-											? "待你确认 · 阶段完成"
+											? t("auto.detail.confirmMilestoneShort")
 											: run.status === "running" && run.phase
-												? `运行中 · ${RUN_PHASE[run.phase]?.short ?? run.phase}`
+												? t("auto.detail.runningPhase", { phase: RUN_PHASE[run.phase]?.short ?? run.phase })
 												: (RUN_STATUS[run.status] ?? { label: run.status }).label}
 										{run.status === "paused" && run.pauseReason
-											? ` · ${PAUSE_REASON[run.pauseReason] ?? run.pauseReason}`
+											? ` · ${pauseReasonLabel(run.pauseReason) ?? run.pauseReason}`
 											: ""}
 									</span>
 									<span className="auto-c-head-pill">{wsName(run.workspaceId)}</span>
 									{run.currentMilestone ? (
 										<span className="auto-c-head-pill">
-											阶段 {run.currentMilestone}
+											{t("auto.detail.milestonePill", { id: run.currentMilestone })}
 											{charter ? ` / ${charter.milestones.length}` : ""}
 										</span>
 									) : null}
-									{run.charterRev > 0 ? <span className="auto-c-head-pill">章程 v{run.charterRev}</span> : null}
+									{run.charterRev > 0 ? <span className="auto-c-head-pill">{t("auto.detail.charterRev", { rev: run.charterRev })}</span> : null}
 									<span className="auto-c-head-id">{run.id}</span>
 								</div>
 								<div className="auto-c-head-actions">
 									<button
 										type="button"
 										className="icon-btn sm"
-										data-tip="刷新"
-										aria-label="刷新"
+										data-tip={t("auto.common.refresh")}
+										aria-label={t("auto.common.refresh")}
 										onClick={() => {
 											void loadRuns();
 											void loadDetail(run.id);
@@ -1734,15 +1775,15 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 											className="btn sm"
 											disabled={busy === "pause"}
 											onClick={() =>
-												void runAction("pause", () => api.post(`/api/auto/runs/${run.id}/pause`), "已请求暂停")
+												void runAction("pause", () => api.post(`/api/auto/runs/${run.id}/pause`), t("auto.action.pausedRequested"))
 											}
 										>
-											<Icon name="pause" size={12} /> 暂停
+											<Icon name="pause" size={12} /> {t("auto.action.pause")}
 										</button>
 									) : null}
 									{canEditCharter && charterDraft === null ? (
 										<button type="button" className="btn ghost sm" onClick={openCharterEditor}>
-											<Icon name="edit" size={12} /> 编辑章程
+											<Icon name="edit" size={12} /> {t("auto.action.editCharter")}
 										</button>
 									) : null}
 									{["drafting", "awaiting_confirm", "running", "needs_input", "paused"].includes(run.status) ? (
@@ -1751,17 +1792,17 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 											className="btn ghost sm"
 											disabled={busy === "cancel"}
 											onClick={() =>
-												void runAction("cancel", () => api.post(`/api/auto/runs/${run.id}/cancel`), "已取消")
+												void runAction("cancel", () => api.post(`/api/auto/runs/${run.id}/cancel`), t("auto.action.cancelledNotify"))
 											}
 										>
-											<Icon name="stop" size={12} /> 取消
+											<Icon name="stop" size={12} /> {t("auto.common.cancel")}
 										</button>
 									) : null}
 									<button
 										type="button"
 										className="icon-btn sm auto-c-danger"
-										data-tip="丢弃"
-										aria-label="丢弃"
+										data-tip={t("auto.action.discard")}
+										aria-label={t("auto.action.discard")}
 										disabled={busy === `discard-${run.id}`}
 										onClick={() => void removeRun(run)}
 									>
@@ -1773,7 +1814,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 							<div className="auto-c-scroll" ref={scrollRef}>
 								<div className="auto-c-thread">
 									<div className="auto-c-task-chip">
-										<Icon name="layers" size={12} /> 自动任务 · 从目标到交付报告自主迭代
+										<Icon name="layers" size={12} /> {t("auto.detail.chipTagline")}
 									</div>
 									<h1 className="auto-c-goal">{renderGoal(run.goal)}</h1>
 									<div className="auto-c-meta">
@@ -1792,11 +1833,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												</span>
 											))}
 										<i />
-										<span>{formatRelativeTime(run.updatedAt)}更新</span>
+										<span>{t("auto.detail.updatedSuffix", { time: formatRelativeTime(run.updatedAt) })}</span>
 										{iterations.length > 0 ? (
 											<>
 												<i />
-												<span>{iterations.length} 轮迭代</span>
+												<span>{t("auto.detail.iterCount", { count: iterations.length })}</span>
 											</>
 										) : null}
 									</div>
@@ -1817,12 +1858,12 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														<span
 															key={m.id}
 															className={st === "active" ? "on" : ""}
-															title={`${m.id} ${m.title} · ${st === "done" ? "已完成" : st === "active" ? "进行中" : "待开始"}`}
+															title={t("auto.detail.msTooltip", { id: m.id, title: m.title, status: st === "done" ? t("auto.ms.done") : st === "active" ? t("auto.ms.active") : t("auto.ms.pending") })}
 														>
 															<b>
 																{m.id} {m.title}
 															</b>{" "}
-															· {st === "done" ? "已完成" : st === "active" ? "进行中" : "待开始"}
+															· {st === "done" ? t("auto.ms.done") : st === "active" ? t("auto.ms.active") : t("auto.ms.pending")}
 														</span>
 													);
 												})}
@@ -1835,7 +1876,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										<div className="auto-c-usage">
 											<span
 												className={`auto-c-usage-item${usage.tokens >= charter.budget.maxTokens ? " over" : ""}`}
-												title={`输入 ${fmtInt(usage.input)} · 输出 ${fmtInt(usage.output)}`}
+												title={t("auto.usage.tokensTip", { input: fmtInt(usage.input), output: fmtInt(usage.output) })}
 											>
 												<b>
 													{fmtTokens(usage.tokens)} / {fmtTokens(charter.budget.maxTokens)}
@@ -1849,7 +1890,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												className={`auto-c-usage-item${usage.wallMs >= charter.budget.maxWallClockMin * 60_000 ? " over" : ""}`}
 											>
 												<b>
-													{Math.round(usage.wallMs / 60_000)} / {charter.budget.maxWallClockMin} 分钟
+													{t("auto.usage.minutes", { used: Math.round(usage.wallMs / 60_000), max: charter.budget.maxWallClockMin })}
 												</b>
 												<span className="auto-c-umb">
 													<span
@@ -1862,10 +1903,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 											<span
 												className={`auto-c-usage-item${usage.execTotal >= charter.budget.maxTotalIterations ? " over" : ""}`}
 											>
-												迭代{" "}
-												<b>
-													{usage.execTotal} / {charter.budget.maxTotalIterations}
-												</b>
+												{t("auto.usage.iterations", { used: usage.execTotal, max: charter.budget.maxTotalIterations })}
 												<span className="auto-c-umb">
 													<span
 														style={{ width: `${pct(usage.execTotal, charter.budget.maxTotalIterations)}%` }}
@@ -1878,10 +1916,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														usage.milestoneIters >= charter.budget.maxIterationsPerMilestone ? " over" : ""
 													}`}
 												>
-													阶段迭代{" "}
-													<b>
-														{usage.milestoneIters} / {charter.budget.maxIterationsPerMilestone}
-													</b>
+													{t("auto.usage.milestoneIters", { used: usage.milestoneIters, max: charter.budget.maxIterationsPerMilestone })}
 												</span>
 											) : null}
 										</div>
@@ -1891,11 +1926,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									{charterDraft !== null ? (
 										<div className="auto-c-editor" ref={editorRef}>
 											<div className="auto-c-editor-head">
-												<b>编辑章程（{charterFormat === "v3" ? "v3 分区：contract / plan / verification" : "v1 JSON"}）</b>
+												<b>{t("auto.editor.titlePrefix", { format: charterFormat === "v3" ? t("auto.editor.titleV3") : "v1 JSON" })}</b>
 												<button type="button" className="btn ghost sm" onClick={toggleCharterFormat}>
-													{charterFormat === "v1" ? "切换 v3 分区格式" : "切换 v1 精简格式"}
+													{charterFormat === "v1" ? t("auto.editor.toV3") : t("auto.editor.toV1")}
 												</button>
-												<span>修改会刷新冻结文件的哈希；不会自动继续运行</span>
+												<span>{t("auto.editor.hashNote")}</span>
 											</div>
 											<textarea
 												className="auto-c-textarea mono auto-c-editor-ta"
@@ -1913,7 +1948,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														disabled={busy === "confirm"}
 														onClick={() => void confirmRun()}
 													>
-														<Icon name="play" size={12} /> 用修改后的章程开始
+														<Icon name="play" size={12} /> {t("auto.editor.startModified")}
 													</button>
 												) : (
 													<button
@@ -1922,13 +1957,13 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														disabled={busy === "charter"}
 														onClick={() => void saveCharter()}
 													>
-														<Icon name="save" size={12} /> 保存章程修改
+														<Icon name="save" size={12} /> {t("auto.editor.saveChanges")}
 													</button>
 												)}
 												<button type="button" className="btn ghost sm" onClick={closeCharterEditor}>
-													放弃编辑
+													{t("auto.editor.discardEdits")}
 												</button>
-												<small>修改章程不会自动继续运行；保存后按需点继续 / 突破上限并继续</small>
+												<small>{t("auto.editor.noAutoResume")}</small>
 											</div>
 										</div>
 									) : null}
@@ -1937,8 +1972,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										<details className="auto-c-fold">
 											<summary>
 												<Icon name="chevron-right" size={12} className="auto-c-fold-chev" />
-												<span>人工决定记录（DecisionLedger）</span>
-												<small>{detail.decisions.length} 条</small>
+												<span>{t("auto.decisions.title")}</span>
+												<small>{t("auto.decisions.count", { count: detail.decisions.length })}</small>
 											</summary>
 											<div className="auto-c-fold-body">
 												<div className="auto-c-well">
@@ -1972,8 +2007,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										<details className="auto-c-fold auto-c-q-fold">
 											<summary>
 												<Icon name="chevron-right" size={12} className="auto-c-fold-chev" />
-												<span>已回答的问题</span>
-												<small>{answeredQuestions.length} 个</small>
+												<span>{t("auto.questions.answeredTitle")}</span>
+												<small>{t("auto.questions.answeredCount", { count: answeredQuestions.length })}</small>
 											</summary>
 											<div className="auto-c-fold-body">
 												<div className="auto-c-well">
@@ -1998,8 +2033,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									{/* charter summary (open by default while awaiting confirmation) */}
 									{charter ? (
 										<Fold
-											summary="章程摘要"
-											hint="目标 · 约束 · 阶段 · 验收检查 · 预算"
+											summary={t("auto.charterSummary.title")}
+											hint={t("auto.charterSummary.hint")}
 											defaultOpen={run.status === "awaiting_confirm"}
 											className="auto-c-charter-fold"
 										>
@@ -2009,8 +2044,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 
 									{run.baseline ? (
 										<Fold
-											summary="基线检查"
-											hint={`${run.baseline.filter((c) => c.ok).length}/${run.baseline.length} 通过 · 确认时先跑一遍；迁移仓库常有本来就红的测试`}
+											summary={t("auto.baseline.title")}
+											hint={t("auto.baseline.hint", { passed: run.baseline.filter((c) => c.ok).length, total: run.baseline.length })}
 										>
 											<div className="auto-c-well">
 												<CheckList results={run.baseline} />
@@ -2021,15 +2056,15 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									{run.status === "failed" && run.error ? <div className="auto-c-runerr">{run.error}</div> : null}
 
 									{/* turns */}
-									{iterations.length > 0 ? <div className="auto-c-divider">最近进展</div> : null}
+									{iterations.length > 0 ? <div className="auto-c-divider">{t("auto.thread.recent")}</div> : null}
 									{iterations.length === 0 ? (
 										<div className="auto-c-well" style={{ marginTop: 18, fontSize: 12, color: "var(--text-dim)", lineHeight: 1.65 }}>
 											{run.status === "drafting"
-												? "只读规划会话正在阅读工作区与参考文档，起草章程（目标 / 约束 / 阶段 / 验收检查 / 预算）…"
+												? t("auto.thread.draftingText")
 												: run.status === "awaiting_confirm"
-													? "章程已起草完成，确认后开始第一轮执行迭代。"
-													: "还没有迭代记录。"}
-											{detail.charterError ? `（章程解析失败：${detail.charterError}）` : ""}
+													? t("auto.thread.awaitingText")
+													: t("auto.thread.noIterations")}
+											{detail.charterError ? t("auto.thread.charterParseErr", { error: detail.charterError }) : ""}
 										</div>
 									) : (
 										<div className="auto-c-turns">
@@ -2080,11 +2115,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 															void runAction(
 																"boost",
 																() => api.post(`/api/auto/runs/${run.id}/boost-resume`),
-																"已突破上限并继续运行",
+																t("auto.dock.boostedNotify"),
 															)
 														}
 													>
-														<Icon name="zap" size={12} /> {busy === "boost" ? "继续中…" : "突破上限并继续"}
+														<Icon name="zap" size={12} /> {busy === "boost" ? t("auto.dock.resuming") : t("auto.dock.boostBtn")}
 													</button>
 												) : hasOpenBlockingQuestion ? null : (
 													<button
@@ -2095,16 +2130,16 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 															void runAction(
 																"resume",
 																() => api.post(`/api/auto/runs/${run.id}/resume`),
-																"已继续运行",
+																t("auto.dock.resumedNotify"),
 															)
 														}
 													>
-														<Icon name="play" size={12} /> {busy === "resume" ? "继续中…" : "继续运行"}
+														<Icon name="play" size={12} /> {busy === "resume" ? t("auto.dock.resuming") : t("auto.dock.resumeBtn")}
 													</button>
 												)}
 												{canEditCharter && charterDraft === null ? (
 													<button type="button" className="btn ghost sm" onClick={openCharterEditor}>
-														<Icon name="edit" size={12} /> 编辑章程（预算/超时等）
+														<Icon name="edit" size={12} /> {t("auto.dock.editCharterBudget")}
 													</button>
 												) : null}
 											</div>
@@ -2114,8 +2149,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										<div className="auto-c-pausebar">
 											<Icon name="edit" size={16} />
 											<div className="auto-c-pause-txt">
-												<b>章程待确认</b>
-												<small>{run.error ? run.error : "确认后才会开始运行；可以先编辑章程 JSON 修改预算、阶段或验收检查。"}</small>
+												<b>{t("auto.dock.confirmTitle")}</b>
+												<small>{run.error ? run.error : t("auto.dock.confirmHint")}</small>
 											</div>
 											<div className="auto-c-pause-actions">
 												<button
@@ -2124,11 +2159,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													disabled={busy === "confirm"}
 													onClick={() => void confirmRun()}
 												>
-													<Icon name="play" size={12} /> {busy === "confirm" ? "启动中…" : "确认章程并开始"}
+													<Icon name="play" size={12} /> {busy === "confirm" ? t("auto.dock.starting") : t("auto.dock.confirmStart")}
 												</button>
 												{charterDraft === null ? (
 													<button type="button" className="btn ghost sm" onClick={openCharterEditor}>
-														<Icon name="edit" size={12} /> 编辑章程（JSON）
+														<Icon name="edit" size={12} /> {t("auto.dock.editCharterJson")}
 													</button>
 												) : null}
 											</div>
@@ -2138,44 +2173,43 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 										<div className="auto-c-statusbar neutral">
 											<Icon name={RUN_PHASE[run.phase ?? ""]?.icon ?? "play"} size={15} />
 											<b>
-												{RUN_PHASE[run.phase ?? ""]?.title ?? "正在运行任务"}
+												{RUN_PHASE[run.phase ?? ""]?.title ?? t("auto.dock.runningFallbackTitle")}
 												{(() => {
 													const active = [...iterations].reverse().find((it) => it.status === "running");
-													return active ? ` · 第 ${active.idx} 轮（${ROLE_LABEL[active.role] ?? active.role}）` : "";
+													return active ? t("auto.dock.activeTurnInfo", { idx: active.idx, role: ROLE_LABEL[active.role] ?? active.role }) : "";
 												})()}
 											</b>
 											<small>
-												{RUN_PHASE[run.phase ?? ""]?.hint ??
-													"正在推进当前阶段；宿主会在每轮后运行验收检查，阶段完成由独立审计验证。"}
-												{run.currentMilestone ? ` 当前阶段 ${run.currentMilestone}。` : ""}
+												{RUN_PHASE[run.phase ?? ""]?.hint ?? t("auto.dock.defaultRunningHint")}
+													{run.currentMilestone ? t("auto.dock.currentMilestone", { id: run.currentMilestone }) : ""}
 											</small>
 										</div>
 									) : null}
 									{run.status === "drafting" ? (
 										<div className="auto-c-statusbar neutral">
 											<Icon name="brain" size={15} />
-											<b>正在起草章程</b>
-											<small>只读规划会话正在阅读工作区与参考文档；完成后会停下来等你确认。</small>
+											<b>{t("auto.dock.draftingTitle")}</b>
+											<small>{t("auto.dock.draftingHint")}</small>
 										</div>
 									) : null}
 									{run.status === "done" ? (
 										<div className="auto-c-statusbar">
 											<Icon name="check" size={15} />
-											<b>{run.apply?.status === "applied" ? "已应用到工作区" : "任务已完成"}</b>
+											<b>{run.apply?.status === "applied" ? t("auto.dock.appliedToWorkspace") : t("auto.dock.taskDone")}</b>
 											{run.apply?.status === "applied" ? (
 												<small>
 													{run.apply.strategy === "git_branch"
-														? `已提交 ${run.apply.commit?.slice(0, 8) ?? ""} 到分支 ${run.apply.branch ?? ""}（真实工作区已更新，复验通过）`
-														: (run.apply.message ?? "文件已写入真实工作区并复验通过（可撤销）")}
-													{run.apply.nextRunId ? " · 已自动接续下一任务（起草章程中）" : ""}
+														? t("auto.dock.appliedBranch", { commit: run.apply.commit?.slice(0, 8) ?? "", branch: run.apply.branch ?? "" })
+														: (run.apply.message ?? t("auto.dock.appliedFilesFallback"))}
+													{run.apply.nextRunId ? ` · ${t("auto.report.autoContinued")}` : ""}
 												</small>
 											) : (
 												<small>
 													{run.apply?.status === "rolled_back"
-														? `上次应用未成功并已回滚：${run.apply.message ?? "复验未通过"}`
+														? t("auto.dock.lastApplyRolledBack", { message: run.apply.message ?? t("auto.dock.lastApplyRecheckFallback") })
 														: run.apply?.status === "failed"
-															? `上次应用未执行：${run.apply.message ?? "前置检查未通过"}`
-															: "机械验收通过 · 可直接应用到真实工作区（自动复验并提交，失败自动回滚）。"}
+															? t("auto.dock.lastApplySkipped", { message: run.apply.message ?? t("auto.dock.lastApplyPrecheckFallback") })
+															: t("auto.dock.readyToApply")}
 												</small>
 											)}
 											{run.apply?.status === "applied" && run.apply.strategy === "git_branch" && run.apply.push?.status !== "pr_created" ? (
@@ -2187,11 +2221,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														void runAction(
 															"push",
 															() => api.post(`/api/auto/runs/${run.id}/push`),
-															"已推送并尝试创建 PR",
+															t("auto.dock.pushedPrNotify"),
 														)
 													}
 												>
-													<Icon name="git" size={12} /> {busy === "push" ? "推送中…" : run.apply.push?.status === "pushed" ? "重新推送 / 开 PR" : "推送并开 PR"}
+													<Icon name="git" size={12} /> {busy === "push" ? t("auto.dock.pushing") : run.apply.push?.status === "pushed" ? t("auto.dock.repushPr") : t("auto.dock.pushPr")}
 												</button>
 											) : null}
 											{run.apply?.status === "applied" && run.apply.nextRunId ? (
@@ -2203,7 +2237,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 														if (run.apply?.nextRunId) setSelectedId(run.apply.nextRunId);
 													}}
 												>
-													<Icon name="chevron-right" size={12} /> 查看下一任务
+													<Icon name="chevron-right" size={12} /> {t("auto.dock.viewNextTask")}
 												</button>
 											) : null}
 											{run.apply?.status === "applied" ? (
@@ -2212,15 +2246,15 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													className="btn ghost sm"
 													disabled={busy === "undo-apply"}
 													onClick={() => {
-														if (!window.confirm("撤销应用？将把真实工作区恢复到应用前状态。")) return;
+														if (!window.confirm(t("auto.dock.undoConfirm"))) return;
 														void runAction(
 															"undo-apply",
 															() => api.post(`/api/auto/runs/${run.id}/undo-apply`),
-															"已撤销应用",
+															t("auto.dock.undoneNotify"),
 														);
 													}}
 												>
-													<Icon name="undo" size={12} /> {busy === "undo-apply" ? "撤销中…" : "撤销应用"}
+													<Icon name="undo" size={12} /> {busy === "undo-apply" ? t("auto.dock.undoing") : t("auto.dock.undoApply")}
 												</button>
 											) : (
 												<button
@@ -2229,25 +2263,25 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													disabled={busy === "apply" || (run.apply?.status === "rolled_back" && !!run.apply.cleanedAt)}
 													title={
 														run.apply?.status === "rolled_back" && run.apply.cleanedAt
-															? "应用成功后影子工作区已清理，无法重新应用；可以新建任务"
+															? t("auto.dock.shadowCleanedTip")
 															: undefined
 													}
 													onClick={() =>
 														void runAction(
 															"apply",
 															() => api.post(`/api/auto/runs/${run.id}/apply`),
-															"已应用到工作区",
+															t("auto.dock.appliedNotify"),
 														)
 													}
 												>
 													<Icon name="check" size={12} />{" "}
 													{busy === "apply"
-														? "正在应用并复验…"
+														? t("auto.dock.applying")
 														: run.apply?.status === "rolled_back" && run.apply.cleanedAt
-															? "影子已清理"
+															? t("auto.dock.shadowCleanedShort")
 															: run.apply?.status === "rolled_back" || run.apply?.status === "failed"
-																? "重新应用到工作区"
-																: "应用到工作区"}
+																? t("auto.dock.reapply")
+																: t("auto.dock.applyToWorkspace")}
 												</button>
 											)}
 											{detail.report?.applyHint && run.apply?.status !== "applied" ? (
@@ -2257,11 +2291,11 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													onClick={() => {
 														void navigator.clipboard
 															.writeText(detail.report!.applyHint)
-															.then(() => notify("已复制审阅命令", "ok"))
-															.catch((err) => notify(`复制失败：${errorText(err)}`, "error"));
+															.then(() => notify(t("auto.dock.copiedReviewCmd"), "ok"))
+															.catch((err) => notify(t("auto.report.copyFailed", { error: errorText(err) }), "error"));
 													}}
 												>
-													<Icon name="copy" size={12} /> 复制审阅命令
+													<Icon name="copy" size={12} /> {t("auto.dock.copyReviewCmd")}
 												</button>
 											) : null}
 										</div>
@@ -2269,8 +2303,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 									{run.status === "failed" ? (
 										<div className="auto-c-statusbar bad">
 											<Icon name="x" size={15} />
-											<b>任务失败</b>
-											<small>{run.error || "查看上方迭代错误与检查输出；真实工作区未被修改。"}</small>
+											<b>{t("auto.dock.failedTitle")}</b>
+											<small>{run.error || t("auto.dock.failedFallbackHint")}</small>
 											<button
 												type="button"
 												className="btn primary sm"
@@ -2279,26 +2313,26 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 													void runAction(
 														"resume",
 														() => api.post(`/api/auto/runs/${run.id}/resume`),
-														"已继续运行",
+														t("auto.dock.resumedNotify"),
 													)
 												}
 											>
-												<Icon name="play" size={12} /> {busy === "resume" ? "继续中…" : "继续运行"}
+												<Icon name="play" size={12} /> {busy === "resume" ? t("auto.dock.resuming") : t("auto.dock.resumeBtn")}
 											</button>
 										</div>
 									) : null}
 									{run.status === "cancelled" ? (
 										<div className="auto-c-statusbar neutral">
 											<Icon name="stop" size={15} />
-											<b>任务已取消</b>
-											<small>真实工作区未被修改；可以丢弃该任务或重新新建一个。</small>
+											<b>{t("auto.dock.cancelledTitle")}</b>
+											<small>{t("auto.dock.cancelledHint")}</small>
 										</div>
 									) : null}
 									{canSteer ? (
 										<>
 											<div className="auto-c-composer">
 												<input
-													placeholder="给运行留言…（运行中注入当前会话，空闲时进入下一轮提示词）"
+													placeholder={t("auto.steer.placeholder")}
 													value={steerText}
 													onChange={(e) => setSteerText(e.target.value)}
 													onKeyDown={(e) => {
@@ -2308,8 +2342,8 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												<button
 													type="button"
 													className="auto-c-send"
-													data-tip="发送"
-													aria-label="发送留言"
+													data-tip={t("auto.steer.sendTip")}
+													aria-label={t("auto.steer.sendAria")}
 													disabled={busy === "steer" || !steerText.trim()}
 													onClick={() => void steer()}
 												>
@@ -2317,7 +2351,7 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 												</button>
 											</div>
 											<div className="auto-c-dock-hint">
-												<Icon name="chat" size={11} /> 你的留言会出现在下一轮上下文里；运行中会即时注入当前会话
+												<Icon name="chat" size={11} /> {t("auto.steer.hint")}
 											</div>
 										</>
 									) : null}
@@ -2331,25 +2365,25 @@ export function AutoRunsView({ workspaces, models, activeWorkspaceId, version, d
 								<Icon name="workflow" size={22} />
 							</span>
 							{detailLoading ? (
-								<span>正在加载详情…</span>
+								<span>{t("auto.empty.loadingDetail")}</span>
 							) : runs.length === 0 ? (
 								<>
-									<b>{loading ? "正在加载自动任务…" : "还没有自动任务"}</b>
+									<b>{loading ? t("auto.empty.loadingRuns") : t("auto.rail.empty")}</b>
 									{loadError ? (
 										<p>{loadError}</p>
 									) : (
-										<p>新建一个自动任务，让它按章程自己迭代，交付报告和 diff 给你。</p>
+										<p>{t("auto.empty.intro")}</p>
 									)}
 									{!loading && !loadError ? (
 										<button type="button" className="btn primary sm" onClick={() => openCreate()}>
-											<Icon name="plus" size={12} /> 新建自动任务
+											<Icon name="plus" size={12} /> {t("auto.modal.newTask")}
 										</button>
 									) : null}
 								</>
 							) : (
 								<>
-									<b>选择左侧的自动任务</b>
-									<p>查看它的目标、迭代时间线、会话记录和交付报告。</p>
+									<b>{t("auto.empty.selectTitle")}</b>
+									<p>{t("auto.empty.selectHint")}</p>
 								</>
 							)}
 							{actionError && !detailLoading ? <p>{actionError}</p> : null}

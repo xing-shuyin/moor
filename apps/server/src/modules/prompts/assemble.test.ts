@@ -22,6 +22,7 @@ const defaultShortcuts = normalizeShortcutSettings(undefined);
 const defaultAuto = normalizeAutoSettings(undefined);
 
 const baseSettings: StoredSettings = {
+	locale: "system",
 	terminalCommands: [],
 	promptProfiles: normalizePromptProfiles(undefined),
 	activePromptProfileId: DEFAULT_ACTIVE_PROMPT_PROFILE_ID,
@@ -98,6 +99,7 @@ describe("prompt assembly", () => {
 
 	it("includes custom system prompt, enabled extra prompts, context files and enabled skills only", () => {
 		const settings: StoredSettings = {
+	locale: "system",
 			terminalCommands: [],
 			promptProfiles: [
 				{
@@ -160,6 +162,7 @@ describe("prompt assembly", () => {
 		expect(profiles.map((p) => p.id)).toContain("builtin:concise");
 		expect(claudeCode.systemPrompt).toContain("# Tone and style");
 		const settings: StoredSettings = {
+	locale: "system",
 			terminalCommands: [],
 			promptProfiles: profiles.map((p) =>
 				p.id === claudeCode.id

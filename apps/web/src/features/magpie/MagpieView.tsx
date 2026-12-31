@@ -13,6 +13,7 @@ import { api, errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { shortPath } from "../../format";
+import { useI18n } from "../../i18n";
 import { MagpieWebFrame } from "./MagpieWebFrame";
 import { formatQuotaPct, quotaTone, quotaTooltip, useMagpieQuotas, type ProviderQuota } from "./quota";
 
@@ -34,11 +35,12 @@ type MagpieTab = "web" | "models" | "acp-models" | "providers" | "available" | "
 
 /** 额度角标：余额型供应商显示剩余金额，额度型显示各账号主窗口的平均剩余百分比。 */
 function QuotaBadge({ quota }: { quota: ProviderQuota | undefined }) {
+	const { t } = useI18n();
 	if (!quota) return null;
 	if (quota.balances.length > 0) {
 		return (
 			<span className="badge" title={quotaTooltip(quota)}>
-				余额 {quota.balances.join(" / ")}
+				{t("magpie.quota.balanceBadge", { balances: quota.balances.join(" / ") })}
 			</span>
 		);
 	}
@@ -47,7 +49,7 @@ function QuotaBadge({ quota }: { quota: ProviderQuota | undefined }) {
 	const tone = quotaTone(badge.used);
 	return (
 		<span className={`badge${tone === "ok" ? "" : ` ${tone === "warn" ? "amber" : "red"}`}`} title={quotaTooltip(quota)}>
-			平均剩余 {formatQuotaPct(badge.remaining)}
+			{t("magpie.quota.avgRemainingBadge", { percent: formatQuotaPct(badge.remaining) })}
 		</span>
 	);
 }
@@ -57,6 +59,7 @@ function QuotaBadge({ quota }: { quota: ProviderQuota | undefined }) {
  * 直接嵌在 设置 → 模型供应商 里；`MagpieView` 保留为独立的弹窗包装。
  */
 export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabSeq, acpMagpie, onAcpMagpieChange }: MagpiePanelProps) {
+	const { t, locale } = useI18n();
 	const [tab, setTab] = useState<MagpieTab>(initialTab ?? "models");
 	const { quotas, error: quotaError } = useMagpieQuotas();
 	useEffect(() => {
@@ -164,21 +167,21 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 	const presetGroups = useMemo(() => {
 		const groups = new Map<string, MagpiePreset[]>();
 		for (const p of presets) {
-			const g = p.group || "其他";
+			const g = p.group || t("magpie.group.other");
 			if (!groups.has(g)) groups.set(g, []);
 			groups.get(g)!.push(p);
 		}
 		return [...groups.entries()];
-	}, [presets]);
+	}, [presets, locale]);
 
 	const runInstall = async () => {
 		setInstalling(true);
 		try {
 			const status = await api.post<MagpieStatus>("/api/magpie/install");
-			notify(status.installed ? "magpie 安装完成" : "已发起安装", "ok");
+			notify(status.installed ? t("magpie.notify.installDone") : t("magpie.notify.installStarted"), "ok");
 			await onRefresh();
 		} catch (err) {
-			notify(`安装 magpie 失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.installFailed", { detail: errorText(err) }), "error");
 			await onRefresh();
 		} finally {
 			setInstalling(false);
@@ -189,10 +192,10 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 		setStarting(true);
 		try {
 			await api.post("/api/magpie/gateway/start");
-			notify("magpie 网关已启动", "ok");
+			notify(t("magpie.notify.gatewayStarted"), "ok");
 			await onRefresh();
 		} catch (err) {
-			notify(`启动网关失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.startGatewayFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setStarting(false);
 		}
@@ -203,9 +206,9 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 		try {
 			await api.get("/api/magpie/models?refresh=1");
 			await onRefresh();
-			notify("模型列表已刷新", "ok");
+			notify(t("magpie.notify.modelsRefreshed"), "ok");
 		} catch (err) {
-			notify(`刷新模型失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.refreshModelsFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setBusy(null);
 		}
@@ -215,11 +218,11 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 		setSyncing(true);
 		try {
 			const res = await api.post<{ message: string }>("/api/magpie/sync");
-			notify(res.message || "模型目录已同步", "ok");
+			notify(res.message || t("magpie.notify.catalogSynced"), "ok");
 			await onRefresh();
 			await loadLists();
 		} catch (err) {
-			notify(`同步模型目录失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.syncCatalogFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setSyncing(false);
 		}
@@ -227,16 +230,16 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 
 	const addProvider = async () => {
 		if (!preset) {
-			setAddMessage({ ok: false, text: "请选择要添加的供应商" });
+			setAddMessage({ ok: false, text: t("magpie.error.selectProvider") });
 			return;
 		}
 		setBusy("add");
 		setAddMessage(null);
 		try {
 			const res = await api.post<{ message: string }>("/api/magpie/providers", { preset, ...(key.trim() ? { key: key.trim() } : {}) });
-			setAddMessage({ ok: true, text: res.message || `已添加 ${preset}` });
+			setAddMessage({ ok: true, text: res.message || t("magpie.notify.providerAdded", { preset }) });
 			setKey("");
-			notify(`已添加供应商 ${preset}`, "ok");
+			notify(t("magpie.notify.providerAddedSimple", { preset }), "ok");
 			await loadLists();
 			await onRefresh();
 		} catch (err) {
@@ -254,11 +257,11 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 			.map((item) => item.trim())
 			.filter(Boolean);
 		if (!name) {
-			setCustomMessage({ ok: false, text: "请输入自定义供应商名称" });
+			setCustomMessage({ ok: false, text: t("magpie.error.customNameRequired") });
 			return;
 		}
 		if (!/^https?:\/\//i.test(url)) {
-			setCustomMessage({ ok: false, text: "接口地址需以 http:// 或 https:// 开头" });
+			setCustomMessage({ ok: false, text: t("magpie.error.customUrlInvalid") });
 			return;
 		}
 		setAddingCustom(true);
@@ -270,8 +273,8 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 				...(customKey.trim() ? { key: customKey.trim() } : {}),
 				...(models.length > 0 ? { models } : {}),
 			});
-			setCustomMessage({ ok: true, text: res.message || `已添加自定义供应商 ${name}` });
-			notify(`已添加自定义供应商 ${name}`, "ok");
+			setCustomMessage({ ok: true, text: res.message || t("magpie.notify.customAdded", { name }) });
+			notify(t("magpie.notify.customAdded", { name }), "ok");
 			setCustomName("");
 			setCustomUrl("");
 			setCustomKey("");
@@ -297,12 +300,12 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 				{ model, exposed },
 			);
 			setProviderModels(list);
-			notify(`模型 ${model} 已${exposed ? "启用" : "停用"}`, "ok");
+			notify(t("magpie.notify.modelToggled", { model, action: exposed ? t("magpie.action.enabled") : t("magpie.action.disabled") }), "ok");
 			await onRefresh();
 			await loadLists();
 		} catch (err) {
 			setProviderModelsError(errorText(err));
-			notify(`更新模型失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.updateModelFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setModelBusy(null);
 		}
@@ -312,11 +315,11 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 		if (!selectedProviderId) return;
 		const model = newModelId.trim();
 		if (!model) {
-			setProviderModelsError("请输入模型 ID");
+			setProviderModelsError(t("magpie.error.modelIdRequired"));
 			return;
 		}
 		if (/\s/.test(model) || /^[+-]/.test(model)) {
-			setProviderModelsError("模型 ID 不能包含空白字符，也不能以 + / - 开头");
+			setProviderModelsError(t("magpie.error.modelIdInvalid"));
 			return;
 		}
 		setModelBusy(model);
@@ -328,7 +331,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 			);
 			setProviderModels(list);
 			setNewModelId("");
-			notify(`模型 ${model} 已启用`, "ok");
+			notify(t("magpie.notify.modelEnabled", { model }), "ok");
 			await onRefresh();
 			await loadLists();
 		} catch (err) {
@@ -339,15 +342,15 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 	};
 
 	const removeProvider = async (p: MagpieProvider) => {
-		if (!window.confirm(`从 magpie 中删除供应商「${p.name}」(${p.id})？其密钥也会一并移除。`)) return;
+		if (!window.confirm(t("magpie.confirm.removeProvider", { name: p.name, id: p.id }))) return;
 		setBusy(`rm-${p.id}`);
 		try {
 			await api.del(`/api/magpie/providers/${encodeURIComponent(p.id)}`);
-			notify(`已删除供应商 ${p.name}`, "info");
+			notify(t("magpie.notify.providerDeleted", { name: p.name }), "info");
 			await loadLists();
 			await onRefresh();
 		} catch (err) {
-			notify(`删除失败：${errorText(err)}`, "error");
+			notify(t("magpie.notify.deleteFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setBusy(null);
 		}
@@ -369,44 +372,44 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 		<div className="settings-panel magpie-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">模型供应商</h2>
+					<h2 className="settings-title">{t("magpie.title")}</h2>
 				</div>
 				<div className="settings-head-actions">
 					<button type="button" className="btn sm" onClick={() => void onRefresh()}>
-						<Icon name="refresh" size={12} /> 刷新状态
+						<Icon name="refresh" size={12} /> {t("magpie.action.refreshStatus")}
 					</button>
 				</div>
 			</header>
 			<div className="magpie-panel-body">
 				<div className="magpie-panel-inner">
-					{!magpie && <div className="chat-loading">正在检测 magpie…</div>}
+					{!magpie && <div className="chat-loading">{t("magpie.checking")}</div>}
 					{magpie && (
 						<>
 							{(magpie.installing || installing) && (
 								<div className="notice-info spinner-row">
 									<Icon name="spinner" size={14} className="spin" />
 									<span>
-										正在自动检测并安装 magpie…（<span className="mono">curl -fsSL https://usemagpie.ai/install.sh | sh</span>）
+										{t("magpie.autoInstallingBefore")}<span className="mono">curl -fsSL https://usemagpie.ai/install.sh | sh</span>{t("magpie.autoInstallingAfter")}
 									</span>
 								</div>
 							)}
 							{magpie.error && (
 								<div className="error-banner">
 									<Icon name="x" size={13} />
-									<span className="grow">magpie 错误：{magpie.error}</span>
+									<span className="grow">{t("magpie.errorPrefix", { detail: magpie.error })}</span>
 								</div>
 							)}
 							{!magpie.installed && !magpie.installing && !installing && (
 								<div className="error-banner">
 									<Icon name="x" size={13} />
-									<span className="grow">未检测到 magpie CLI。App 会自动安装，也可手动重试：curl -fsSL https://usemagpie.ai/install.sh | sh</span>
+									<span className="grow">{t("magpie.cliMissingHint")}</span>
 									<button type="button" className="btn sm primary" onClick={() => void runInstall()}>
-										自动安装 magpie
+										{t("magpie.action.autoInstall")}
 									</button>
 								</div>
 							)}
 
-							<div className="settings-tabs magpie-main-tabs" role="tablist" aria-label="模型供应商">
+							<div className="settings-tabs magpie-main-tabs" role="tablist" aria-label={t("magpie.title")}>
 								<button
 									type="button"
 									role="tab"
@@ -414,7 +417,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "web" ? " active" : ""}`}
 									onClick={() => setTab("web")}
 								>
-									magpie 界面
+									{t("magpie.tab.web")}
 								</button>
 								<button
 									type="button"
@@ -423,7 +426,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "models" ? " active" : ""}`}
 									onClick={() => setTab("models")}
 								>
-									管理全部模型
+									{t("magpie.tab.models")}
 								</button>
 								<button
 									type="button"
@@ -432,7 +435,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "acp-models" ? " active" : ""}`}
 									onClick={() => setTab("acp-models")}
 								>
-									ACP 对话模型
+									{t("magpie.tab.acpModels")}
 								</button>
 								<button
 									type="button"
@@ -441,7 +444,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "providers" ? " active" : ""}`}
 									onClick={() => setTab("providers")}
 								>
-									供应商{providers.length > 0 ? ` (${providers.length})` : ""}
+									{t("magpie.tab.providers")}{providers.length > 0 ? ` (${providers.length})` : ""}
 								</button>
 								<button
 									type="button"
@@ -450,7 +453,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "available" ? " active" : ""}`}
 									onClick={() => setTab("available")}
 								>
-									可用模型{models.length > 0 ? ` (${models.length})` : ""}
+									{t("magpie.tab.available")}{models.length > 0 ? ` (${models.length})` : ""}
 								</button>
 								<button
 									type="button"
@@ -459,7 +462,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 									className={`settings-tab${tab === "status" ? " active" : ""}`}
 									onClick={() => setTab("status")}
 								>
-									状态
+									{t("magpie.tab.status")}
 								</button>
 							</div>
 
@@ -468,21 +471,21 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 								<>
 							<div className="panel-card">
 								<div className="panel-card-head">
-									<Icon name="cpu" size={14} /> magpie 状态
-									<span className="hint">CLI 探测 → 自动安装 → 启动网关 → 拉取模型目录</span>
+									<Icon name="cpu" size={14} /> {t("magpie.status.title")}
+									<span className="hint">{t("magpie.status.pipelineHint")}</span>
 									<span className="spacer" />
 									{magpie.installed && !magpie.gatewayRunning && (
 										<button type="button" className="btn sm primary" disabled={starting} onClick={() => void startGateway()}>
-											<Icon name="play" size={12} /> {starting ? "启动中…" : "启动网关"}
+											<Icon name="play" size={12} /> {starting ? t("magpie.action.starting") : t("magpie.action.startGateway")}
 										</button>
 									)}
 									{magpie.installed && (
 										<button type="button" className="btn sm" disabled={busy === "models"} onClick={() => void refreshModels()}>
-											<Icon name="refresh" size={12} /> 刷新模型
+											<Icon name="refresh" size={12} /> {t("magpie.action.refreshModels")}
 										</button>
 									)}
 									<button type="button" className="btn sm" disabled={syncing || !magpie.installed} onClick={() => void syncModels()}>
-										<Icon name="rotate-ccw" size={12} /> {syncing ? "同步中…" : "同步模型目录"}
+										<Icon name="rotate-ccw" size={12} /> {syncing ? t("magpie.action.syncing") : t("magpie.action.syncCatalog")}
 									</button>
 								</div>
 								<div className="panel-card-body">
@@ -491,22 +494,22 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 											<span className="k">CLI</span>
 											<span className="v">
 												<span className={`status-dot ${magpie.installed ? "ok" : "err"}`} />
-												{magpie.installed ? `已安装${magpie.version ? ` · v${magpie.version}` : ""}` : "未安装"}
+												{magpie.installed ? t("magpie.status.installed", { version: magpie.version ? ` · v${magpie.version}` : "" }) : t("magpie.status.notInstalled")}
 											</span>
 										</div>
 										<div className="stat">
-											<span className="k">本地网关</span>
+											<span className="k">{t("magpie.status.localGateway")}</span>
 											<span className="v" title={magpie.gatewayUrl}>
 												<span className={`status-dot ${magpie.gatewayRunning ? "ok" : magpie.installed ? "busy" : "err"}`} />
-												{magpie.gatewayRunning ? `运行中 · ${magpie.gatewayUrl.replace(/^https?:\/\//, "")}` : "未运行"}
+												{magpie.gatewayRunning ? `${t("magpie.status.running")} · ${magpie.gatewayUrl.replace(/^https?:\/\//, "")}` : t("magpie.status.notRunning")}
 											</span>
 										</div>
 										<div className="stat">
-											<span className="k">可用模型</span>
-											<span className="v">{models.length} 个</span>
+											<span className="k">{t("magpie.status.availableModels")}</span>
+											<span className="v">{t("magpie.status.modelCount", { count: models.length })}</span>
 										</div>
 										<div className="stat">
-											<span className="k">可执行文件</span>
+											<span className="k">{t("magpie.status.binary")}</span>
 											<span className="v mono" title={magpie.binaryPath ?? ""}>
 												{magpie.binaryPath ? shortPath(magpie.binaryPath, 30) : "—"}
 											</span>
@@ -520,26 +523,26 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 							{tab === "providers" && (
 								<div className="panel-card magpie-providers-card">
 									<div className="panel-card-head">
-										<Icon name="server" size={14} /> 供应商
-										<span className="hint">{providers.length} 个 · 来源 magpie providers</span>
+										<Icon name="server" size={14} /> {t("magpie.tab.providers")}
+										<span className="hint">{t("magpie.providers.hintCount", { count: providers.length })}</span>
 										<span className="spacer" />
 										<button type="button" className="btn sm ghost" onClick={() => void loadLists()} disabled={!installed || loadingList}>
 											<Icon name="refresh" size={12} />
 										</button>
 									</div>
 									<div className="panel-card-body">
-										{!installed && <div className="faint" style={{ fontSize: 12 }}>安装 magpie 后即可管理供应商。</div>}
+										{!installed && <div className="faint" style={{ fontSize: 12 }}>{t("magpie.providers.installFirst")}</div>}
 										{installed && (
 											<>
 												<div className="field-row">
 													<div className="field" style={{ flex: 1.1 }}>
-														<label data-anchor="magpie-preset">供应商预设（{presets.length}）</label>
+														<label data-anchor="magpie-preset">{t("magpie.providers.presetLabel", { count: presets.length })}</label>
 														<select className="input" value={preset} onChange={(e) => setPreset(e.target.value)}>
 															{presetGroups.map(([group, list]) => (
 																<optgroup key={group} label={group}>
 																	{list.map((p) => (
 																		<option key={p.id} value={p.id}>
-																			{p.name}（{p.id}）
+																			{t("magpie.models.providerOption", { name: p.name, id: p.id })}
 																		</option>
 																	))}
 																</optgroup>
@@ -547,7 +550,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 														</select>
 													</div>
 													<div className="field" style={{ flex: 1.2 }}>
-														<label data-anchor="magpie-apikey">API Key（通过 stdin 交给 magpie；本地服务可留空）</label>
+														<label data-anchor="magpie-apikey">{t("magpie.providers.apiKeyStdinLabel")}</label>
 														<input
 															className="input mono"
 															type="password"
@@ -561,7 +564,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 														/>
 													</div>
 													<button type="button" className="btn primary" disabled={busy === "add"} onClick={() => void addProvider()}>
-														<Icon name="plus" size={13} /> {busy === "add" ? "添加中…" : "添加供应商"}
+														<Icon name="plus" size={13} /> {busy === "add" ? t("magpie.action.adding") : t("magpie.action.addProvider")}
 													</button>
 												</div>
 												{addMessage && (
@@ -572,22 +575,22 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 												)}
 												<div className="magpie-form-sep" />
 												<div className="magpie-form-title">
-													<Icon name="plus" size={12} /> 添加自定义供应商
-													<span className="hint">magpie provider add &lt;名称&gt; url=… key=… models=…</span>
+													<Icon name="plus" size={12} /> {t("magpie.providers.customTitle")}
+													<span className="hint">{t("magpie.providers.customCliExample")}</span>
 												</div>
 												<div className="field-row">
 													<div className="field" style={{ flex: "1 1 150px" }}>
-														<label>名称</label>
+														<label>{t("magpie.form.nameLabel")}</label>
 														<input
 															className="input"
 															value={customName}
 															onChange={(e) => setCustomName(e.target.value)}
-															placeholder="例如 My Relay"
+															placeholder={t("magpie.providers.customNamePlaceholder")}
 															spellCheck={false}
 														/>
 													</div>
 													<div className="field" style={{ flex: "1.5 1 220px" }}>
-														<label>接口地址（OpenAI 兼容 BASE URL）</label>
+														<label>{t("magpie.providers.baseUrlLabel")}</label>
 														<input
 															className="input mono"
 															value={customUrl}
@@ -599,7 +602,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 												</div>
 												<div className="field-row">
 													<div className="field" style={{ flex: "1 1 170px" }}>
-														<label>API Key（通过参数交给 magpie；本地服务可留空）</label>
+														<label>{t("magpie.providers.apiKeyArgLabel")}</label>
 														<input
 															className="input mono"
 															type="password"
@@ -613,7 +616,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 														/>
 													</div>
 													<div className="field" style={{ flex: "1.5 1 210px" }}>
-														<label>模型列表（逗号/换行分隔，留空则自动读取 /models）</label>
+														<label>{t("magpie.providers.modelsLabel")}</label>
 														<input
 															className="input mono"
 															value={customModels}
@@ -626,7 +629,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 														/>
 													</div>
 													<button type="button" className="btn primary" disabled={addingCustom} onClick={() => void addCustomProvider()}>
-														<Icon name="plus" size={13} /> {addingCustom ? "添加中…" : "添加自定义供应商"}
+														<Icon name="plus" size={13} /> {addingCustom ? t("magpie.action.adding") : t("magpie.action.addCustomProvider")}
 													</button>
 												</div>
 												{customMessage && (
@@ -636,14 +639,14 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 													</div>
 												)}
 												{listError && <div className="error-banner">{listError}</div>}
-												{quotaError && <div className="error-banner">额度读取失败：{quotaError}</div>}
+												{quotaError && <div className="error-banner">{t("magpie.quota.readFailedBanner", { detail: quotaError })}</div>}
 											</>
 										)}
 									</div>
 									{installed && (
 										<div className="panel-card-body flush magpie-provider-list" style={{ borderTop: "1px solid var(--border-soft)" }}>
-											{loadingList && providers.length === 0 && <div className="sidebar-empty">正在读取 magpie providers…</div>}
-											{!loadingList && providers.length === 0 && <div className="sidebar-empty">magpie 中还没有供应商，使用上方表单添加一个。</div>}
+											{loadingList && providers.length === 0 && <div className="sidebar-empty">{t("magpie.providers.loading")}</div>}
+											{!loadingList && providers.length === 0 && <div className="sidebar-empty">{t("magpie.providers.empty")}</div>}
 											{providers.map((p) => {
 												const result = testResults[p.id];
 												return (
@@ -652,7 +655,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 															<div className="p-name">
 																<span>{p.name}</span>
 																<span className="badge mono">{p.id}</span>
-																<span className={`status-dot ${p.enabled ? "ok" : ""}`} title={p.enabled ? "已启用" : "已停用"} />
+																<span className={`status-dot ${p.enabled ? "ok" : ""}`} title={p.enabled ? t("magpie.status.enabledTitle") : t("magpie.status.disabledTitle")} />
 																<QuotaBadge quota={quotas.get(p.id)} />
 															</div>
 															<div className="p-meta">
@@ -669,16 +672,16 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 														<button
 															type="button"
 															className="btn sm"
-															title="管理该供应商的全部模型（启用/停用）"
+															title={t("magpie.providers.manageModelsTip")}
 															onClick={() => {
 																setSelectedProviderId(p.id);
 																setTab("models");
 															}}
 														>
-															<Icon name="layers" size={12} /> 模型
+															<Icon name="layers" size={12} /> {t("magpie.providers.modelsButton")}
 														</button>
 														<button type="button" className="btn sm" disabled={busy === `test-${p.id}`} onClick={() => void testProvider(p)}>
-															{busy === `test-${p.id}` ? "测试中…" : "测试"}
+															{busy === `test-${p.id}` ? t("magpie.action.testing") : t("magpie.action.test")}
 														</button>
 														<button type="button" className="btn sm danger" disabled={busy === `rm-${p.id}`} onClick={() => void removeProvider(p)}>
 															<Icon name="trash" size={12} />
@@ -702,14 +705,14 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 							{tab === "available" && (
 								<div className="panel-card">
 									<div className="panel-card-head">
-										<Icon name="layers" size={14} /> 可用模型
-											<span className="hint">{gatewayRunning ? "来自 magpie 网关 /v1/models" : "网关未运行"}</span>
+										<Icon name="layers" size={14} /> {t("magpie.tab.available")}
+											<span className="hint">{gatewayRunning ? t("magpie.available.hintLive") : t("magpie.available.hintOffline")}</span>
 										</div>
 										<div className="panel-card-body flush magpie-available-list">
-											{!gatewayRunning && <div className="sidebar-empty">{magpie.installed ? "启动 magpie 网关后这里会列出模型。" : "尚未安装 magpie。"}</div>}
+											{!gatewayRunning && <div className="sidebar-empty">{magpie.installed ? t("magpie.available.emptyOffline") : t("magpie.available.emptyNotInstalled")}</div>}
 											{gatewayRunning && models.length === 0 && (
 												<div className="sidebar-empty">
-													没有可用模型 — 请先添加供应商，或在下方「管理全部模型」中启用至少一个模型。
+													{t("magpie.available.emptyNoModels")}
 												</div>
 											)}
 											{models.map((m) => {
@@ -726,18 +729,18 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 															{m.reasoning && (
 																<span
 																	className="badge accent magpie-model-flag"
-																	data-tip={`支持思考${m.reasoningLevels.length ? ` · ${m.reasoningLevels.join(" / ")}` : ""}`}
-																	aria-label="支持思考"
+																	data-tip={`${t("magpie.model.supportsThinking")}${m.reasoningLevels.length ? ` · ${m.reasoningLevels.join(" / ")}` : ""}`}
+																	aria-label={t("magpie.model.supportsThinking")}
 																>
 																	<Icon name="brain" size={11} />
 																</span>
 															)}
 															{vision && (
-																<span className="badge blue magpie-model-flag" data-tip="支持识图" aria-label="支持识图">
+																<span className="badge blue magpie-model-flag" data-tip={t("magpie.model.supportsVision")} aria-label={t("magpie.model.supportsVision")}>
 																	<Icon name="eye" size={11} />
 																</span>
 															)}
-															<span className="badge" title={`上下文 ${m.contextWindow} tokens · 最大输出 ${m.maxTokens}`}>
+															<span className="badge" title={t("magpie.model.contextOutputTip", { context: m.contextWindow, maxOutput: m.maxTokens })}>
 																{Math.round(m.contextWindow / 1000)}k
 															</span>
 														</div>
@@ -751,14 +754,14 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 {tab === "models" && (
 									<div className="panel-card magpie-models-card" ref={modelManagerRef}>
 										<div className="panel-card-head">
-											<Icon name="cpu" size={14} /> 管理全部模型
-											<span className="hint">启用/停用供应商目录中的模型</span>
+											<Icon name="cpu" size={14} /> {t("magpie.tab.models")}
+											<span className="hint">{t("magpie.models.hint")}</span>
 											<span className="spacer" />
 											{installed && (
 												<button
 													type="button"
 													className="btn sm ghost"
-													title="刷新当前供应商模型目录"
+													title={t("magpie.models.refreshTip")}
 													disabled={!selectedProviderId || providerModelsLoading}
 													onClick={() => void loadProviderModels(selectedProviderId)}
 												>
@@ -767,22 +770,22 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 											)}
 										</div>
 										<div className="panel-card-body">
-											{!installed && <div className="faint" style={{ fontSize: 12 }}>安装 magpie 后即可管理模型目录。</div>}
+											{!installed && <div className="faint" style={{ fontSize: 12 }}>{t("magpie.models.installFirst")}</div>}
 											{installed && (
 												<>
 													<div className="field-row">
 														<div className="field" style={{ flex: 1 }}>
-															<label>供应商（{providers.length}）</label>
+															<label>{t("magpie.models.providerCountLabel", { count: providers.length })}</label>
 															<select
 																className="input"
 																value={selectedProviderId}
 																onChange={(e) => setSelectedProviderId(e.target.value)}
 																disabled={providers.length === 0}
 															>
-																{providers.length === 0 && <option value="">暂无供应商</option>}
+																{providers.length === 0 && <option value="">{t("magpie.models.noProviders")}</option>}
 																{providers.map((p) => (
 																	<option key={p.id} value={p.id}>
-																		{p.name}（{p.id}）{p.enabled ? "" : " · 已停用"}
+																		{t("magpie.models.providerOption", { name: p.name, id: p.id })}{p.enabled ? "" : t("magpie.models.disabledSuffix")}
 																	</option>
 																))}
 															</select>
@@ -790,8 +793,8 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 													</div>
 													{selectedProvider && (
 														<div className="muted" style={{ fontSize: 11.5 }}>
-															<span className="mono">{selectedProvider.id}</span> · 已启用 {exposedCount} / 共 {providerModels.length} 个模型
-															{!selectedProvider.enabled && " · 该供应商在 magpie 中已停用，启用供应商后模型才会出现在网关"}
+															<span className="mono">{selectedProvider.id}</span> · {t("magpie.models.enabledCountSummary", { enabled: exposedCount, total: providerModels.length })}
+															{!selectedProvider.enabled && t("magpie.models.providerDisabledHint")}
 														</div>
 													)}
 													{providerModelsError && (
@@ -802,24 +805,24 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 													)}
 													<div className="field-row">
 														<div className="field" style={{ flex: 1 }}>
-															<label>搜索模型</label>
+															<label>{t("magpie.models.searchLabel")}</label>
 															<input
 																className="input"
 																value={modelQuery}
 																onChange={(e) => setModelQuery(e.target.value)}
-																placeholder="按名称或 ID 过滤…"
+																placeholder={t("magpie.models.searchPlaceholder")}
 																spellCheck={false}
 															/>
 														</div>
 													</div>
 													<div className="field-row">
 														<div className="field" style={{ flex: 1 }}>
-															<label data-anchor="magpie-add-model">添加模型 ID（启用未列出的模型，或给自定义供应商增加模型）</label>
+															<label data-anchor="magpie-add-model">{t("magpie.models.addIdLabel")}</label>
 															<input
 																className="input mono"
 																value={newModelId}
 																onChange={(e) => setNewModelId(e.target.value)}
-																placeholder="例如 deepseek-v4.1-flash-fast"
+																placeholder={t("magpie.models.customIdPlaceholder")}
 																spellCheck={false}
 																onKeyDown={(e) => {
 																	if (e.key === "Enter") void addModelId();
@@ -832,7 +835,7 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 															disabled={!selectedProviderId || !newModelId.trim() || modelBusy !== null}
 															onClick={() => void addModelId()}
 														>
-															<Icon name="plus" size={12} /> {modelBusy === newModelId.trim() ? "处理中…" : "添加并启用"}
+															<Icon name="plus" size={12} /> {modelBusy === newModelId.trim() ? t("magpie.action.processing") : t("magpie.action.addAndEnable")}
 														</button>
 													</div>
 												</>
@@ -842,16 +845,16 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 											<div className="panel-card-body flush" style={{ borderTop: "1px solid var(--border-soft)" }}>
 												<div className="provider-model-list">
 													{providerModelsLoading && providerModels.length === 0 && (
-														<div className="sidebar-empty">正在读取模型目录…</div>
+														<div className="sidebar-empty">{t("magpie.models.readingCatalog")}</div>
 													)}
 													{!providerModelsLoading && !selectedProviderId && (
-														<div className="sidebar-empty">请先选择或添加一个供应商。</div>
+														<div className="sidebar-empty">{t("magpie.models.selectProviderFirst")}</div>
 													)}
 													{!providerModelsLoading && selectedProviderId && filteredProviderModels.length === 0 && (
 														<div className="sidebar-empty">
 															{providerModels.length === 0
-																? "该供应商暂无模型目录；可在上方手动添加模型 ID。"
-																: "没有匹配的模型。"}
+																? t("magpie.models.emptyCatalog")
+																: t("magpie.models.noMatch")}
 														</div>
 													)}
 													{filteredProviderModels.map((m) => {
@@ -868,19 +871,19 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 																	{m.reasoning && (
 																		<span
 																			className="badge accent magpie-model-flag"
-																			data-tip={`支持思考${m.reasoningLevels.length ? ` · ${m.reasoningLevels.join(" / ")}` : ""}`}
-																			aria-label="支持思考"
+																			data-tip={`${t("magpie.model.supportsThinking")}${m.reasoningLevels.length ? ` · ${m.reasoningLevels.join(" / ")}` : ""}`}
+																			aria-label={t("magpie.model.supportsThinking")}
 																		>
 																			<Icon name="brain" size={11} />
 																		</span>
 																	)}
 																	{vision && (
-																		<span className="badge blue magpie-model-flag" data-tip="支持识图" aria-label="支持识图">
+																		<span className="badge blue magpie-model-flag" data-tip={t("magpie.model.supportsVision")} aria-label={t("magpie.model.supportsVision")}>
 																			<Icon name="eye" size={11} />
 																		</span>
 																	)}
 																	{m.contextWindow !== undefined && (
-																		<span className="badge" title={m.maxTokens !== undefined ? `上下文 ${m.contextWindow} tokens · 最大输出 ${m.maxTokens}` : `上下文 ${m.contextWindow} tokens`}>
+																		<span className="badge" title={m.maxTokens !== undefined ? t("magpie.model.contextOutputTip", { context: m.contextWindow, maxOutput: m.maxTokens }) : t("magpie.models.contextOnlyTip", { context: m.contextWindow })}>
 																			{Math.round(m.contextWindow / 1000)}k
 																		</span>
 																	)}
@@ -889,8 +892,8 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 																		className={`switch${m.exposed ? " on" : ""}`}
 																		role="switch"
 																		aria-checked={m.exposed}
-																		aria-label={`${m.exposed ? "停用" : "启用"} ${m.id}`}
-																		title={m.exposed ? "已启用（网关可用）" : "未启用（点击暴露给网关）"}
+																		aria-label={`${m.exposed ? t("magpie.models.disableAction") : t("magpie.models.enableAction")} ${m.id}`}
+																		title={m.exposed ? t("magpie.models.exposedTip") : t("magpie.models.notExposedTip")}
 																		disabled={busyModel}
 																		onClick={() => void toggleModel(m.id, !m.exposed)}
 																	/>
@@ -913,11 +916,12 @@ export function MagpiePanel({ magpie, onRefresh, notify, initialTab, initialTabS
 
 /** Standalone modal wrapper (kept for reuse; the app opens model providers inside Settings instead). */
 export function MagpieView({ magpie, onRefresh, notify, onClose }: MagpieViewProps) {
+	const { t } = useI18n();
 	return (
 		<Modal
 			title={
 				<span className="row" style={{ gap: 6 }}>
-					<Icon name="layers" size={14} /> 模型供应商
+					<Icon name="layers" size={14} /> {t("magpie.title")}
 				</span>
 			}
 			onClose={onClose}
@@ -951,6 +955,7 @@ function AcpMagpieModelsTab({
 	onChange: (next: AcpMagpieSettings) => void;
 	notify: (text: string, kind?: "ok" | "error") => void;
 }) {
+	const { t } = useI18n();
 	const [agents, setAgents] = useState<AcpAgentItem[]>([]);
 	const [capabilities, setCapabilities] = useState<Record<string, AcpAgentCapabilities>>({});
 	const [magpieModels, setMagpieModels] = useState<AcpMagpieModelOption[]>([]);
@@ -992,13 +997,13 @@ function AcpMagpieModelsTab({
 		<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 			<section className="panel-card">
 				<div className="panel-card-head">
-					<Icon name="layers" size={14} /> ACP 对话模型
-					<span className="hint">按 Agent 单独配置 ACP 会话模型下拉（自动保存）；默认仅保留各 ACP 原生模型</span>
+					<Icon name="layers" size={14} /> {t("magpie.tab.acpModels")}
+					<span className="hint">{t("magpie.acp.hint")}</span>
 				</div>
 				<div className="panel-card-body">
 					<input
 						className="input"
-						placeholder="筛选 ACP Agent（名称或 ID）…"
+						placeholder={t("magpie.acp.filterPlaceholder")}
 						value={filter}
 						onChange={(e) => setFilter(e.target.value)}
 						style={{ maxWidth: 320 }}
@@ -1006,9 +1011,9 @@ function AcpMagpieModelsTab({
 				</div>
 			</section>
 			{loading ? (
-				<div className="hint">正在加载 Agent 与 Magpie 模型列表…</div>
+				<div className="hint">{t("magpie.acp.loading")}</div>
 			) : filteredAgents.length === 0 ? (
-				<div className="empty">没有匹配的 ACP Agent</div>
+				<div className="empty">{t("magpie.acp.noAgents")}</div>
 			) : (
 				filteredAgents.map((agent) => {
 					const cap = capabilities[agent.id];
@@ -1026,7 +1031,7 @@ function AcpMagpieModelsTab({
 						const merged = Array.from(new Set([...cfg.models, id]));
 						updateAgent(agent.id, { ...cfg, models: merged });
 						setCustomInputs({ ...customInputs, [agent.id]: "" });
-						notify(`已为 ${agent.name} 添加模型 ${id}`, "ok");
+						notify(t("magpie.acp.notifyAdded", { agent: agent.name, model: id }), "ok");
 					};
 					return (
 						<section key={agent.id} className="panel-card">
@@ -1036,16 +1041,16 @@ function AcpMagpieModelsTab({
 								<span className="badge" style={{ marginLeft: "auto", fontSize: 11 }}>
 									{magpieSupported
 										? cap?.magpie.fallbackResetsSession
-											? "支持 Magpie · 未列出模型需重启会话"
-											: "支持 Magpie · 支持热切"
-										: "仅原生模型"}
+											? t("magpie.acp.badgeRestart")
+											: t("magpie.acp.badgeHotSwap")
+										: t("magpie.acp.badgeNativeOnly")}
 								</span>
 							</div>
 							<div className="panel-card-body" style={{ display: "grid", gap: 10 }}>
 								{!magpieSupported && (
 									<div className="hint" style={{ fontSize: 12, color: "var(--text-warn, #d69e2e)" }}>
-										{cap?.magpie.note ?? "该 Agent 不支持通过 Magpie 切换模型，已固定为原生模型。"}
-										{storedCfg.mode !== "native" && "（此前保存的 Magpie 配置已在对话中忽略）"}
+										{cap?.magpie.note ?? t("magpie.acp.unsupportedFallback")}
+										{storedCfg.mode !== "native" && t("magpie.acp.ignoredSavedConfig")}
 									</div>
 								)}
 								{magpieSupported && cap && cap.magpie.fallbackResetsSession && (
@@ -1056,9 +1061,9 @@ function AcpMagpieModelsTab({
 								<div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
 									{(
 										[
-											["native", "保留默认（原生模型）"],
-											["override", "全部替换为 Magpie 模型"],
-											["append", "选择性添加 Magpie 模型"],
+											["native", t("magpie.acp.modeNative")],
+											["override", t("magpie.acp.modeOverride")],
+											["append", t("magpie.acp.modeAppend")],
 										] as const
 									).map(([mode, label]) => (
 										<label key={mode} style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
@@ -1075,8 +1080,8 @@ function AcpMagpieModelsTab({
 								</div>
 								{cfg.mode === "override" && (
 									<div className="hint" style={{ fontSize: 12 }}>
-										模型下拉将只显示 Magpie 网关的全部模型（共 {magpieModels.length} 个）
-										{cfg.models.length > 0 ? `，以及下方单独指定的 ${cfg.models.length} 个模型` : ""}。
+										{t("magpie.acp.overrideHintBefore", { count: magpieModels.length })}
+										{cfg.models.length > 0 ? t("magpie.acp.overrideHintExtra", { count: cfg.models.length }) : ""}{t("magpie.acp.overrideHintEnd")}
 									</div>
 								)}
 								{cfg.mode !== "native" && (
@@ -1084,18 +1089,18 @@ function AcpMagpieModelsTab({
 										{cfg.mode === "append" && (
 											<div style={{ marginBottom: 8 }}>
 												<div className="label" style={{ fontSize: 12 }}>
-													选择要添加的 Magpie 模型（已选 {cfg.models.length} 个）
+													{t("magpie.acp.selectedCount", { count: cfg.models.length })}
 												</div>
 												<input
 													className="input"
-													placeholder="搜索模型名称或 ID…"
+													placeholder={t("magpie.acp.searchModelPlaceholder")}
 													value={modelQueries[agent.id] ?? ""}
 													onChange={(e) => setModelQueries({ ...modelQueries, [agent.id]: e.target.value })}
 													style={{ marginTop: 4, marginBottom: 6, maxWidth: 360 }}
 												/>
 												<div style={{ maxHeight: 220, overflow: "auto", border: "1px solid var(--border, #333)", borderRadius: 6, padding: 6 }}>
 													{candidateModels.length === 0 ? (
-														<div className="hint" style={{ fontSize: 12 }}>没有匹配的 Magpie 模型，可在下方手动输入模型 ID。</div>
+														<div className="hint" style={{ fontSize: 12 }}>{t("magpie.acp.noMatchMagpie")}</div>
 													) : (
 														candidateModels.map((m) => {
 															const checked = cfg.models.includes(m.id);
@@ -1124,12 +1129,12 @@ function AcpMagpieModelsTab({
 											</div>
 										)}
 										<div className="label" style={{ fontSize: 12 }}>
-											{cfg.mode === "override" ? "单独补充的模型 ID" : "已选择的模型 / 单独添加的模型 ID"}
+											{cfg.mode === "override" ? t("magpie.acp.extraIdsLabel") : t("magpie.acp.chosenIdsLabel")}
 										</div>
 										<div style={{ display: "flex", gap: 8, marginTop: 4, marginBottom: 6, maxWidth: 520 }}>
 											<input
 												className="input"
-												placeholder="手动输入模型 ID，例如 provider/model"
+												placeholder={t("magpie.acp.manualIdPlaceholder")}
 												value={customInput}
 												onChange={(e) => setCustomInputs({ ...customInputs, [agent.id]: e.target.value })}
 												onKeyDown={(e) => {
@@ -1140,7 +1145,7 @@ function AcpMagpieModelsTab({
 												}}
 											/>
 											<button type="button" className="btn sm" disabled={!customInput.trim()} onClick={addCustom}>
-												添加
+												{t("magpie.action.add")}
 											</button>
 										</div>
 										{cfg.models.length > 0 && (

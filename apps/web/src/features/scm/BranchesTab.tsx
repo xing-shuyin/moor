@@ -3,6 +3,7 @@ import type { ScmBranchInfo, ScmStatus, ScmSyncResult } from "@app/protocol";
 import { api, errorText } from "../../api";
 import { Dropdown } from "../../components/Dropdown";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 import type { ScmContext } from "./context";
 
 export interface BranchesTabProps {
@@ -15,13 +16,14 @@ export interface BranchesTabProps {
 }
 
 export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperationResult }: BranchesTabProps) {
+	const { t } = useI18n();
 	const { workspaceId, notify, busy, post, runAction, refresh } = ctx;
 	const [newBranch, setNewBranch] = useState("");
 
 	const createBranch = () => {
 		const name = newBranch.trim();
 		if (!name) return;
-		void runAction("branch", "创建分支", async () => {
+		void runAction("branch", t("scm.branches.createLabel"), async () => {
 			const res = await post("branch", { branch: name });
 			setNewBranch("");
 			return res;
@@ -32,32 +34,32 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 		ctx.setBusy?.(mode);
 		try {
 			const res = await api.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/${mode}`, { branch: target });
-			onOperationResult(res.output || (res.status.operation ? "出现冲突，请解决后继续" : mode === "merge" ? "合并完成" : "Rebase 完成"));
+			onOperationResult(res.output || (res.status.operation ? t("scm.branches.conflictContinue") : mode === "merge" ? t("scm.branches.mergeDone") : t("scm.branches.rebaseDone")));
 			refresh();
 		} catch (err) {
-			notify(`${mode === "merge" ? "合并" : "Rebase"}失败：${errorText(err)}`, "error");
+			notify(t("scm.branches.mergeFailed", { mode: mode === "merge" ? t("scm.branches.mergeMode") : "Rebase", detail: errorText(err) }), "error");
 		} finally {
 			ctx.setBusy?.(null);
 		}
 	};
 
 	const renameBranch = (from: string) => {
-		const to = window.prompt(`把分支 ${from} 重命名为：`, from);
+		const to = window.prompt(t("scm.branches.renamePrompt", { from }), from);
 		if (!to?.trim() || to.trim() === from) return;
-		void runAction("branch-rename", "重命名分支", () => post("branch/rename", { from, to: to.trim() }));
+		void runAction("branch-rename", t("scm.branches.renameLabel"), () => post("branch/rename", { from, to: to.trim() }));
 	};
 
 	const deleteBranch = async (branch: string, force = false) => {
-		if (!force && !window.confirm(`删除本地分支 ${branch}？\n未合并的分支需要强制删除。`)) return;
+		if (!force && !window.confirm(t("scm.branches.confirmDelete", { branch }))) return;
 		ctx.setBusy?.("branch-delete");
 		try {
 			await post("branch/delete", { branch, force });
-			notify(`已删除分支 ${branch}`, "ok");
+			notify(t("scm.branches.deleted", { branch }), "ok");
 			refresh();
 		} catch (err) {
 			const text = errorText(err);
 			if (!force && /not fully merged|未合并/i.test(text)) {
-				if (window.confirm(`${text}\n\n仍要强制删除（git branch -D）？`)) {
+				if (window.confirm(t("scm.branches.confirmForceDelete", { text }))) {
 					await deleteBranch(branch, true);
 					return;
 				}
@@ -84,7 +86,7 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 					style={{ height: 28, fontSize: 12 }}
 					value={newBranch}
 					onChange={(e) => setNewBranch(e.target.value)}
-					placeholder="新分支名（如 feature/login），从当前 HEAD 创建"
+					placeholder={t("scm.branches.newBranchPlaceholder")}
 					onKeyDown={(e) => {
 						if (e.key === "Enter") {
 							e.preventDefault();
@@ -93,12 +95,12 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 					}}
 				/>
 				<button type="button" className="btn sm primary" disabled={Boolean(busy) || !newBranch.trim()} onClick={createBranch}>
-					<Icon name="plus" size={12} /> 创建并切换
+					<Icon name="plus" size={12} /> {t("scm.branches.createAndSwitch")}
 				</button>
 			</div>
 
 			<div className="scm-section-head" style={{ padding: "10px 12px 4px" }}>
-				<span>本地分支</span>
+				<span>{t("scm.branches.localBranches")}</span>
 				<span className="badge">{branchInfos.length}</span>
 			</div>
 			<div className="git-branch-list">
@@ -110,20 +112,20 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 								<span className="mono git-branch-name" title={branch.name}>
 									{branch.name}
 								</span>
-								{branch.current && <span className="badge accent">当前</span>}
+								{branch.current && <span className="badge accent">{t("scm.branches.current")}</span>}
 								{typeof branch.ahead === "number" && branch.ahead > 0 && (
-									<span className="badge green" data-tip="领先上游">
+									<span className="badge green" data-tip={t("scm.branches.aheadUpstream")}>
 										↑{branch.ahead}
 									</span>
 								)}
 								{typeof branch.behind === "number" && branch.behind > 0 && (
-									<span className="badge amber" data-tip="落后上游">
+									<span className="badge amber" data-tip={t("scm.branches.behindUpstream")}>
 										↓{branch.behind}
 									</span>
 								)}
 							</div>
 							<div className="git-branch-sub">
-								{branch.upstream ? <span className="mono">{branch.upstream}</span> : <span className="faint">无上游</span>}
+								{branch.upstream ? <span className="mono">{branch.upstream}</span> : <span className="faint">{t("scm.branches.noUpstream")}</span>}
 								{branch.subject && (
 									<>
 										<span className="faint"> · </span>
@@ -140,27 +142,27 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 								type="button"
 								className="btn sm ghost"
 								disabled={Boolean(busy) || Boolean(status.operation)}
-								onClick={() => void runAction("checkout", "切换分支", () => post("checkout", { branch: branch.name }))}
+								onClick={() => void runAction("checkout", t("scm.branches.switchBranchLabel"), () => post("checkout", { branch: branch.name }))}
 							>
-								切换
+								{t("scm.branches.switch")}
 							</button>
 						)}
 						{!branch.current && (
 							<button
 								type="button"
 								className="btn sm ghost"
-								data-tip={`把 ${branch.name} 合并到当前分支 ${currentBranch}`}
+								data-tip={t("scm.branches.mergeIntoCurrentTip", { branch: branch.name, current: currentBranch })}
 								disabled={Boolean(busy) || Boolean(status.operation)}
 								onClick={() => void mergeOrRebase("merge", branch.name)}
 							>
-								合并到当前
+								{t("scm.branches.mergeIntoCurrent")}
 							</button>
 						)}
 						<Dropdown
 							variant="icon"
 							align="right"
 							direction="down"
-							title="分支操作"
+							title={t("scm.branches.actions")}
 							className="icon-btn sm"
 							trigger={<Icon name="more" size={13} />}
 						>
@@ -176,7 +178,7 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 												void mergeOrRebase("rebase", branch.name);
 											}}
 										>
-											<span className="di-main">将当前分支变基到此分支</span>
+											<span className="di-main">{t("scm.branches.rebaseCurrentOnto")}</span>
 											<span className="di-sub">git rebase {branch.name}</span>
 										</button>
 									)}
@@ -189,7 +191,7 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 											renameBranch(branch.name);
 										}}
 									>
-										<span className="di-main">重命名…</span>
+										<span className="di-main">{t("scm.branches.renameMenu")}</span>
 									</button>
 									{!branch.current && (
 										<button
@@ -201,7 +203,7 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 												void deleteBranch(branch.name);
 											}}
 										>
-											<span className="di-main danger-text">删除分支…</span>
+											<span className="di-main danger-text">{t("scm.branches.deleteMenu")}</span>
 										</button>
 									)}
 								</>
@@ -209,11 +211,11 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 						</Dropdown>
 					</div>
 				))}
-				{branchInfos.length === 0 && <div className="scm-empty">没有本地分支</div>}
+				{branchInfos.length === 0 && <div className="scm-empty">{t("scm.branches.noLocal")}</div>}
 			</div>
 
 			<div className="scm-section-head" style={{ padding: "14px 12px 4px" }}>
-				<span>远程分支</span>
+				<span>{t("scm.branches.remoteBranches")}</span>
 				<span className="badge">{remoteOnly.length}</span>
 			</div>
 			<div className="git-branch-list">
@@ -227,14 +229,14 @@ export function BranchesTab({ ctx, status, branchInfos, remoteBranches, onOperat
 							type="button"
 							className="btn sm ghost"
 							disabled={Boolean(busy) || Boolean(status.operation)}
-							data-tip="检出并建立本地跟踪分支"
-							onClick={() => void runAction("checkout-remote", "检出远程分支", () => post("checkout-remote", { branch: rb }))}
+							data-tip={t("scm.branches.checkoutRemoteTip")}
+							onClick={() => void runAction("checkout-remote", t("scm.branches.checkoutRemoteLabel"), () => post("checkout-remote", { branch: rb }))}
 						>
-							检出
+							{t("scm.branches.checkout")}
 						</button>
 					</div>
 				))}
-				{remoteOnly.length === 0 && <div className="scm-empty">没有待检出的远程分支（Fetch 后更新）</div>}
+				{remoteOnly.length === 0 && <div className="scm-empty">{t("scm.branches.noRemote")}</div>}
 			</div>
 		</div>
 	);

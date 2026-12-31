@@ -1,3 +1,4 @@
+import { tDynamic } from "./../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { AcpTurnsPage } from "@app/protocol";
 import {
@@ -31,6 +32,7 @@ import type {
 } from "./types";
 import { AcpIcon, AgentBadge, Fold, StatusPill } from "./acp-ui";
 import { AcpModelSelect } from "./AcpModelSelect";
+import { useI18n } from "../../i18n";
 import "./acp-viewer.css";
 
 const ACTIVE_POLL_MS = 650;
@@ -88,6 +90,7 @@ function ChatMainBar({
 	refreshing?: boolean;
 	onBack: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<header className="acpv-main-bar">
 			<div className="acpv-main-heading">
@@ -105,14 +108,14 @@ function ChatMainBar({
 			</div>
 			<div className="acpv-main-actions">
 				{onRefresh && (
-					<button type="button" className="acpv-btn" onClick={onRefresh} disabled={refreshing} title="刷新当前 ACP 对话">
+					<button type="button" className="acpv-btn" onClick={onRefresh} disabled={refreshing} title={t("acp.chat.refreshTitle")}>
 						<AcpIcon name="refresh" size={14} className={refreshing ? "acpv-spin" : undefined} />
-						<span>刷新</span>
+						<span>{t("acp.common.refresh")}</span>
 					</button>
 				)}
-				<button type="button" className="acpv-btn acpv-btn-back" onClick={onBack} title="返回普通对话">
+				<button type="button" className="acpv-btn acpv-btn-back" onClick={onBack} title={t("acp.newChat.normalTitle")}>
 					<AcpIcon name="chevron" size={13} className="acpv-back-chev" />
-					<span>返回对话</span>
+					<span>{t("acp.common.backToChat")}</span>
 				</button>
 			</div>
 		</header>
@@ -129,6 +132,7 @@ function ChatLoadingPane({ label }: { label: string }) {
 }
 
 function ChatErrorPane({ title, message, onRetry, onBack }: { title: string; message: string; onRetry: () => void; onBack: () => void }) {
+	const { t } = useI18n();
 	return (
 		<div className="acpv-empty-pane">
 			<span className="acpv-empty-ico is-error">
@@ -139,22 +143,22 @@ function ChatErrorPane({ title, message, onRetry, onBack }: { title: string; mes
 			<div className="acpv-empty-actions">
 				<button type="button" className="acpv-btn" onClick={onRetry}>
 					<AcpIcon name="refresh" size={14} />
-					<span>重试</span>
+					<span>{t("acp.common.retry")}</span>
 				</button>
 				<button type="button" className="acpv-btn" onClick={onBack}>
 					<AcpIcon name="chevron" size={13} className="acpv-back-chev" />
-					<span>返回对话</span>
+					<span>{t("acp.common.backToChat")}</span>
 				</button>
 			</div>
 		</div>
 	);
 }
 
-function policyLabel(policy: AcpAgentOption["permissionPolicy"]): { text: string; tone: "amber" | "green" | "red" | "gray" } {
-	if (policy === "allow") return { text: "审批：自动允许", tone: "green" };
-	if (policy === "deny") return { text: "审批：自动拒绝", tone: "red" };
-	if (policy === "ask") return { text: "审批：逐次询问", tone: "amber" };
-	return { text: "审批：按配置", tone: "gray" };
+function policyLabel(policy: AcpAgentOption["permissionPolicy"], t: (key: string) => string): { text: string; tone: "amber" | "green" | "red" | "gray" } {
+	if (policy === "allow") return { text: t("acp.chat.policyAllow"), tone: "green" };
+	if (policy === "deny") return { text: t("acp.chat.policyDeny"), tone: "red" };
+	if (policy === "ask") return { text: t("acp.chat.policyAsk"), tone: "amber" };
+	return { text: t("acp.chat.policyConfig"), tone: "gray" };
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +191,7 @@ function ChatComposer({
 	onStop,
 	left,
 }: ChatComposerProps) {
+	const { t } = useI18n();
 	const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
 	useEffect(() => {
@@ -212,7 +217,7 @@ function ChatComposer({
 					placeholder={placeholder}
 					rows={1}
 					disabled={disabled || sending}
-					aria-label="ACP 对话消息"
+					aria-label={t("acp.chat.composerAria")}
 				/>
 				<div className="acpv-chat-composer-tools">
 					<div className="acpv-chat-composer-left">{left}</div>
@@ -223,8 +228,8 @@ function ChatComposer({
 								className="acpv-chat-send is-stop"
 								onClick={onStop}
 								disabled={cancelling}
-								title="停止当前回合"
-								aria-label="停止当前回合"
+								title={t("acp.chat.stopTurn")}
+								aria-label={t("acp.chat.stopTurn")}
 							>
 								<AcpIcon name={cancelling ? "refresh" : "stop"} size={14} className={cancelling ? "acpv-spin" : undefined} />
 							</button>
@@ -234,8 +239,8 @@ function ChatComposer({
 								className="acpv-chat-send"
 								onClick={onSend}
 								disabled={disabled || sending || !value.trim()}
-								title={sending ? "发送中…" : "发送"}
-								aria-label="发送"
+								title={sending ? t("acp.chat.sending") : t("acp.chat.send")}
+								aria-label={t("acp.chat.send")}
 							>
 								<AcpIcon name={sending ? "refresh" : "send"} size={15} className={sending ? "acpv-spin" : undefined} />
 							</button>
@@ -263,6 +268,7 @@ function AcpNewChat({
 	onCreated: (chatId: string, replace?: boolean) => void;
 	onBack: () => void;
 }) {
+	const { t } = useI18n();
 	const [agents, setAgents] = useState<AcpAgentOption[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [retryTick, setRetryTick] = useState(0);
@@ -324,7 +330,7 @@ function AcpNewChat({
 		};
 	}, [selected, error, defaultCwd, workspaceId, onCreated]);
 
-	const policy = policyLabel(selected?.permissionPolicy);
+	const policy = policyLabel(selected?.permissionPolicy, (k: string) => tDynamic(k));
 	const loading = agents === null && !error;
 	const missing = agents !== null && !selected;
 
@@ -336,11 +342,11 @@ function AcpNewChat({
 	const agentName = selected?.name || selected?.id || agentId;
 
 	return (
-		<div className="acpv-main acpv-root" role="region" aria-label={selected ? `与 ${agentName} 新建 ACP 对话` : "新建 ACP 对话"}>
+		<div className="acpv-main acpv-root" role="region" aria-label={selected ? t("acp.chat.newWithAgentAria", { agentName }) : t("acp.newChat.title")}>
 			<ChatMainBar
-				title="ACP 独立对话"
-				subtitle={selected ? `直接连接 ${agentName} · 持久会话` : "直接连接 ACP Agent"}
-				live={submitting ? { active: true, text: "正在创建对话…" } : null}
+				title={t("acp.common.standaloneTitle")}
+				subtitle={selected ? t("acp.chat.directAgentPersistent", { agentName }) : t("acp.chat.directAgent")}
+				live={submitting ? { active: true, text: t("acp.chat.creating") } : null}
 				onBack={onBack}
 			/>
 
@@ -352,25 +358,25 @@ function AcpNewChat({
 						</span>
 						{loading ? (
 							<>
-								<h2>正在准备 ACP 对话…</h2>
-								<p>正在读取 ACP 引擎配置。</p>
+								<h2>{t("acp.chat.preparingTitle")}</h2>
+								<p>{t("acp.chat.preparingDesc")}</p>
 							</>
 						) : error ? (
 							<>
-								<h2>无法读取 ACP 引擎</h2>
+								<h2>{t("acp.chat.cannotReadAgent")}</h2>
 								<p>{error}</p>
 								<button type="button" className="acpv-btn" onClick={() => setRetryTick((value) => value + 1)}>
 									<AcpIcon name="refresh" size={14} />
-									<span>重试</span>
+									<span>{t("acp.common.retry")}</span>
 								</button>
 							</>
 						) : missing ? (
 							<>
-								<h2>未找到 ACP 引擎{agentId ? `「${agentId}」` : ""}</h2>
-								<p>该引擎可能已从 data/acp/config.json 移除，请在「新建对话」右侧的下拉菜单中重新选择。</p>
+								<h2>{t("acp.chat.agentNotFound", { namePart: agentId ? t("acp.chat.agentNamePart", { agentId }) : "" })}</h2>
+								<p>{t("acp.chat.agentRemovedHint")}</p>
 								<button type="button" className="acpv-btn" onClick={onBack}>
 									<AcpIcon name="chevron" size={13} className="acpv-back-chev" />
-									<span>返回对话</span>
+									<span>{t("acp.common.backToChat")}</span>
 								</button>
 							</>
 						) : selected ? (
@@ -379,17 +385,17 @@ function AcpNewChat({
 									<AgentBadge agent={selected.id} />
 									<span className={`acpv-pill acpv-tone-${policy.tone}`}>{policy.text}</span>
 								</div>
-								<h2>开始与 {agentName} 的对话</h2>
+								<h2>{t("acp.chat.startWithAgent", { agentName })}</h2>
 								<p>
 									{selected.description ? `${selected.description.trim().replace(/[.。!！]+$/, "")}。` : ""}
-									直接连接并保持持久会话；审批请求会出现在消息流中，也可以随时停止当前回合。
+									{t("acp.chat.connectDesc")}
 								</p>
 								<div className="acpv-chat-welcome-meta">
-									<span title={defaultCwd || "ACP 默认工作目录"}>
+									<span title={defaultCwd || t("acp.chat.defaultCwd")}>
 										<AcpIcon name="folder" size={12} />
-										{defaultCwd || "ACP 默认工作目录"}
+										{defaultCwd || t("acp.chat.defaultCwd")}
 									</span>
-									<span>不经过主对话引擎</span>
+									<span>{t("acp.chat.notViaMainEngine")}</span>
 								</div>
 							</>
 						) : null}
@@ -399,8 +405,8 @@ function AcpNewChat({
 				{submitError && (
 					<div className="acpv-chat-action-error" role="alert">
 						<AcpIcon name="alert" size={13} />
-						<span>创建对话失败：{submitError}</span>
-						<button type="button" className="acpv-chat-error-close" onClick={() => setSubmitError(null)} aria-label="关闭错误提示">
+						<span>{t("acp.chat.createFailed", { error: submitError })}</span>
+						<button type="button" className="acpv-chat-error-close" onClick={() => setSubmitError(null)} aria-label={t("acp.common.closeError")}>
 							<AcpIcon name="close" size={12} />
 						</button>
 					</div>
@@ -410,14 +416,14 @@ function AcpNewChat({
 					value={prompt}
 					onChange={setPrompt}
 					onKeyDown={onKeyDown}
-					placeholder={selected ? `正在准备 ${agentName} 的模型配置…` : "选择 ACP 引擎后开始对话"}
+					placeholder={selected ? t("acp.chat.preparingModels", { agentName }) : t("acp.chat.selectEngineToStart")}
 					disabled={true}
 					sending={submitting}
 					onSend={() => undefined}
 					left={
 						<>
 							{agentId && <AgentBadge agent={agentId} />}
-							<span className="acpv-chat-composer-note">{selected ? `${agentName} · 独立 ACP 会话` : "ACP 独立对话"}</span>
+							<span className="acpv-chat-composer-note">{selected ? t("acp.chat.agentSessionNote", { agentName }) : t("acp.common.standaloneTitle")}</span>
 						</>
 					}
 				/>
@@ -430,6 +436,7 @@ function AcpNewChat({
 // Existing chat session
 
 function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; initialDraft?: string; onBack: () => void }) {
+	const { t } = useI18n();
 	const [page, setPage] = useState<AcpTurnsPage | null>(null);
 	const [earlierTurns, setEarlierTurns] = useState<AcpChatTurn[]>([]);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -637,7 +644,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				if (cur) cur.scrollTop = prevTop + (cur.scrollHeight - prevHeight);
 			});
 		} catch (err) {
-			setActionError("加载更早对话失败：" + acpErrorText(err));
+			setActionError(t("acp.chat.loadEarlierFailed") + acpErrorText(err));
 		} finally {
 			setLoadingEarlier(false);
 		}
@@ -674,7 +681,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			notifyAcpChanged();
 		} catch (err) {
 			setDraft(previous);
-			setActionError(`发送失败：${acpErrorText(err)}`);
+			setActionError(t("acp.chat.sendFailed", { error: acpErrorText(err) }));
 		} finally {
 			setSending(false);
 		}
@@ -689,7 +696,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			applyMutationChat(data.chat);
 			notifyAcpChanged();
 		} catch (err) {
-			setActionError(`停止失败：${acpErrorText(err)}`);
+			setActionError(t("acp.chat.stopFailed", { error: acpErrorText(err) }));
 		} finally {
 			setCancelling(false);
 		}
@@ -705,7 +712,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				applyMutationChat(data.chat);
 				notifyAcpChanged();
 			} catch (err) {
-				setActionError(`提交审批失败：${acpErrorText(err)}`);
+				setActionError(t("acp.chat.approvalSubmitFailed", { error: acpErrorText(err) }));
 			} finally {
 				setRespondingApprovalId(null);
 			}
@@ -723,7 +730,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				applyMutationChat(data.chat);
 				notifyAcpChanged();
 			} catch (err) {
-				setActionError(`切换模型失败：${acpErrorText(err)}`);
+				setActionError(t("acp.chat.switchModelFailed", { error: acpErrorText(err) }));
 			} finally {
 				setModelSaving(false);
 			}
@@ -742,7 +749,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 				setMagpieTick((value) => value + 1);
 				notifyAcpChanged();
 			} catch (err) {
-				setActionError(`切换模型失败：${acpErrorText(err)}`);
+				setActionError(t("acp.chat.switchModelFailed", { error: acpErrorText(err) }));
 			} finally {
 				setModelSaving(false);
 			}
@@ -757,16 +764,16 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 	};
 
 	const live = busy && chat
-		? { active: true, text: `第 ${chat.turns.length} 轮运行中 · 自动刷新` }
+		? { active: true, text: t("acp.chat.turnRunningLive", { count: chat.turns.length }) }
 		: chat && chat.approvals.some((approval) => approval.status === "pending")
-			? { active: false, text: "等待审批" }
+			? { active: false, text: t("acp.chat.waitingApproval") }
 			: null;
 
 	return (
-		<div className="acpv-main acpv-root" role="region" aria-label="ACP 独立对话">
+		<div className="acpv-main acpv-root" role="region" aria-label={t("acp.common.standaloneTitle")}>
 			<ChatMainBar
-				title="ACP 独立对话"
-				subtitle="持久会话 · 直接连接 ACP Agent"
+				title={t("acp.common.standaloneTitle")}
+				subtitle={t("acp.common.persistentDirect")}
 				live={live}
 				onRefresh={refresh}
 				refreshing={refreshing}
@@ -776,18 +783,18 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 			{chat && error && (
 				<div className="acpv-inline-error" role="alert">
 					<AcpIcon name="alert" size={13} />
-					<span>刷新失败，当前显示上次结果：{error}</span>
+					<span>{t("acp.common.refreshFailed", { message: error })}</span>
 				</div>
 			)}
 
 			<div className="acpv-chat-body">
 				{!chat ? (
 					error ? (
-						<ChatErrorPane title="无法加载 ACP 对话" message={error} onRetry={refresh} onBack={onBack} />
+						<ChatErrorPane title={t("acp.common.cannotLoadChat")} message={error} onRetry={refresh} onBack={onBack} />
 					) : !loaded ? (
-						<ChatLoadingPane label="正在加载 ACP 对话…" />
+						<ChatLoadingPane label={t("acp.common.loadingChat")} />
 					) : (
-						<ChatErrorPane title="无法加载 ACP 对话" message="ACP 对话不存在" onRetry={refresh} onBack={onBack} />
+						<ChatErrorPane title={t("acp.common.cannotLoadChat")} message={t("acp.common.chatNotFound")} onRetry={refresh} onBack={onBack} />
 					)
 				) : (
 					<>
@@ -795,7 +802,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 							<div className="acpv-chat-flow">
 								{page?.hasEarlier && (
 									<button type="button" className="acpv-btn" style={{ alignSelf: "center" }} onClick={() => void loadEarlier()} disabled={loadingEarlier}>
-										{loadingEarlier ? "加载中…" : "加载更早的对话"}
+										{loadingEarlier ? t("acp.common.loading") : t("acp.chat.loadEarlier")}
 									</button>
 								)}
 								<ChatSessionBar chat={chat} totalTurns={page?.totalTurns} />
@@ -817,7 +824,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 											<i />
 											<i />
 										</span>
-										Agent 正在启动并准备回复…
+										{t("acp.chat.agentBooting")}
 									</div>
 								)}
 							</div>
@@ -827,7 +834,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 							<div className="acpv-chat-action-error" role="alert">
 								<AcpIcon name="alert" size={13} />
 								<span>{actionError}</span>
-								<button type="button" className="acpv-chat-error-close" onClick={() => setActionError(null)} aria-label="关闭错误提示">
+								<button type="button" className="acpv-chat-error-close" onClick={() => setActionError(null)} aria-label={t("acp.common.closeError")}>
 									<AcpIcon name="close" size={12} />
 								</button>
 							</div>
@@ -837,7 +844,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 							value={draft}
 							onChange={setDraft}
 							onKeyDown={onComposerKeyDown}
-							placeholder={busy ? "当前回合仍在执行，可先输入下一条…" : `给 ${chat.agent} 发消息，Enter 发送，Shift+Enter 换行`}
+							placeholder={busy ? t("acp.chat.busyPlaceholder") : t("acp.chat.idlePlaceholder", { agent: chat.agent })}
 							disabled={sending}
 							sending={sending}
 							busy={busy}
@@ -856,7 +863,7 @@ function AcpChatSession({ chatId, initialDraft, onBack }: { chatId: string; init
 									/>
 									<AgentBadge agent={chat.agent} />
 									<span className="acpv-chat-composer-note">
-										{busy ? "当前回合运行中" : `${page?.totalTurns ?? chat.turns.length} 轮 · 独立 ACP 会话`}
+										{busy ? t("acp.chat.turnRunningNote") : t("acp.chat.turnsSessionNote", { count: page?.totalTurns ?? chat.turns.length })}
 									</span>
 								</>
 							}
@@ -873,6 +880,7 @@ function shortSession(sessionId: string): string {
 }
 
 function ChatSessionBar({ chat, totalTurns }: { chat: { agent: string; sessionId?: string; cwd: string; turns: AcpChatTurn[] }; totalTurns?: number }) {
+	const { t } = useI18n();
 	const last = chat.turns[chat.turns.length - 1];
 	return (
 		<div className="acpv-chat-sessionbar">
@@ -882,12 +890,12 @@ function ChatSessionBar({ chat, totalTurns }: { chat: { agent: string; sessionId
 			) : (
 				<span className="acpv-pill acpv-tone-gray">
 					<span className="acpv-status-dot" />
-					就绪
+					{t("acp.chat.ready")}
 				</span>
 			)}
 			{chat.sessionId && (
-				<code className="acpv-chat-session" title={`ACP 会话 ${chat.sessionId}`}>
-					会话 {shortSession(chat.sessionId)}
+				<code className="acpv-chat-session" title={t("acp.chat.sessionTitle", { sessionId: chat.sessionId })}>
+					{t("acp.chat.sessionPrefix", { shortId: shortSession(chat.sessionId) })}
 				</code>
 			)}
 			<span className="acpv-chat-sessionbar-meta" title={chat.cwd}>
@@ -895,7 +903,7 @@ function ChatSessionBar({ chat, totalTurns }: { chat: { agent: string; sessionId
 				<span>{chat.cwd}</span>
 			</span>
 			<span className="acpv-spacer" />
-			<span className="acpv-chat-sessionbar-meta">{totalTurns ?? chat.turns.length} 轮</span>
+			<span className="acpv-chat-sessionbar-meta">{t("acp.chat.turnsCount", { count: totalTurns ?? chat.turns.length })}</span>
 		</div>
 	);
 }
@@ -928,6 +936,7 @@ function ChatTurnView({
 	respondingApprovalId: string | null;
 	onRespond: (approval: AcpChatApproval, body: { optionId?: string; cancel?: boolean }) => void;
 }) {
+	const { t } = useI18n();
 	const replyText = turn.output || turn.result || "";
 	const replyHtml = useMemo(() => renderAcpMarkdown(replyText), [replyText]);
 	const planEntries = normalizePlan(turn.plan);
@@ -943,7 +952,7 @@ function ChatTurnView({
 			<div className="acpv-chat-user-row">
 				<div className="acpv-chat-user-bubble">
 					<div className="acpv-chat-user-meta">
-						<span>你 · 第 {turnNumber} 轮</span>
+						<span>{t("acp.chat.youTurn", { turnNumber })}</span>
 						<span>{formatDateTime(turn.createdAt)}</span>
 					</div>
 					<pre className="acpv-chat-user-text">{turn.prompt}</pre>
@@ -966,9 +975,9 @@ function ChatTurnView({
 				{turn.thinking.trim().length > 0 && (
 					<Fold
 						className="acpv-fold-card acpv-fold-thought"
-						title="思考过程"
+						title={t("acp.common.thinkingProcess")}
 						icon={<AcpIcon name="spark" size={14} />}
-						meta={`${turn.thinking.length.toLocaleString("en-US")} 字符`}
+						meta={t("acp.common.charCount", { count: turn.thinking.length.toLocaleString("en-US") })}
 					>
 						<pre className="acpv-thinking">{turn.thinking}</pre>
 					</Fold>
@@ -978,7 +987,7 @@ function ChatTurnView({
 					<section className="acpv-section">
 						<div className="acpv-section-title">
 							<AcpIcon name="tool" size={14} />
-							<span>工具调用</span>
+							<span>{t("acp.common.toolCalls")}</span>
 							<span className="acpv-count">{turn.tools.length}</span>
 						</div>
 						<div className="acpv-tool-list">
@@ -1013,7 +1022,7 @@ function ChatTurnView({
 										<i />
 										<i />
 									</span>
-									仍在生成，内容会自动更新
+									{t("acp.common.stillGeneratingAuto")}
 								</div>
 							)}
 						</>
@@ -1024,32 +1033,32 @@ function ChatTurnView({
 								<i />
 								<i />
 							</span>
-							{turn.status === "running" ? "Agent 正在思考/执行…" : "本轮排队中…"}
+							{turn.status === "running" ? t("acp.common.agentRunningShort") : t("acp.chat.turnQueued")}
 						</div>
 					) : turn.status === "cancelled" ? (
-						<div className="acpv-muted">本轮已取消，没有生成回复。</div>
+						<div className="acpv-muted">{t("acp.chat.turnCancelled")}</div>
 					) : turn.status === "error" ? (
 						<div className="acpv-error-box">
 							<AcpIcon name="alert" size={15} />
 							<div>
-								<strong>本轮执行失败</strong>
-								<span>{turn.error || "Agent 返回了错误，没有回复内容。"}</span>
+								<strong>{t("acp.chat.turnFailed")}</strong>
+								<span>{turn.error || t("acp.chat.agentErrorNoReply")}</span>
 							</div>
 						</div>
 					) : (
-						<div className="acpv-muted">没有回复内容。</div>
+						<div className="acpv-muted">{t("acp.common.noReplyContent")}</div>
 					)}
 				</section>
 
 				{turn.status === "error" && replyText && (
 					<div className="acpv-chat-partial-error">
 						<AcpIcon name="alert" size={13} />
-						<span>本轮在生成完之前失败：{turn.error || "未知错误"}</span>
+						<span>{t("acp.chat.partialFailure", { error: turn.error || t("acp.common.unknownError") })}</span>
 					</div>
 				)}
 
 				{history.length > 0 && (
-					<Fold className="acpv-fold-card acpv-history-fold" title="审批记录" icon={<AcpIcon name="shield" size={14} />} meta={`${history.length} 条`}>
+					<Fold className="acpv-fold-card acpv-history-fold" title={t("acp.chat.approvalRecords")} icon={<AcpIcon name="shield" size={14} />} meta={t("acp.common.countItems", { count: history.length })}>
 						<div className="acpv-history-list">
 							{history.map((approval) => (
 								<ChatApprovalHistoryRow key={approval.id} approval={approval} />
@@ -1081,17 +1090,18 @@ function ChatApprovalCard({
 	onSelect: (optionId: string) => void;
 	onCancel: () => void;
 }) {
+	const { t } = useI18n();
 	return (
-		<section className="acpv-approval-card acpv-chat-approval" aria-label={`待审批：${approval.title}`}>
+		<section className="acpv-approval-card acpv-chat-approval" aria-label={t("acp.common.pendingApprovalLabel", { title: approval.title })}>
 			<div className="acpv-approval-head">
 				<span className="acpv-approval-ico">
 					<AcpIcon name="shield" size={15} />
 				</span>
 				<div className="acpv-approval-heading">
 					<div className="acpv-approval-title">{approval.title}</div>
-					<div className="acpv-approval-sub">等待你的审批 · 创建于 {formatDateTime(approval.createdAt)}</div>
+					<div className="acpv-approval-sub">{t("acp.chat.waitingYourApproval", { time: formatDateTime(approval.createdAt) })}</div>
 				</div>
-				<span className="acpv-pill acpv-tone-amber">待审批</span>
+				<span className="acpv-pill acpv-tone-amber">{t("acp.common.pendingApproval")}</span>
 			</div>
 			{approval.warning && (
 				<div className="acpv-warning">
@@ -1116,41 +1126,42 @@ function ChatApprovalCard({
 						</button>
 					);
 				})}
-				<button type="button" className="acpv-chat-approval-btn is-cancel" disabled={disabled} onClick={onCancel} title="取消这次权限请求">
-					<span>取消</span>
+				<button type="button" className="acpv-chat-approval-btn is-cancel" disabled={disabled} onClick={onCancel} title={t("acp.chat.cancelPermissionTitle")}>
+					<span>{t("acp.common.cancel")}</span>
 				</button>
 				{busy && (
 					<span className="acpv-chat-approval-busy">
 						<AcpIcon name="refresh" size={12} className="acpv-spin" />
-						提交中…
+						{t("acp.chat.submitting")}
 					</span>
 				)}
 			</div>
-			<div className="acpv-approval-hint">选择后 Agent 会继续本轮；这个选择只影响当前独立对话。</div>
+			<div className="acpv-approval-hint">{t("acp.chat.approvalActionHint")}</div>
 		</section>
 	);
 }
 
 function ChatApprovalHistoryRow({ approval }: { approval: AcpChatApproval }) {
+	const { t } = useI18n();
 	const meta =
 		approval.status === "answered"
-			? { label: "已处理", tone: "green" as const }
+			? { label: t("acp.common.approvalAnswered"), tone: "green" as const }
 			: approval.status === "timeout"
-				? { label: "已超时", tone: "amber" as const }
+				? { label: t("acp.common.approvalTimeout"), tone: "amber" as const }
 				: approval.status === "cancelled"
-					? { label: "已取消", tone: "gray" as const }
-					: { label: "待处理", tone: "amber" as const };
+					? { label: t("acp.common.approvalCancelled"), tone: "gray" as const }
+					: { label: t("acp.common.approvalPending"), tone: "amber" as const };
 	const responseText = approval.response
 		? approval.response.outcome === "selected"
-			? `选择 ${approval.response.optionId}`
-			: "已取消"
-		: "无响应记录";
+			? t("acp.common.selectOption", { optionId: approval.response.optionId })
+			: t("acp.common.responseCancelled")
+		: t("acp.common.noResponseRecord");
 	return (
 		<div className="acpv-history-row">
 			<span className={`acpv-pill acpv-tone-${meta.tone}`}>{meta.label}</span>
 			<span className="acpv-history-title">{approval.title}</span>
 			<span className="acpv-history-meta">
-				{responseText} · {formatDateTime(approval.createdAt)}
+				{t("acp.common.historyMeta", { response: responseText, time: formatDateTime(approval.createdAt) })}
 			</span>
 		</div>
 	);

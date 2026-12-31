@@ -1,4 +1,5 @@
 import type { ConversationSummary, Workspace } from "@app/protocol";
+import { t } from "./i18n";
 
 /**
  * "Running conversation" list used by the next/previous running conversation shortcuts.
@@ -36,7 +37,7 @@ export function collectRunningConversationTargets(input: RunningTargetsInput): R
 		targets.push({
 			kind: conversation.kind === "acp" ? "acpChat" : "conversation",
 			id: conversation.id,
-			title: conversation.title || (conversation.kind === "acp" ? "ACP 对话" : "新对话"),
+			title: conversation.title || (conversation.kind === "acp" ? t("files.running.acpConversation") : t("files.running.newConversation")),
 		});
 	};
 

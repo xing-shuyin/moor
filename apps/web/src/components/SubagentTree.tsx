@@ -4,17 +4,18 @@ import { Icon } from "./Icon";
 import { ContextMenu, type ContextMenuState } from "../context-menu";
 import { formatDuration } from "../format";
 import { buildSubagentForest, type SubagentTreeNode } from "./subagent-tree";
+import { useI18n, tDynamic } from "../i18n";
 
-function nodeStatus(run: SubagentRun): { icon: string; label: string; spin?: boolean } {
+function nodeStatus(run: SubagentRun, t: (key: string) => string): { icon: string; label: string; spin?: boolean } {
 	switch (run.status) {
 		case "running":
-			return { icon: "spinner", label: "运行中", spin: true };
+			return { icon: "spinner", label: t("chat.subagent.running"), spin: true };
 		case "done":
-			return { icon: "check", label: "已完成" };
+			return { icon: "check", label: t("chat.subagent.done") };
 		case "cancelled":
-			return { icon: "minus", label: "已取消" };
+			return { icon: "minus", label: t("chat.subagent.cancelled") };
 		default:
-			return { icon: "x", label: "失败" };
+			return { icon: "x", label: t("chat.subagent.failed") };
 	}
 }
 
@@ -53,6 +54,7 @@ export function SubagentTree({
 	onNewChat,
 	activeId,
 }: SubagentTreeProps) {
+	const { t } = useI18n();
 	const forest = useMemo(() => buildSubagentForest(subagents, conversationId), [subagents, conversationId]);
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 	const [editing, setEditing] = useState<{ run: SubagentRun; title: string } | null>(null);
@@ -104,7 +106,7 @@ export function SubagentTree({
 					? [
 							{
 								id: "new-chat-subagent",
-								label: "新建对话",
+								label: t("chat.subagent.newChat"),
 								icon: "plus",
 								onClick: () => onNewChat(run),
 							},
@@ -114,7 +116,7 @@ export function SubagentTree({
 					? [
 							{
 								id: "rename-subagent",
-								label: "重命名",
+								label: t("chat.subagent.rename"),
 								icon: "edit",
 								onClick: () => startRename(run),
 							},
@@ -124,7 +126,7 @@ export function SubagentTree({
 					? [
 							{
 								id: "fork-subagent",
-								label: "分支",
+								label: t("chat.subagent.branch"),
 								icon: "link",
 								onClick: () => onFork(run),
 							},
@@ -134,7 +136,7 @@ export function SubagentTree({
 					? [
 							{
 								id: "archive-subagent",
-								label: "归档",
+								label: t("chat.subagent.archive"),
 								icon: "archive",
 								onClick: () => onArchive(run),
 							},
@@ -145,7 +147,7 @@ export function SubagentTree({
 							{ id: "sep-subagent", separator: true },
 							{
 								id: "delete-subagent",
-								label: armed ? "确认删除？再点一次" : "删除",
+								label: armed ? t("chat.subagent.confirmDeleteRetry") : t("chat.subagent.delete"),
 								icon: armed ? "check" : "trash",
 								danger: true,
 								onClick: () => {
@@ -167,8 +169,8 @@ export function SubagentTree({
 		const { run, children } = node;
 		const hasChildren = children.length > 0;
 		const isCollapsed = collapsed.has(run.id);
-		const status = nodeStatus(run);
-		const tip = `${run.title} · ${status.label} · 深度 ${run.depth} · ${run.model}${run.readOnly ? " · 只读" : ""}${run.background ? " · 后台" : ""}`;
+		const status = nodeStatus(run, (k: string) => tDynamic(k));
+		const tip = t("chat.subagent.tip", { title: run.title, status: status.label, depth: run.depth, model: run.model, readOnly: run.readOnly ? t("chat.subagent.readOnlyTip") : "", background: run.background ? t("chat.subagent.backgroundTip") : "" });
 		const duration = run.durationMs !== undefined ? formatDuration(run.durationMs) : "";
 		const deleteArmed = confirmDelId === run.id;
 		const isEditing = editing?.run.id === run.id;
@@ -191,9 +193,9 @@ export function SubagentTree({
 							<button
 								type="button"
 								className="sidebar-ico-btn subagent-ico-btn"
-								data-tip={isCollapsed ? "展开子代理" : "折叠子代理"}
+								data-tip={isCollapsed ? t("chat.subagent.expandTip") : t("chat.subagent.collapseTip")}
 								data-tip-align="end"
-								aria-label={`${isCollapsed ? "展开" : "折叠"}「${run.title}」的下级子代理`}
+								aria-label={t("chat.subagent.expandChildAria", { action: isCollapsed ? t("chat.subagent.expandWord") : t("chat.subagent.collapseWord"), title: run.title })}
 								aria-expanded={!isCollapsed}
 								onClick={(event) => {
 									event.stopPropagation();
@@ -217,7 +219,7 @@ export function SubagentTree({
 								className="conv-edit-input subagent-node-edit"
 								value={editing.title}
 								autoFocus
-								aria-label="重命名子代理"
+								aria-label={t("chat.subagent.renameAria")}
 								onChange={(event) => setEditing((cur) => (cur ? { ...cur, title: event.target.value } : cur))}
 								onBlur={commitRename}
 								onClick={(event) => event.stopPropagation()}
@@ -241,9 +243,9 @@ export function SubagentTree({
 							<button
 								type="button"
 								className="subagent-node-cancel"
-								data-tip="取消"
+								data-tip={t("chat.subagent.cancelTip")}
 								data-tip-align="end"
-								aria-label="取消子代理"
+								aria-label={t("chat.subagent.cancelAria")}
 								onClick={(event) => {
 									event.stopPropagation();
 									onCancel(run);
@@ -257,9 +259,9 @@ export function SubagentTree({
 								<button
 									type="button"
 									className={`icon-btn sm conv-del-btn${deleteArmed ? " confirm" : ""}`}
-									data-tip={deleteArmed ? "确认删除" : "删除"}
+									data-tip={deleteArmed ? t("chat.subagent.confirmDelete") : t("chat.subagent.delete")}
 									data-tip-align="end"
-									aria-label={deleteArmed ? `确认删除子代理 ${run.title}` : `删除子代理 ${run.title}`}
+									aria-label={deleteArmed ? t("chat.subagent.confirmDeleteAria", { title: run.title }) : t("chat.subagent.deleteAria", { title: run.title })}
 									onClick={(event) => {
 										event.stopPropagation();
 										if (deleteArmed) {
@@ -285,7 +287,7 @@ export function SubagentTree({
 
 	return (
 		<>
-			<div className="subagent-tree" role="tree" aria-label="子代理">
+			<div className="subagent-tree" role="tree" aria-label={t("chat.subagent.treeAria")}>
 				{forest.map((node) => renderNode(node, 1))}
 			</div>
 			<ContextMenu state={menu} onClose={() => setMenu(null)} />

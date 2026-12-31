@@ -29,3 +29,147 @@
 		width: min(320px, 46vw);
 	}
 }
+
+/* -------------------- Independent terminal module -------------------- */
+.terminal-filter-btn {
+	height: 22px;
+	padding: 0 7px;
+	border: 1px solid var(--border-soft);
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 10.5px;
+	cursor: pointer;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+.terminal-filter-btn:hover,
+.terminal-filter-btn.active {
+	color: var(--text);
+	background: var(--bg-elev2);
+	border-color: var(--border);
+}
+.terminal-session-view {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+.terminal-session-view .terminal-pane {
+	flex: 1;
+	width: 100%;
+}
+.terminal-pane .xterm {
+	height: 100%;
+}
+.terminal-find-bar {
+	position: absolute;
+	top: 6px;
+	right: 14px;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 6px 4px 8px;
+	background: var(--bg-elev);
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+	color: var(--text-dim);
+}
+.terminal-find-bar input {
+	width: 170px;
+	border: none;
+	background: transparent;
+	color: var(--text);
+	font-size: 12px;
+	outline: none;
+}
+.terminal-dock-detached {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.terminal-detached-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 24px 18px;
+	color: var(--text-dim);
+	font-size: 12px;
+	text-align: center;
+}
+.terminal-detached-msg {
+	margin: 0;
+}
+
+.terminal-workbench {
+	position: fixed;
+	z-index: calc(var(--z-sheet) + 10);
+	display: flex;
+	flex-direction: column;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+	overflow: hidden;
+}
+.terminal-workbench-maximized {
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: auto !important;
+	height: auto !important;
+	border-radius: 0;
+}
+.terminal-workbench-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	background: var(--topbar-bg);
+	border-bottom: 1px solid var(--border-soft);
+	cursor: move;
+	user-select: none;
+	flex-shrink: 0;
+}
+.terminal-workbench-maximized .terminal-workbench-bar {
+	cursor: default;
+}
+.terminal-workbench-bar strong {
+	font-size: 12.5px;
+	font-weight: 600;
+}
+.terminal-workbench-sub {
+	font-size: 11.5px;
+	color: var(--text-faint);
+}
+.terminal-workbench-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	position: relative;
+}
+.terminal-workbench-resize {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 18px;
+	height: 18px;
+	cursor: nwse-resize;
+	z-index: 30;
+	background: linear-gradient(135deg, transparent 50%, var(--border) 50%);
+}
+@media (max-width: 900px) {
+	.terminal-workbench {
+		left: 0 !important;
+		top: 0 !important;
+		width: 100vw !important;
+		height: 100dvh !important;
+		border-radius: 0;
+	}
+}

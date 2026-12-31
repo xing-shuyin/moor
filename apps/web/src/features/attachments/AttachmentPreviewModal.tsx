@@ -5,6 +5,7 @@ import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { attachmentRawUrl, transcribeAttachment } from "./attachments";
 import { ImageAnnotationEditor } from "./ImageAnnotationEditor";
+import { t } from "../../i18n";
 
 export interface AttachmentPreviewModalProps {
 	workspaceId: string;
@@ -37,7 +38,7 @@ export function AttachmentPreviewModal({
 	const [ocrError, setOcrError] = useState<string | null>(null);
 	const [savingAnnotated, setSavingAnnotated] = useState(false);
 	const src = attachmentRawUrl(workspaceId, path);
-	const label = name || path.split("/").pop() || "图片";
+	const label = name || path.split("/").pop() || t("attachment.image");
 
 	useEffect(() => {
 		setMode("preview");
@@ -53,10 +54,10 @@ export function AttachmentPreviewModal({
 		try {
 			const result = await transcribeAttachment(workspaceId, path);
 			setOcr(result);
-			notify(result.cached ? "OCR 结果来自缓存" : "OCR / 视觉转写完成", "ok");
+			notify(result.cached ? t("attachment.ocrCached") : t("attachment.ocrDone"), "ok");
 		} catch (err) {
 			setOcrError(errorText(err));
-			notify(`OCR 失败：${errorText(err)}`, "error");
+			notify(t("attachment.ocrFailed", { error: errorText(err) }), "error");
 		} finally {
 			setOcrBusy(false);
 		}
@@ -66,16 +67,16 @@ export function AttachmentPreviewModal({
 		if (!ocr) return;
 		try {
 			await navigator.clipboard.writeText(ocr.text);
-			notify("已复制 OCR 结果", "ok");
+			notify(t("attachment.ocrCopied"), "ok");
 		} catch (error) {
-			notify(`复制 OCR 结果失败：${errorText(error)}（请手动选中文本复制）`, "error");
+			notify(t("attachment.ocrCopyFailed", { error: errorText(error) }), "error");
 		}
 	};
 
 	const insertOcr = () => {
 		if (!ocr) return;
 		onInsertText(ocr.text);
-		notify("已插入到输入框", "ok");
+		notify(t("attachment.ocrInserted"), "ok");
 	};
 
 	const saveAnnotated = async (dataUrl: string) => {
@@ -83,10 +84,10 @@ export function AttachmentPreviewModal({
 		try {
 			const base = label.replace(/\.[^.]+$/, "") || "image";
 			await onSaveAnnotated(dataUrl, `annotated-${base}.png`);
-			notify("已保存标注图片并加入引用", "ok");
+			notify(t("attachment.saveAnnotatedDone"), "ok");
 			setMode("preview");
 		} catch (err) {
-			notify(`保存标注图片失败：${errorText(err)}`, "error");
+			notify(t("attachment.saveAnnotatedFailed", { error: errorText(err) }), "error");
 		} finally {
 			setSavingAnnotated(false);
 		}
@@ -94,7 +95,7 @@ export function AttachmentPreviewModal({
 
 	return (
 		<Modal
-			title="附件预览"
+			title={t("attachment.previewTitle")}
 			meta={label}
 			size="lg"
 			onClose={onClose}
@@ -109,17 +110,17 @@ export function AttachmentPreviewModal({
 						disabled={ocrBusy || mode === "annotate"}
 					>
 						<Icon name={ocrBusy ? "spinner" : "file-text"} size={12} className={ocrBusy ? "spin" : undefined} />
-						{ocrBusy ? "OCR 转写中…" : ocr ? "重新 OCR" : "OCR / 视觉转写"}
+						{ocrBusy ? t("attachment.ocrRunning") : ocr ? t("attachment.rerunOcr") : t("attachment.ocrButton")}
 					</button>
 					<button type="button" className="btn sm" disabled={savingAnnotated} onClick={() => setMode("annotate")}>
 						<Icon name="edit" size={12} />
-						标注
+						{t("attachment.annotate")}
 					</button>
 					<span className="attachment-foot-path" title={path}>
 						{path}
 					</span>
 					<button type="button" className="btn sm" onClick={onClose}>
-						关闭
+						{t("attachment.close")}
 					</button>
 				</div>
 			}
@@ -136,7 +137,7 @@ export function AttachmentPreviewModal({
 						<img className="attachment-stage-img" src={src} alt={label} />
 					)}
 					{mode === "preview" && !ocr && !ocrError && (
-						<div className="attachment-hint">可点击「标注」在图片上圈画，或点击「OCR / 视觉转写」提取图内文字。</div>
+						<div className="attachment-hint">{t("attachment.stageHint")}</div>
 					)}
 				</div>
 
@@ -145,7 +146,7 @@ export function AttachmentPreviewModal({
 						{ocrBusy && (
 							<div className="attachment-ocr-loading">
 								<Icon name="spinner" size={13} className="spin" />
-								<span>正在调用视觉模型转写图片…</span>
+								<span>{t("attachment.ocrLoading")}</span>
 							</div>
 						)}
 						{ocrError && (
@@ -157,15 +158,15 @@ export function AttachmentPreviewModal({
 						{ocr && !ocrBusy && (
 							<>
 								<div className="attachment-ocr-head">
-									<span>OCR / 视觉转写结果</span>
+									<span>{t("attachment.ocrResultTitle")}</span>
 									<span className="attachment-ocr-model">{ocr.model}</span>
 									<button type="button" className="btn sm" onClick={() => void copyOcr()}>
 										<Icon name="copy" size={11} />
-										复制
+										{t("attachment.copy")}
 									</button>
 									<button type="button" className="btn sm" onClick={insertOcr}>
 										<Icon name="upload" size={11} />
-										插入输入框
+										{t("attachment.insertIntoComposer")}
 									</button>
 								</div>
 								<textarea className="input attachment-ocr-text" value={ocr.text} readOnly spellCheck={false} />

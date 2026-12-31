@@ -1,3 +1,4 @@
+import type { MessageKey } from "./i18n";
 import {
 	DEFAULT_SHORTCUT_SETTINGS,
 	type ApprovalRule,
@@ -12,6 +13,7 @@ import {
 	type ToolInfo,
 } from "@app/protocol";
 import { SHORTCUT_ACTIONS, shortcutChordTokens } from "./shortcuts";
+import { t as i18nT, getActiveLocale } from "./i18n";
 import type { SettingsSection } from "./components/SettingsModal";
 import type { PromptSubTab } from "./components/settings/PromptsPanel";
 
@@ -108,7 +110,8 @@ export function rankSearchEntries(entries: SettingSearchEntry[], query: string, 
 		const score = scoreSearchEntry(entry, query);
 		if (score !== null) ranked.push({ entry, score, matchedKeywords: matchHighlights(entry, query) });
 	}
-	ranked.sort((a, b) => b.score - a.score || a.entry.title.length - b.entry.title.length || a.entry.title.localeCompare(b.entry.title, "zh-Hans-CN"));
+	const collator = new Intl.Collator(getActiveLocale());
+	ranked.sort((a, b) => b.score - a.score || a.entry.title.length - b.entry.title.length || collator.compare(a.entry.title, b.entry.title));
 	return ranked.slice(0, limit);
 }
 
@@ -136,116 +139,127 @@ interface StaticSeed {
 	scrollBlock?: ScrollLogicalPosition;
 }
 
-const SECTION_NAMES: Record<SettingsSection, string> = {
-	prompts: "提示词",
-	tools: "工具",
-	skills: "技能",
-	approval: "工具审批",
-	mcp: "MCP 服务器",
-	plugins: "插件",
-	collab: "协作",
-	auto: "自动任务",
-	security: "安全与密码",
-	shortcuts: "快捷键",
-	sound: "声音与通知",
-	magpie: "模型供应商",
-};
+function sectionNames(): Record<SettingsSection, string> {
+	return {
+		prompts: i18nT("settings.search.section.prompts"),
+		tools: i18nT("settings.search.section.tools"),
+		skills: i18nT("settings.search.section.skills"),
+		approval: i18nT("settings.search.section.approval"),
+		mcp: i18nT("settings.search.section.mcp"),
+		plugins: i18nT("settings.search.section.plugins"),
+		collab: i18nT("settings.search.section.collab"),
+		auto: i18nT("settings.search.section.auto"),
+		security: i18nT("settings.search.section.security"),
+		shortcuts: i18nT("settings.search.section.shortcuts"),
+		language: i18nT("settings.search.section.language"),
+		sound: i18nT("settings.search.section.sound"),
+		magpie: i18nT("settings.search.section.magpie"),
+	};
+}
+
+function kwList(key: string): string[] {
+	return i18nT((key) as MessageKey)
+		.split(",")
+		.map((k) => k.trim())
+		.filter(Boolean);
+}
 
 function attr(name: string, value: string): string {
 	return `[data-${name}="${escapeSelector(value)}"]`;
 }
 
 function staticEntries(): SettingSearchEntry[] {
+	const SECTION_NAMES = sectionNames();
 	const seeds: StaticSeed[] = [
 		// Prompts - main
-		{ title: "系统提示词", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "system")}`, keywords: ["system prompt", "人设", "角色", "指令", "身份", "自定义提示词", "系统指令"] },
-		{ title: "上下文策略（提示词分区）", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "context-strategy")}`, keywords: ["上下文", "context", "压缩开关", "策略"] },
-		{ title: "工作目录行", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "workspace")}`, keywords: ["工作目录", "workspace", "cwd", "路径"] },
-		{ title: "文件展示块（file）", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "file-cards")}`, keywords: ["文件卡片", "file card", "预览", "展示块"] },
-		{ title: "富媒体展示块", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "rich-blocks")}`, keywords: ["mermaid", "echarts", "图表", "svg", "html", "流程图"] },
-		{ title: "项目上下文（AGENTS.md / CLAUDE.md）", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "project-context")}`, keywords: ["agents.md", "claude.md", "项目规则", "仓库约定"] },
-		{ title: "工具准则", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "guidelines")}`, keywords: ["工具使用", "编码规范", "命令行", "tool rules"] },
-		{ title: "技能段（提示词分区）", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "skills")}`, keywords: ["skills", "技能注入"] },
-		{ title: "追加段与完整提示词预览", section: "prompts", subLabel: "主提示词", promptSubTab: "main", selector: `${attr("prompt-row", "extra")}`, keywords: ["追加提示词", "完整提示词", "预览", "完整预览"] },
-		{ title: "提示词配置（Profile 切换与新建）", section: "prompts", subLabel: "配置管理", promptSubTab: "main", selector: `.prompts-panel .prompt-profile-chips`, keywords: ["profile", "提示词模板", "切换提示词", "内置配置", "克隆", "配置名称"] },
+		{ title: i18nT("settings.search.title.systemPrompt"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "system")}`, keywords: kwList("settings.search.kwSystemPrompt") },
+		{ title: i18nT("settings.search.title.contextStrategyRow"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "context-strategy")}`, keywords: kwList("settings.search.kwContextRow") },
+		{ title: i18nT("settings.search.title.workspaceLine"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "workspace")}`, keywords: kwList("settings.search.kwWorkspaceLine") },
+		{ title: i18nT("settings.search.title.fileCards"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "file-cards")}`, keywords: kwList("settings.search.kwFileCards") },
+		{ title: i18nT("settings.search.title.richBlocks"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "rich-blocks")}`, keywords: kwList("settings.search.kwRichBlocks") },
+		{ title: i18nT("settings.search.title.projectContext"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "project-context")}`, keywords: kwList("settings.search.kwProjectContext") },
+		{ title: i18nT("settings.search.title.toolGuidelines"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "guidelines")}`, keywords: kwList("settings.search.kwGuidelines") },
+		{ title: i18nT("settings.search.title.skillsSection"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "skills")}`, keywords: kwList("settings.search.kwSkillsSection") },
+		{ title: i18nT("settings.search.title.extraAndPreview"), section: "prompts", subLabel: i18nT("settings.search.group.mainPrompt"), promptSubTab: "main", selector: `${attr("prompt-row", "extra")}`, keywords: kwList("settings.search.kwExtraAndPreview") },
+		{ title: i18nT("settings.search.title.promptProfiles"), section: "prompts", subLabel: i18nT("settings.search.group.profileMgmt"), promptSubTab: "main", selector: `.prompts-panel .prompt-profile-chips`, keywords: kwList("settings.search.kwPromptProfiles") },
 		// Prompts - context
-		{ title: "自动压缩上下文（Auto Compact）", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-autoCompact"]`, keywords: ["自动压缩", "autoCompact", "auto compact", "上下文压缩", "触发压缩"] },
-		{ title: "模型自主压缩", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-modelCompaction"]`, keywords: ["模型自主压缩", "modelCompaction", "compact 工具", "主动压缩"] },
-		{ title: "压缩提醒阈值", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-compactNudgeThreshold"]`, keywords: ["nudge", "提醒阈值", "compactNudgeThreshold", "百分比", "阈值"] },
-		{ title: "强制压缩阈值", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-compactThreshold"]`, keywords: ["压缩阈值", "compactThreshold", "兜底阈值", "百分比", "上下文占比"] },
-		{ title: "压缩后保留最近消息条数", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-keepRecentMessages"]`, keywords: ["保留消息", "keepRecentMessages", "最近消息", "保留轮数"] },
-		{ title: "微压缩（Microcompact）", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-microcompact"]`, keywords: ["microcompact", "微压缩", "旧工具输出清理"] },
-		{ title: "保留最近工具结果条数", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-keepRecentToolResults"]`, keywords: ["工具结果保留", "keepRecentToolResults", "tool result"] },
-		{ title: "单条工具结果注入上限", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-toolResultMaxChars"]`, keywords: ["工具结果上限", "toolResultMaxChars", "截断", "字符上限"] },
-		{ title: "注入项目上下文文件", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-includeContextFiles"]`, keywords: ["上下文文件", "AGENTS.md", "CLAUDE.md", "includeContextFiles", "注入项目"] },
-		{ title: "上下文文件总字符上限", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-contextFilesMaxChars"]`, keywords: ["contextFilesMaxChars", "项目上下文大小", "字符上限"] },
-		{ title: "注入记忆（Memory）", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-includeMemory"]`, keywords: ["记忆", "memory", "长期记忆", "includeMemory"] },
-		{ title: "注入技能清单", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-includeSkills"]`, keywords: ["技能注入", "includeSkills", "skills"] },
-		{ title: "压缩摘要指令", section: "prompts", subLabel: "上下文策略", promptSubTab: "context", selector: `[data-anchor="ctx-compactInstructions"]`, keywords: ["compaction instructions", "摘要指令", "compactInstructions", "总结要求"] },
-		{ title: "额外提示词（自定义追加内容）", section: "prompts", subLabel: "额外提示词", promptSubTab: "extra", selector: `.extra-prompt-row`, keywords: ["额外提示词", "额外提示", "追加规则", "代码规范提示词", "回答风格"] },
-		{ title: "完整提示词预览", section: "prompts", subLabel: "完整预览", promptSubTab: "full", selector: `.settings-full-head`, keywords: ["完整提示词", "最终提示词", "system prompt preview", "预览提示词", "拼装结果"] },
+		{ title: i18nT("settings.search.title.autoCompact"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-autoCompact"]`, keywords: kwList("settings.search.kwAutoCompact") },
+		{ title: i18nT("settings.search.title.modelCompaction"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-modelCompaction"]`, keywords: kwList("settings.search.kwModelCompaction") },
+		{ title: i18nT("settings.search.title.nudgeThreshold"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-compactNudgeThreshold"]`, keywords: kwList("settings.search.kwNudgeThreshold") },
+		{ title: i18nT("settings.search.title.compactThreshold"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-compactThreshold"]`, keywords: kwList("settings.search.kwCompactThreshold") },
+		{ title: i18nT("settings.search.title.keepRecentMessages"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-keepRecentMessages"]`, keywords: kwList("settings.search.kwKeepRecentMessages") },
+		{ title: i18nT("settings.search.title.microcompact"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-microcompact"]`, keywords: kwList("settings.search.kwMicrocompact") },
+		{ title: i18nT("settings.search.title.keepRecentToolResults"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-keepRecentToolResults"]`, keywords: kwList("settings.search.kwKeepRecentToolResults") },
+		{ title: i18nT("settings.search.title.toolResultMaxChars"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-toolResultMaxChars"]`, keywords: kwList("settings.search.kwToolResultMaxChars") },
+		{ title: i18nT("settings.search.title.includeContextFiles"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-includeContextFiles"]`, keywords: kwList("settings.search.kwIncludeContextFiles") },
+		{ title: i18nT("settings.search.title.contextFilesMaxChars"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-contextFilesMaxChars"]`, keywords: kwList("settings.search.kwContextFilesMaxChars") },
+		{ title: i18nT("settings.search.title.includeMemory"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-includeMemory"]`, keywords: kwList("settings.search.kwIncludeMemory") },
+		{ title: i18nT("settings.search.title.includeSkills"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-includeSkills"]`, keywords: kwList("settings.search.kwIncludeSkills") },
+		{ title: i18nT("settings.search.title.compactInstructions"), section: "prompts", subLabel: i18nT("settings.search.group.contextStrategy"), promptSubTab: "context", selector: `[data-anchor="ctx-compactInstructions"]`, keywords: kwList("settings.search.kwCompactInstructions") },
+		{ title: i18nT("settings.search.title.extraPrompts"), section: "prompts", subLabel: i18nT("settings.search.group.extraPrompts"), promptSubTab: "extra", selector: `.extra-prompt-row`, keywords: kwList("settings.search.kwExtraPrompts") },
+		{ title: i18nT("settings.search.title.fullPromptPreview"), section: "prompts", subLabel: i18nT("settings.search.group.fullPreview"), promptSubTab: "full", selector: `.settings-full-head`, keywords: kwList("settings.search.kwFullPromptPreview") },
 
 		// Tools
-		{ title: "内置工具", section: "tools", subLabel: "内置工具", toolsSubTab: "builtin", selector: `.settings-group`, keywords: ["内置工具", "builtin", "bash", "read", "write", "文件工具", "终端工具"] },
-		{ title: "MCP 工具", section: "tools", subLabel: "MCP 工具", toolsSubTab: "mcp", selector: `.settings-group`, keywords: ["mcp 工具", "mcp tools", "外部工具"] },
-		{ title: "按需加载工具（Tool Search / 工具延后）", section: "tools", subLabel: "按需加载", toolsSubTab: "deferred", selector: `.settings-group`, keywords: ["按需加载", "deferred", "工具搜索", "tool search", "延后加载", "token 节省", "减少工具 token"] },
+		{ title: i18nT("settings.search.title.builtinTools"), section: "tools", subLabel: i18nT("settings.search.group.builtinTools"), toolsSubTab: "builtin", selector: `.settings-group`, keywords: kwList("settings.search.kwBuiltinTools") },
+		{ title: i18nT("settings.search.title.mcpTools"), section: "tools", subLabel: i18nT("settings.search.group.mcpTools"), toolsSubTab: "mcp", selector: `.settings-group`, keywords: kwList("settings.search.kwMcpTools") },
+		{ title: i18nT("settings.search.title.deferredTools"), section: "tools", subLabel: i18nT("settings.search.group.deferredTools"), toolsSubTab: "deferred", selector: `.settings-group`, keywords: kwList("settings.search.kwDeferredTools") },
 
-		{ title: "添加 MCP 服务器（stdio / HTTP）", section: "mcp", selector: ".mcp-panel .settings-row, .mcp-panel label.field", keywords: ["mcp", "添加服务器", "新增服务器", "mcp 服务器", "stdio", "http", "sse", "command", "命令", "url"] },
-		{ title: "已配置的 MCP 服务器列表", section: "mcp", selector: "[data-mcp-id]", keywords: ["mcp", "服务器列表", "启用服务器", "禁用服务器"] },
+		{ title: i18nT("settings.search.title.addMcpServer"), section: "mcp", selector: ".mcp-panel .settings-row, .mcp-panel label.field", keywords: kwList("settings.search.kwAddMcp") },
+		{ title: i18nT("settings.search.title.mcpServerList"), section: "mcp", selector: "[data-mcp-id]", keywords: kwList("settings.search.kwMcpList") },
 
 		// Approval
-		{ title: "启用工具审批", section: "approval", selector: `${attr("approval-row", "enabled")}`, keywords: ["批准", "审批开关", "命令审批", "工具审批", "危险命令", "approval", "自动批准", "确认执行"] },
+		{ title: i18nT("settings.search.title.enableApproval"), section: "approval", selector: `${attr("approval-row", "enabled")}`, keywords: kwList("settings.search.kwApproval") },
 
 		// Collaboration
-		{ title: "子代理自动续跑", section: "collab", selector: `${attr("collab-row", "subagent-auto")}`, keywords: ["子代理续跑", "subagent", "自动继续", "autoContinue", "多代理"] },
-		{ title: "跨工作区协作", section: "collab", selector: `${attr("collab-row", "link-cross")}`, keywords: ["跨工作区", "跨项目", "cross workspace", "对话协作", "linkCrossWorkspace"] },
-		{ title: "跨工作区收到消息后自动执行", section: "collab", selector: `${attr("collab-row", "link-auto")}`, keywords: ["自动执行", "自动回复", "linkAutoContinue", "跨会话消息"] },
-		{ title: "允许对话来信打断正在运行的回合", section: "collab", selector: `${attr("collab-row", "link-interrupt")}`, keywords: ["打断", "插队", "steer", "linkInterrupt", "回合中"] },
-		{ title: "把对方正在做的步骤回传给我", section: "collab", selector: `${attr("collab-row", "link-progress")}`, keywords: ["进展", "进度", "progress", "linkProgress", "播报"] },
-		{ title: "子代理最大委派深度", section: "collab", selector: `${attr("collab-row", "subagent-depth")}`, keywords: ["委派深度", "最大深度", "子代理嵌套", "subagentMaxDepth", "深度"] },
-		{ title: "子代理最大步数", section: "collab", selector: `${attr("collab-row", "subagent-max-steps")}`, keywords: ["步数", "步数上限", "最大步数", "maxSteps", "subagentMaxSteps"] },
+		{ title: i18nT("settings.search.title.subagentAutoContinue"), section: "collab", selector: `${attr("collab-row", "subagent-auto")}`, keywords: kwList("settings.search.kwSubagentAuto") },
+		{ title: i18nT("settings.search.title.crossWorkspace"), section: "collab", selector: `${attr("collab-row", "link-cross")}`, keywords: kwList("settings.search.kwCrossWs") },
+		{ title: i18nT("settings.search.title.crossAutoExec"), section: "collab", selector: `${attr("collab-row", "link-auto")}`, keywords: kwList("settings.search.kwCrossAuto") },
+		{ title: i18nT("settings.search.title.linkInterrupt"), section: "collab", selector: `${attr("collab-row", "link-interrupt")}`, keywords: kwList("settings.search.kwLinkInterrupt") },
+		{ title: i18nT("settings.search.title.linkProgress"), section: "collab", selector: `${attr("collab-row", "link-progress")}`, keywords: kwList("settings.search.kwLinkProgress") },
+		{ title: i18nT("settings.search.title.subagentDepth"), section: "collab", selector: `${attr("collab-row", "subagent-depth")}`, keywords: kwList("settings.search.kwSubagentDepth") },
+		{ title: i18nT("settings.search.title.subagentMaxSteps"), section: "collab", selector: `${attr("collab-row", "subagent-max-steps")}`, keywords: kwList("settings.search.kwSubagentSteps") },
 
 		// Auto
-		{ title: "起草完章程后自动确认并开始运行", section: "auto", subLabel: "自动确认", selector: `${attr("auto-row", "autoConfirmCharter")}`, keywords: ["自动确认章程", "autoConfirmCharter", "跳过确认", "章程确认"] },
-		{ title: "执行结束后自动应用到主工作区", section: "auto", subLabel: "自动应用", selector: `${attr("auto-row", "autoApply")}`, keywords: ["自动应用", "autoApply", "合并回主工作区", "应用变更"] },
-		{ title: "自动开始下一条任务", section: "auto", subLabel: "自动推进", selector: `${attr("auto-row", "autoNextTask")}`, keywords: ["自动推进", "下一条任务", "自动继续", "autoNextTask"] },
-		{ title: "完成后自动推送 / 提交", section: "auto", subLabel: "自动推送", selector: `${attr("auto-row", "autoPush")}`, keywords: ["自动推送", "自动提交", "autoPush", "push", "git push"] },
-		{ title: "应用完成后清理影子工作区", section: "auto", subLabel: "清理工作区", selector: `${attr("auto-row", "cleanupAfterApply")}`, keywords: ["清理工作区", "影子工作区", "cleanup", "worktree 清理", "cleanupAfterApply"] },
-		{ title: "规划模型（起草章程）", section: "auto", subLabel: "角色模型", selector: `${attr("auto-row", "model-draft")}`, keywords: ["规划模型", "章程模型", "draft model", "起草模型"] },
-		{ title: "执行模型（阶段迭代）", section: "auto", subLabel: "角色模型", selector: `${attr("auto-row", "model-executor")}`, keywords: ["执行模型", "执行器模型", "executor model"] },
-		{ title: "审计模型（阶段审计）", section: "auto", subLabel: "角色模型", selector: `${attr("auto-row", "model-auditor")}`, keywords: ["审计模型", "auditor model", "审核模型"] },
+		{ title: i18nT("settings.search.title.autoConfirmCharter"), section: "auto", subLabel: i18nT("settings.search.group.autoConfirm"), selector: `${attr("auto-row", "autoConfirmCharter")}`, keywords: kwList("settings.search.kwAutoConfirmCharter") },
+		{ title: i18nT("settings.search.title.autoApply"), section: "auto", subLabel: i18nT("settings.search.group.autoApply"), selector: `${attr("auto-row", "autoApply")}`, keywords: kwList("settings.search.kwAutoApply") },
+		{ title: i18nT("settings.search.title.autoNextTask"), section: "auto", subLabel: i18nT("settings.search.group.autoAdvance"), selector: `${attr("auto-row", "autoNextTask")}`, keywords: kwList("settings.search.kwAutoNextTask") },
+		{ title: i18nT("settings.search.title.autoPush"), section: "auto", subLabel: i18nT("settings.search.group.autoPush"), selector: `${attr("auto-row", "autoPush")}`, keywords: kwList("settings.search.kwAutoPush") },
+		{ title: i18nT("settings.search.title.cleanupAfterApply"), section: "auto", subLabel: i18nT("settings.search.group.cleanupWs"), selector: `${attr("auto-row", "cleanupAfterApply")}`, keywords: kwList("settings.search.kwCleanupWs") },
+		{ title: i18nT("settings.search.title.modelDraft"), section: "auto", subLabel: i18nT("settings.search.group.roleModels"), selector: `${attr("auto-row", "model-draft")}`, keywords: kwList("settings.search.kwModelDraft") },
+		{ title: i18nT("settings.search.title.modelExecutor"), section: "auto", subLabel: i18nT("settings.search.group.roleModels"), selector: `${attr("auto-row", "model-executor")}`, keywords: kwList("settings.search.kwModelExecutor") },
+		{ title: i18nT("settings.search.title.modelAuditor"), section: "auto", subLabel: i18nT("settings.search.group.roleModels"), selector: `${attr("auto-row", "model-auditor")}`, keywords: kwList("settings.search.kwModelAuditor") },
 
 		// Sound & notifications
-		{ title: "问卷弹窗（待回答问卷的显示方式）", section: "sound", subLabel: "问卷弹窗", selector: `${attr("question-popup-row", "mode")}`, keywords: ["问卷", "提问", "弹窗", "全局弹窗", "审批", "question", "popup", "modal", "inline"] },
-		{ title: "启用提示音", section: "sound", subLabel: "提示音", selector: `${attr("sound-row", "master")}`, keywords: ["提示音", "声音开关", "声音", "音效", "sound"] },
-		{ title: "提示音音量", section: "sound", subLabel: "提示音", selector: `${attr("sound-row", "volume")}`, keywords: ["音量", "volume", "声音大小", "响度"] },
-		{ title: "系统通知权限与测试", section: "sound", subLabel: "系统通知", selector: `[data-notify-event]`, keywords: ["系统通知", "桌面通知", "浏览器通知", "通知权限", "测试通知", "notification"] },
+		{ title: i18nT("settings.search.title.questionPopupMode"), section: "sound", subLabel: i18nT("settings.search.group.questionPopup"), selector: `${attr("question-popup-row", "mode")}`, keywords: kwList("settings.search.kwQuestionPopup") },
+		{ title: i18nT("settings.search.title.soundEnabled"), section: "sound", subLabel: i18nT("settings.search.group.sound"), selector: `${attr("sound-row", "master")}`, keywords: kwList("settings.search.kwSoundEnabled") },
+		{ title: i18nT("settings.search.title.soundVolume"), section: "sound", subLabel: i18nT("settings.search.group.sound"), selector: `${attr("sound-row", "volume")}`, keywords: kwList("settings.search.kwSoundVolume") },
+		{ title: i18nT("settings.search.title.systemNotifyPerm"), section: "sound", subLabel: i18nT("settings.search.group.systemNotify"), selector: `[data-notify-event]`, keywords: kwList("settings.search.kwNotifyPerm") },
 
 		// Magpie basics
-		{ title: "管理全部模型（暴露 / 隐藏模型）", section: "magpie", subLabel: "管理全部模型", magpieSubTab: "models", selector: `.model-row`, keywords: ["管理模型", "模型开关", "隐藏模型", "暴露模型", "enabled models"] },
-		{ title: "添加模型 ID（自定义模型）", section: "magpie", subLabel: "管理全部模型", magpieSubTab: "models", selector: `[data-anchor="magpie-add-model"]`, keywords: ["添加模型", "模型 ID", "自定义模型", "model id"] },
-		{ title: "ACP 对话模型（按 Agent 配置 Magpie 模型）", section: "magpie", subLabel: "ACP 对话模型", magpieSubTab: "acp-models", selector: `.panel-card`, keywords: ["ACP 模型", "ACP 对话模型", "Magpie 模型下拉", "选择性添加"] },
-		{ title: "供应商预设与添加供应商", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `[data-anchor="magpie-preset"]`, keywords: ["添加供应商", "供应商预设", "provider preset", "openai", "anthropic", "deepseek", "通义", "智谱", "kimi", "siliconflow"] },
-		{ title: "供应商 API Key", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `[data-anchor="magpie-apikey"]`, keywords: ["api key", "密钥", "apikey", "token 密钥", "供应商密钥"] },
-		{ title: "自定义供应商（Base URL）", section: "magpie", subLabel: "供应商", magpieSubTab: "providers", selector: `.magpie-form-title`, keywords: ["自定义供应商", "base url", "baseurl", "接口地址", "自定义接口", "ollama", "本地模型"] },
-		{ title: "可用模型（当前对话可选模型）", section: "magpie", subLabel: "可用模型", magpieSubTab: "available", selector: `.model-row`, keywords: ["可用模型", "模型列表", "可用模型列表"] },
-		{ title: "magpie 网关状态与安装", section: "magpie", subLabel: "状态", magpieSubTab: "status", selector: `.panel-card`, keywords: ["magpie 状态", "网关", "gateway", "安装 magpie", "启动网关", "刷新模型", "同步模型目录"] },
+		{ title: i18nT("settings.search.title.manageModels"), section: "magpie", subLabel: i18nT("settings.search.group.manageAllModels"), magpieSubTab: "models", selector: `.model-row`, keywords: kwList("settings.search.kwManageModels") },
+		{ title: i18nT("settings.search.title.addModelId"), section: "magpie", subLabel: i18nT("settings.search.group.manageAllModels"), magpieSubTab: "models", selector: `[data-anchor="magpie-add-model"]`, keywords: kwList("settings.search.kwAddModelId") },
+		{ title: i18nT("settings.search.title.acpModels"), section: "magpie", subLabel: i18nT("settings.search.group.acpModels"), magpieSubTab: "acp-models", selector: `.panel-card`, keywords: kwList("settings.search.kwAcpModels") },
+		{ title: i18nT("settings.search.title.providerPresets"), section: "magpie", subLabel: i18nT("settings.search.group.providers"), magpieSubTab: "providers", selector: `[data-anchor="magpie-preset"]`, keywords: kwList("settings.search.kwProviderPresets") },
+		{ title: i18nT("settings.search.title.providerApiKey"), section: "magpie", subLabel: i18nT("settings.search.group.providers"), magpieSubTab: "providers", selector: `[data-anchor="magpie-apikey"]`, keywords: kwList("settings.search.kwApiKey") },
+		{ title: i18nT("settings.search.title.customProvider"), section: "magpie", subLabel: i18nT("settings.search.group.providers"), magpieSubTab: "providers", selector: `.magpie-form-title`, keywords: kwList("settings.search.kwCustomProvider") },
+		{ title: i18nT("settings.search.title.availableModels"), section: "magpie", subLabel: i18nT("settings.search.group.availableModels"), magpieSubTab: "available", selector: `.model-row`, keywords: kwList("settings.search.kwAvailableModels") },
+		{ title: i18nT("settings.search.title.magpieStatus"), section: "magpie", subLabel: i18nT("settings.search.group.status"), magpieSubTab: "status", selector: `.panel-card`, keywords: kwList("settings.search.kwMagpieStatus") },
 	];
 
 	// Auto numeric budget & timeout fields
 	const numericAuto: Array<[string, string, string[]]> = [
-		["maxIterationsPerMilestone", "每阶段迭代次数上限", ["阶段迭代", "单阶段轮数", "iteration"]],
-		["maxTotalIterations", "总迭代次数上限", ["总迭代", "最大轮数", "总轮数"]],
-		["maxTokens", "Token 预算上限", ["token 预算", "token上限", "预算上限", "budget"]],
-		["maxWallClockMin", "自动任务总运行时长上限", ["总时长", "运行时长", "时长上限", "wallclock"]],
-		["maxAuditsPerMilestone", "每阶段审计未通过上限", ["审计次数", "审计未通过", "not_met", "重试上限"]],
-		["iterationTimeoutMin", "单轮执行超时", ["执行超时", "单轮超时", "超时时间"]],
-		["draftTimeoutMin", "章程起草超时", ["起草超时", "规划超时"]],
-		["auditTimeoutMin", "阶段审计超时", ["审计超时"]],
-		["checkTimeoutSec", "单条验收检查超时", ["检查超时", "验收超时"]],
+		["maxIterationsPerMilestone", i18nT("settings.search.numTitle.maxIterationsPerMilestone"), kwList("settings.search.kwNumIterMs")],
+		["maxTotalIterations", i18nT("settings.search.numTitle.maxTotalIterations"), kwList("settings.search.kwNumTotalIter")],
+		["maxTokens", i18nT("settings.search.numTitle.maxTokens"), kwList("settings.search.kwNumTokens")],
+		["maxWallClockMin", i18nT("settings.search.numTitle.maxWallClockMin"), kwList("settings.search.kwNumWallclock")],
+		["maxAuditsPerMilestone", i18nT("settings.search.numTitle.maxAuditsPerMilestone"), kwList("settings.search.kwNumAudits")],
+		["iterationTimeoutMin", i18nT("settings.search.numTitle.iterationTimeoutMin"), kwList("settings.search.kwNumIterTimeout")],
+		["draftTimeoutMin", i18nT("settings.search.numTitle.draftTimeoutMin"), kwList("settings.search.kwNumDraftTimeout")],
+		["auditTimeoutMin", i18nT("settings.search.numTitle.auditTimeoutMin"), kwList("settings.search.kwNumAuditTimeout")],
+		["checkTimeoutSec", i18nT("settings.search.numTitle.checkTimeoutSec"), kwList("settings.search.kwNumCheckTimeout")],
 	];
 	for (const [key, title, kws] of numericAuto) {
-		seeds.push({ title, section: "auto", subLabel: "预算与超时", selector: `${attr("auto-row", key)}`, keywords: [...kws, key] });
+		seeds.push({ title, section: "auto", subLabel: i18nT("settings.search.group.budgetTimeout"), selector: `${attr("auto-row", key)}`, keywords: [...kws, key] });
 	}
 
 	return seeds.map((s) => ({
@@ -268,22 +282,23 @@ function staticEntries(): SettingSearchEntry[] {
 }
 
 export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearchEntry[] {
+	const SECTION_NAMES = sectionNames();
 	const entries = staticEntries();
 
 	// Extra prompts (dynamic user-created entries)
 	for (const p of input.extraPrompts) {
 		entries.push({
 			id: `prompts:extra:${p.id}`,
-			title: p.name.trim() || "未命名额外提示词",
+			title: p.name.trim() || i18nT("settings.search.unnamedExtra"),
 			section: "prompts",
 			sectionLabel: SECTION_NAMES.prompts,
-			subLabel: "额外提示词",
-			keywords: ["额外提示词", "追加提示词", p.content.slice(0, 120)],
+			subLabel: i18nT("settings.search.group.extraPrompts"),
+			keywords: [...kwList("settings.search.kwExtraPrompts").slice(0, 2), p.content.slice(0, 120)],
 			target: {
 				section: "prompts",
 				selector: `[data-extra-prompt-id="${escapeSelector(p.id)}"]`,
 				promptSubTab: "extra",
-				groupLabel: "额外提示词",
+				groupLabel: i18nT("settings.search.group.extraPrompts"),
 			},
 		});
 	}
@@ -297,18 +312,18 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 				title: tool.name,
 				section: "tools",
 				sectionLabel: SECTION_NAMES.tools,
-				subLabel: isMcp ? `MCP 工具` : "内置工具",
+				subLabel: isMcp ? i18nT("settings.search.group.mcpTools") : i18nT("settings.search.group.builtinTools"),
 				keywords: [
 					tool.description?.slice(0, 120) ?? "",
-					isMcp ? "mcp" : "内置工具",
+					isMcp ? "mcp" : i18nT("settings.search.group.builtinTools"),
 					tool.name.replace(/^mcp__/, "").replace(/__/g, " "),
-					"工具",
+					i18nT("settings.search.kwToolFallback"),
 				].filter(Boolean),
 				target: {
 					section: "tools",
 					selector: `${attr("tool-name", tool.name)}`,
 					toolsSubTab: isMcp ? "mcp" : "builtin",
-					groupLabel: isMcp ? "MCP 工具" : "内置工具",
+					groupLabel: isMcp ? i18nT("settings.search.group.mcpTools") : i18nT("settings.search.group.builtinTools"),
 				},
 			});
 		}
@@ -321,12 +336,12 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 			title: skill.name,
 			section: "skills",
 			sectionLabel: SECTION_NAMES.skills,
-			subLabel: "技能列表",
-			keywords: [skill.description ?? "", "skill", "技能"],
+			subLabel: i18nT("settings.search.group.skillList"),
+			keywords: [skill.description ?? "", "skill", i18nT("settings.search.kwSkill")],
 			target: {
 				section: "skills",
 				selector: `${attr("skill-name", skill.name)}`,
-				groupLabel: "技能列表",
+				groupLabel: i18nT("settings.search.group.skillList"),
 			},
 		});
 	}
@@ -338,12 +353,12 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 			title: server.name || server.id,
 			section: "mcp",
 			sectionLabel: SECTION_NAMES.mcp,
-			subLabel: "服务器配置",
-			keywords: [server.command ?? "", server.url ?? "", ...(server.args ?? []), "mcp", "服务器"],
+			subLabel: i18nT("settings.search.group.serverConfig"),
+			keywords: [server.command ?? "", server.url ?? "", ...(server.args ?? []), "mcp", i18nT("settings.search.kwServer")],
 			target: {
 				section: "mcp",
 				selector: `${attr("mcp-id", server.id)}`,
-				groupLabel: "服务器配置",
+				groupLabel: i18nT("settings.search.group.serverConfig"),
 			},
 		});
 	}
@@ -355,12 +370,12 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 			title: rule.label || rule.id,
 			section: "approval",
 			sectionLabel: SECTION_NAMES.approval,
-			subLabel: "审批规则",
-			keywords: [rule.pattern, rule.reason ?? "", rule.id, "规则", "正则", "rule"],
+			subLabel: i18nT("settings.search.group.approvalRules"),
+			keywords: [rule.pattern, rule.reason ?? "", rule.id, ...kwList("settings.search.kwRuleRegex"), "rule"],
 			target: {
 				section: "approval",
 				selector: `${attr("approval-rule-id", rule.id)}`,
-				groupLabel: "审批规则",
+				groupLabel: i18nT("settings.search.group.approvalRules"),
 			},
 		});
 	}
@@ -375,12 +390,12 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 			title: action.label,
 			section: "shortcuts",
 			sectionLabel: SECTION_NAMES.shortcuts,
-			subLabel: "快捷键绑定",
-			keywords: [action.id, action.description, chord ?? "", chordLabel, "热键", "组合键", "绑定"],
+			subLabel: i18nT("settings.search.group.shortcutBindings"),
+			keywords: [action.id, action.description, chord ?? "", chordLabel, ...kwList("settings.search.kwHotkey")],
 			target: {
 				section: "shortcuts",
 				selector: `${attr("shortcut", action.id)}`,
-				groupLabel: "快捷键绑定",
+				groupLabel: i18nT("settings.search.group.shortcutBindings"),
 			},
 		});
 	}
@@ -388,31 +403,31 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 	// Sound / notification per-event settings (rows render in SOUND_EVENT_IDS order: turnEnd, question, approval, error, aborted)
 	const soundEventIds = ["turnEnd", "question", "approval", "error", "aborted"];
 	const eventDefs: Array<[number, string, string]> = [
-		[0, "对话/任务完成", "完成 结束 任务完成 done"],
-		[1, "提问与待处理提醒", "提问 问题 等待回答 question"],
-		[2, "工具审批提醒", "审批 批准 approval"],
-		[3, "错误提醒", "报错 失败 error"],
-		[4, "中止提醒", "中止 停止 取消 abort"],
+		[0, i18nT("settings.search.event0"), i18nT("settings.search.kwEvent0")],
+		[1, i18nT("settings.search.event1"), i18nT("settings.search.kwEvent1")],
+		[2, i18nT("settings.search.event2"), i18nT("settings.search.kwEvent2")],
+		[3, i18nT("settings.search.event3"), i18nT("settings.search.kwEvent3")],
+		[4, i18nT("settings.search.event4"), i18nT("settings.search.kwEvent4")],
 	];
 	for (const [idx, label, kws] of eventDefs) {
-		const kw = kws.split(" ");
+		const kw = kws.split(/[\s,]+/).filter(Boolean);
 		entries.push({
 			id: `sound:s:${soundEventIds[idx]}`,
-			title: `${label}提示音`,
+			title: i18nT("settings.search.soundTitleSuffix", { label }),
 			section: "sound",
 			sectionLabel: SECTION_NAMES.sound,
-			subLabel: "提示音预设",
-			keywords: [...kw, "提示音", "音效", "sound"],
-			target: { section: "sound", selector: `${attr("sound-event", soundEventIds[idx])}`, groupLabel: "提示音预设" },
+			subLabel: i18nT("settings.search.group.soundPresets"),
+			keywords: [...kw, ...kwList("settings.search.kwSoundExtra")],
+			target: { section: "sound", selector: `${attr("sound-event", soundEventIds[idx])}`, groupLabel: i18nT("settings.search.group.soundPresets") },
 		});
 		entries.push({
 			id: `sound:n:${soundEventIds[idx]}`,
-			title: `${label}系统通知`,
+			title: i18nT("settings.search.notifyTitleSuffix", { label }),
 			section: "sound",
 			sectionLabel: SECTION_NAMES.sound,
-			subLabel: "系统通知开关",
-			keywords: [...kw, "系统通知", "推送通知", "通知开关"],
-			target: { section: "sound", selector: `${attr("notify-event", soundEventIds[idx])}`, groupLabel: "系统通知开关" },
+			subLabel: i18nT("settings.search.group.systemNotifySwitch"),
+			keywords: [...kw, ...kwList("settings.search.kwNotifyExtra")],
+			target: { section: "sound", selector: `${attr("notify-event", soundEventIds[idx])}`, groupLabel: i18nT("settings.search.group.systemNotifySwitch") },
 		});
 	}
 
@@ -424,13 +439,13 @@ export function buildSettingsSearchIndex(input: SearchIndexInput): SettingSearch
 				title: m.name || m.id,
 				section: "magpie",
 				sectionLabel: SECTION_NAMES.magpie,
-				subLabel: "可用模型",
-				keywords: [m.id, "模型", "model", "上下文长度"],
+				subLabel: i18nT("settings.search.group.availableModels"),
+				keywords: [m.id, ...kwList("settings.search.kwModelExtra")],
 				target: {
 					section: "magpie",
 					selector: `${attr("magpie-model", m.id)}`,
 					magpieSubTab: "available",
-					groupLabel: "可用模型",
+					groupLabel: i18nT("settings.search.group.availableModels"),
 				},
 			});
 		}

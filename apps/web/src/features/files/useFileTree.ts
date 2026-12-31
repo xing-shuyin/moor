@@ -1,4 +1,5 @@
 import { storageKey } from "../../app-identity";
+import { useI18n } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { FsArchiveResult, FsEntry, FsListing, FsPlace, FsSearchResult, Workspace } from "@app/protocol";
 import { api, errorText } from "../../api";
@@ -144,6 +145,7 @@ export interface UseFileTreeOptions {
  * context menus. Switching workspace resets the current directory to that project's root.
  */
 export function useFileTree(options: UseFileTreeOptions) {
+	const { t, locale } = useI18n();
 	const { workspace, refreshKey, notify, onOpenFile, onOpenAsProject, onReferenceToChat, onPathRenamed, onPathDeleted } = options;
 	const workspaceId = workspace?.id ?? "";
 	const initialDir = workspace?.path ? normalizeFsPath(workspace.path) : "";
@@ -326,30 +328,30 @@ export function useFileTree(options: UseFileTreeOptions) {
 			const rel = relInsideRoot(root, path);
 			return rel !== undefined && rel !== "" ? rel : path;
 		},
-		[root],
+		[root, t, locale],
 	);
 
 	const copyText = useCallback(
 		async (text: string, label: string) => {
 			const copied = await copyTextDetailed(text);
-			if (copied.ok) notify(`已复制${label}`, "ok");
-			else notify(`复制失败：${copied.error ?? "浏览器拒绝访问剪贴板"}`, "error");
+			if (copied.ok) notify(t("files.copy.copiedLabel", { label }), "ok");
+			else notify(t("files.copy.failed", { error: copied.error ?? t("files.copy.accessDenied") }), "error");
 		},
-		[notify],
+		[notify, t, locale],
 	);
 
 	const copyTargetPath = useCallback(
 		(target: FileTarget) => {
-			void copyText(target.path, "文件路径");
+			void copyText(target.path, t("files.copy.labelFilePath"));
 		},
-		[copyText],
+		[copyText, t, locale],
 	);
 
 	const copyTargetName = useCallback(
 		(target: FileTarget) => {
-			void copyText(target.name, "名称");
+			void copyText(target.name, t("files.copy.labelName"));
 		},
-		[copyText],
+		[copyText, t, locale],
 	);
 
 	/** "引用到对话": hand a file/folder reference to the chat composer (workspace-relative inside root, absolute otherwise). */
@@ -357,12 +359,12 @@ export function useFileTree(options: UseFileTreeOptions) {
 		(target: FileTarget) => {
 			if (target.kind !== "file" && target.kind !== "dir") return;
 			if (!onReferenceToChat) {
-				notify("当前无法引用到对话", "error");
+				notify(t("files.reference.unavailable"), "error");
 				return;
 			}
 			onReferenceToChat({ path: target.rel ?? target.path, kind: target.kind });
 		},
-		[onReferenceToChat, notify],
+		[onReferenceToChat, notify, t, locale],
 	);
 
 	const startCreate = useCallback(
@@ -373,13 +375,13 @@ export function useFileTree(options: UseFileTreeOptions) {
 			setCreateDraft("");
 			setCreating({ dir: target, kind });
 		},
-		[dir, setDir],
+		[dir, setDir, t, locale],
 	);
 
 	const cancelCreate = useCallback(() => {
 		setCreating(null);
 		setCreateDraft("");
-	}, []);
+	}, [t, locale]);
 
 	const submitCreate = useCallback(async () => {
 		const current = creating;
@@ -392,29 +394,29 @@ export function useFileTree(options: UseFileTreeOptions) {
 		try {
 			if (current.kind === "file") {
 				await api.put(`/api/workspaces/${workspaceId}/fs/file`, { path: abs, content: "" });
-				notify(`已创建文件 ${labelOf(abs)}`, "ok");
+				notify(t("files.create.fileOk", { name: labelOf(abs) }), "ok");
 				refresh();
 				onOpenFile({ name: baseNameAbs(abs), path: abs, kind: "file", ...(rel !== undefined ? { rel } : {}) });
 			} else {
 				await api.post(`/api/workspaces/${workspaceId}/fs/mkdir`, { path: abs });
-				notify(`已创建文件夹 ${labelOf(abs)}`, "ok");
+				notify(t("files.create.dirOk", { name: labelOf(abs) }), "ok");
 				refresh();
 			}
 		} catch (err) {
-			notify(`创建失败：${errorText(err)}`, "error");
+			notify(t("files.create.failed", { error: errorText(err) }), "error");
 		}
-	}, [creating, createDraft, workspaceId, root, labelOf, notify, refresh, onOpenFile]);
+	}, [creating, createDraft, workspaceId, root, labelOf, notify, refresh, onOpenFile, t, locale]);
 
 	const startRename = useCallback((target: FileTarget) => {
 		setCreating(null);
 		setRenameDraft(target.name);
 		setRenamingPath(target.path);
-	}, []);
+	}, [t, locale]);
 
 	const cancelRename = useCallback(() => {
 		setRenamingPath(null);
 		setRenameDraft("");
-	}, []);
+	}, [t, locale]);
 
 	const submitRename = useCallback(async () => {
 		const from = renamingPath;
@@ -428,30 +430,30 @@ export function useFileTree(options: UseFileTreeOptions) {
 		try {
 			await api.post(`/api/workspaces/${workspaceId}/fs/rename`, { from, to });
 			const toRel = relInsideRoot(root, to);
-			notify(`已重命名为 ${labelOf(to)}`, "ok");
+			notify(t("files.rename.ok", { name: labelOf(to) }), "ok");
 			onPathRenamed?.(from, to, toRel);
 			refresh();
 		} catch (err) {
-			notify(`重命名失败：${errorText(err)}`, "error");
+			notify(t("files.rename.failed", { error: errorText(err) }), "error");
 		}
-	}, [renamingPath, renameDraft, workspaceId, dir, root, labelOf, notify, refresh, onPathRenamed]);
+	}, [renamingPath, renameDraft, workspaceId, dir, root, labelOf, notify, refresh, onPathRenamed, t, locale]);
 
 	const removeTarget = useCallback(
 		async (target: FileTarget) => {
 			if (target.kind === "list" || target.kind === "drive") return;
-			if (!window.confirm(`确定删除「${labelOf(target.path)}」？此操作不可恢复。`)) return;
+			if (!window.confirm(t("files.delete.confirm", { name: labelOf(target.path) }))) return;
 			try {
 				await api.del(`/api/workspaces/${workspaceId}/fs/entry?path=${encodeURIComponent(target.path)}`);
-				notify(`已删除 ${labelOf(target.path)}`, "info");
+				notify(t("files.delete.ok", { name: labelOf(target.path) }), "info");
 				if (clipboard?.path === target.path) setClipboard(null);
 				if (renamingPath === target.path) setRenamingPath(null);
 				onPathDeleted?.(target.path);
 				refresh();
 			} catch (err) {
-				notify(`删除失败：${errorText(err)}`, "error");
+				notify(t("files.delete.failed", { error: errorText(err) }), "error");
 			}
 		},
-		[workspaceId, labelOf, notify, refresh, clipboard, renamingPath, onPathDeleted],
+		[workspaceId, labelOf, notify, refresh, clipboard, renamingPath, onPathDeleted, t, locale],
 	);
 
 	const uniqueName = useCallback(
@@ -462,15 +464,15 @@ export function useFileTree(options: UseFileTreeOptions) {
 			const stem = dot > 0 ? name.slice(0, dot) : name;
 			const ext = dot > 0 ? name.slice(dot) : "";
 			const taken = new Set(parent === dir ? entries.map((e) => e.name) : []);
-			let candidate = `${stem} 副本${ext}`;
+			let candidate = t("files.duplicate.name", { stem, ext });
 			let n = 2;
 			while (taken.has(candidate)) {
-				candidate = `${stem} 副本 ${n}${ext}`;
+				candidate = t("files.duplicate.nameNumbered", { stem, n, ext });
 				n += 1;
 			}
 			return joinAbs(parent, candidate);
 		},
-		[dir, entries],
+		[dir, entries, t, locale],
 	);
 
 	const copyTarget = useCallback(
@@ -482,13 +484,13 @@ export function useFileTree(options: UseFileTreeOptions) {
 					await api.del(`/api/workspaces/${workspaceId}/fs/entry?path=${encodeURIComponent(from)}`);
 					onPathDeleted?.(from);
 				}
-				notify(cut ? `已移动到 ${labelOf(destination)}` : `已复制到 ${labelOf(destination)}`, "ok");
+				notify(t(cut ? "files.move.ok" : "files.copyTo.ok", { name: labelOf(destination) }), "ok");
 				refresh();
 			} catch (err) {
-				notify(`${cut ? "移动" : "复制"}失败：${errorText(err)}`, "error");
+				notify(t("files.move.failed", { error: errorText(err) }), "error");
 			}
 		},
-		[workspaceId, labelOf, notify, refresh, onPathDeleted],
+		[workspaceId, labelOf, notify, refresh, onPathDeleted, t, locale],
 	);
 
 	const duplicateTarget = useCallback(
@@ -496,7 +498,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (target.kind === "list" || target.kind === "drive") return;
 			await copyTarget(target, uniqueName(target.path), false);
 		},
-		[copyTarget, uniqueName],
+		[copyTarget, uniqueName, t, locale],
 	);
 
 	const pasteInto = useCallback(
@@ -505,7 +507,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			const source = clipboard.path;
 			const dest = joinAbs(targetDir, baseNameAbs(source));
 			if (dest === source) {
-				notify("源路径与目标路径相同，无法粘贴", "error");
+				notify(t("files.paste.samePath"), "error");
 				return;
 			}
 			const cut = clipboard.cut;
@@ -513,7 +515,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			const fake: FileTarget = { kind: "file", path: source, name: baseNameAbs(source) };
 			await copyTarget(fake, dest, cut, source);
 		},
-		[clipboard, copyTarget, notify],
+		[clipboard, copyTarget, notify, t, locale],
 	);
 
 	const pickUpload = useCallback((targetDir: string) => {
@@ -550,12 +552,12 @@ export function useFileTree(options: UseFileTreeOptions) {
 			}
 			event.target.value = "";
 			if (okCount > 0) {
-				notify(`已上传 ${okCount} 个文件到 ${labelOf(targetDir)}`, "ok");
+				notify(t("files.upload.ok", { count: okCount, dir: labelOf(targetDir) }), "ok");
 				refresh();
 			}
-			if (failures.length > 0) notify(`上传失败：${failures.join("；")}`, "error");
+			if (failures.length > 0) notify(t("files.upload.failed", { error: failures.join(t("files.common.listSeparator")) }), "error");
 		},
-		[workspaceId, labelOf, notify, refresh],
+		[workspaceId, labelOf, notify, refresh, t, locale],
 	);
 
 	const downloadTarget = useCallback(
@@ -569,7 +571,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			a.click();
 			document.body.removeChild(a);
 		},
-		[workspaceId],
+		[workspaceId, t, locale],
 	);
 
 	// ---------- archives / folder upload / reveal (reference: pi-web-ui file context menu) ----------
@@ -579,27 +581,27 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (target.kind === "list" || target.kind === "drive") return;
 			try {
 				const res = await api.post<FsArchiveResult>(`/api/workspaces/${workspaceId}/fs/compress`, { path: target.path });
-				notify(`已压缩为 ${res.name}`, "ok");
+				notify(t("files.archive.compressOk", { name: res.name }), "ok");
 				refresh();
 			} catch (err) {
-				notify(`压缩失败：${errorText(err)}`, "error");
+				notify(t("files.archive.compressFailed", { error: errorText(err) }), "error");
 			}
 		},
-		[workspaceId, notify, refresh],
+		[workspaceId, notify, refresh, t, locale],
 	);
 
 	const compressDownloadTarget = useCallback(
 		async (target: FileTarget) => {
 			if (target.kind === "list" || target.kind === "drive") return;
-			notify(`正在压缩 ${labelOf(target.path)} 并准备下载…`, "info");
+			notify(t("files.archive.compressDownloading", { name: labelOf(target.path) }), "info");
 			try {
 				const name = await compressAndDownload(workspaceId, target.path, target.name);
-				notify(`已开始下载 ${name}`, "ok");
+				notify(t("files.archive.downloadStarted", { name }), "ok");
 			} catch (err) {
-				notify(`压缩下载失败：${errorText(err)}`, "error");
+				notify(t("files.archive.compressDownloadFailed", { error: errorText(err) }), "error");
 			}
 		},
-		[workspaceId, labelOf, notify],
+		[workspaceId, labelOf, notify, t, locale],
 	);
 
 	const revealTarget = useCallback(
@@ -608,29 +610,29 @@ export function useFileTree(options: UseFileTreeOptions) {
 			try {
 				await api.post(`/api/workspaces/${workspaceId}/fs/reveal`, { path: target.path });
 			} catch (err) {
-				notify(`无法在文件资源管理器中显示：${errorText(err)}`, "error");
+				notify(t("files.reveal.failed", { error: errorText(err) }), "error");
 			}
 		},
-		[workspaceId, notify],
+		[workspaceId, notify, t, locale],
 	);
 
 	const runFolderUpload = useCallback(
 		async (targetDir: string, entries: FolderEntry[]) => {
 			if (entries.length === 0) {
-				notify("所选文件夹为空", "info");
+				notify(t("files.folderUpload.empty"), "info");
 				return;
 			}
-			notify(`正在上传文件夹到 ${labelOf(targetDir)}（${entries.length} 个条目）…`, "info");
+			notify(t("files.folderUpload.uploading", { dir: labelOf(targetDir), count: entries.length }), "info");
 			try {
 				const res = await uploadFolderEntries(workspaceId, targetDir, entries);
-				notify(`已上传文件夹：${res.files} 个文件、${res.dirs} 个文件夹 → ${labelOf(targetDir)}`, "ok");
+				notify(t("files.folderUpload.ok", { files: res.files, dirs: res.dirs, dir: labelOf(targetDir) }), "ok");
 				refresh();
 			} catch (err) {
-				notify(`上传文件夹失败：${errorText(err)}`, "error");
+				notify(t("files.folderUpload.failed", { error: errorText(err) }), "error");
 				refresh();
 			}
 		},
-		[workspaceId, labelOf, notify, refresh],
+		[workspaceId, labelOf, notify, refresh, t, locale],
 	);
 
 	/** Upload folder: `showDirectoryPicker` first (also reports empty folders), `webkitdirectory` input as fallback. */
@@ -640,7 +642,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			try {
 				entries = await pickDirectoryEntries();
 			} catch (err) {
-				notify(`选择文件夹失败：${errorText(err)}`, "error");
+				notify(t("files.folderUpload.pickFailed", { error: errorText(err) }), "error");
 				return;
 			}
 			if (entries === null) {
@@ -653,7 +655,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			}
 			await runFolderUpload(targetDir, entries);
 		},
-		[notify, runFolderUpload],
+		[notify, runFolderUpload, t, locale],
 	);
 
 	const handleUploadFolderPicked = useCallback(
@@ -665,12 +667,12 @@ export function useFileTree(options: UseFileTreeOptions) {
 			try {
 				entries = folderEntriesFromFileList(files);
 			} catch (err) {
-				notify(`上传文件夹失败：${errorText(err)}`, "error");
+				notify(t("files.folderUpload.failed", { error: errorText(err) }), "error");
 				return;
 			}
 			await runFolderUpload(folderUploadDirRef.current, entries);
 		},
-		[notify, runFolderUpload],
+		[notify, runFolderUpload, t, locale],
 	);
 
 	const canReveal = workspace?.kind === "local";
@@ -683,21 +685,21 @@ export function useFileTree(options: UseFileTreeOptions) {
 				setMenu({
 					x: event.clientX,
 					y: event.clientY,
-					items: [{ id: "refresh", label: "刷新", icon: "refresh", onClick: refresh }],
+					items: [{ id: "refresh", label: t("files.menu.refresh"), icon: "refresh", onClick: refresh }],
 				});
 				return;
 			}
 			// Groups mirror the pi-web-ui file menu: 新建 → 打开 / 定位 → 刷新.
 			const items: ContextMenuItem[] = [
-				{ id: "new-file", label: "新建文件", icon: "file-plus", onClick: () => startCreate("file", targetDir) },
-				{ id: "new-dir", label: "新建文件夹", icon: "folder-plus", onClick: () => startCreate("dir", targetDir) },
-				{ id: "upload", label: "上传文件到此处", icon: "upload", onClick: () => pickUpload(targetDir) },
-				{ id: "upload-folder", label: "上传文件夹到此处", icon: "folder-plus", onClick: () => void pickUploadFolder(targetDir) },
+				{ id: "new-file", label: t("files.menu.newFile"), icon: "file-plus", onClick: () => startCreate("file", targetDir) },
+				{ id: "new-dir", label: t("files.menu.newFolder"), icon: "folder-plus", onClick: () => startCreate("dir", targetDir) },
+				{ id: "upload", label: t("files.menu.uploadHere"), icon: "upload", onClick: () => pickUpload(targetDir) },
+				{ id: "upload-folder", label: t("files.menu.uploadFolderHere"), icon: "folder-plus", onClick: () => void pickUploadFolder(targetDir) },
 			];
 			if (clipboard) {
 				items.push({
 					id: "paste",
-					label: `${clipboard.cut ? "移动到此处" : "粘贴到此处"}（${baseNameAbs(clipboard.path)}）`,
+					label: t("files.menu.pasteItem", { action: t(clipboard.cut ? "files.menu.moveHere" : "files.menu.pasteHere"), name: baseNameAbs(clipboard.path) }),
 					icon: "clipboard",
 					onClick: () => void pasteInto(targetDir),
 				});
@@ -706,7 +708,7 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (onOpenAsProject) {
 				openItems.push({
 					id: "open-as-project",
-					label: "以项目打开当前目录",
+					label: t("files.menu.openCurrentAsProject"),
 					icon: "external",
 					onClick: () => void onOpenAsProject(targetDir),
 				});
@@ -714,17 +716,17 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (canReveal) {
 				openItems.push({
 					id: "reveal",
-					label: "在文件资源管理器中显示",
+					label: t("files.menu.revealInExplorer"),
 					icon: "folder",
 					onClick: () => void revealTarget({ kind: "dir", path: targetDir, name: baseNameAbs(targetDir) }),
 				});
 			}
 			if (openItems.length > 0) items.push({ id: "sep-open", separator: true }, ...openItems);
 			items.push({ id: "sep-1", separator: true });
-			items.push({ id: "refresh", label: "刷新", icon: "refresh", onClick: refresh });
+			items.push({ id: "refresh", label: t("files.menu.refresh"), icon: "refresh", onClick: refresh });
 			setMenu({ x: event.clientX, y: event.clientY, items });
 		},
-		[dir, clipboard, startCreate, pickUpload, pickUploadFolder, pasteInto, refresh, onOpenAsProject, canReveal, revealTarget],
+		[dir, clipboard, startCreate, pickUpload, pickUploadFolder, pasteInto, refresh, onOpenAsProject, canReveal, revealTarget, t, locale],
 	);
 
 	const openContextMenu = useCallback(
@@ -741,13 +743,13 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (isFile) {
 				items.push({
 					id: "open",
-					label: "打开预览",
+					label: t("files.menu.openPreview"),
 					icon: "eye",
 					onClick: () => onOpenFile({ name: target.name, path: target.path, kind: "file", ...(target.rel !== undefined ? { rel: target.rel } : {}) }),
 				});
 			}
 			if (isDir || isDrive) {
-				items.push({ id: "enter", label: "进入目录", icon: "folder-open", onClick: () => enterDir(target.path) });
+				items.push({ id: "enter", label: t("files.menu.enterDir"), icon: "folder-open", onClick: () => enterDir(target.path) });
 			}
 			if (isDrive) {
 				setMenu({ x: event.clientX, y: event.clientY, title: target.path, items });
@@ -755,14 +757,14 @@ export function useFileTree(options: UseFileTreeOptions) {
 			}
 			if (isParent) {
 				items.push({ id: "sep-parent", separator: true });
-				items.push({ id: "refresh", label: "刷新", icon: "refresh", onClick: refresh });
+				items.push({ id: "refresh", label: t("files.menu.refresh"), icon: "refresh", onClick: refresh });
 				setMenu({ x: event.clientX, y: event.clientY, title: target.path, items });
 				return;
 			}
 			if (isDir && onOpenAsProject) {
 				items.push({
 					id: "open-as-project",
-					label: "以项目打开",
+					label: t("files.menu.openAsProject"),
 					icon: "external",
 					onClick: () => void onOpenAsProject(target.path),
 				});
@@ -770,35 +772,35 @@ export function useFileTree(options: UseFileTreeOptions) {
 			if (canReveal) {
 				items.push({
 					id: "reveal",
-					label: "在文件资源管理器中显示",
+					label: t("files.menu.revealInExplorer"),
 					icon: "folder",
 					onClick: () => void revealTarget(target),
 				});
 			}
 			if (isFile) {
-				items.push({ id: "download", label: "下载", icon: "download", onClick: () => downloadTarget(target) });
+				items.push({ id: "download", label: t("files.preview.download"), icon: "download", onClick: () => downloadTarget(target) });
 			}
 			if ((isDir || isFile) && onReferenceToChat) {
 				items.push({ id: "sep-ref", separator: true });
-				items.push({ id: "reference", label: "引用到对话", icon: "at", onClick: () => referenceTarget(target) });
+				items.push({ id: "reference", label: t("files.referenceToChat"), icon: "at", onClick: () => referenceTarget(target) });
 			}
 
 			// ── 压缩 ──
 			items.push({ id: "sep-archive", separator: true });
-			items.push({ id: "compress", label: "压缩为 .tar.gz", icon: "archive", onClick: () => void compressTarget(target) });
-			items.push({ id: "compress-download", label: "压缩并下载", icon: "download", onClick: () => void compressDownloadTarget(target) });
+			items.push({ id: "compress", label: t("files.menu.compressTarGz"), icon: "archive", onClick: () => void compressTarget(target) });
+			items.push({ id: "compress-download", label: t("files.menu.compressAndDownload"), icon: "download", onClick: () => void compressDownloadTarget(target) });
 
 			// ── 新建（仅目录）──
 			if (isDir) {
 				items.push({ id: "sep-new", separator: true });
-				items.push({ id: "new-file", label: "新建文件", icon: "file-plus", onClick: () => startCreate("file", target.path) });
-				items.push({ id: "new-dir", label: "新建文件夹", icon: "folder-plus", onClick: () => startCreate("dir", target.path) });
-				items.push({ id: "upload", label: "上传文件到此处", icon: "upload", onClick: () => pickUpload(target.path) });
-				items.push({ id: "upload-folder", label: "上传文件夹到此处", icon: "folder-plus", onClick: () => void pickUploadFolder(target.path) });
+				items.push({ id: "new-file", label: t("files.menu.newFile"), icon: "file-plus", onClick: () => startCreate("file", target.path) });
+				items.push({ id: "new-dir", label: t("files.menu.newFolder"), icon: "folder-plus", onClick: () => startCreate("dir", target.path) });
+				items.push({ id: "upload", label: t("files.menu.uploadHere"), icon: "upload", onClick: () => pickUpload(target.path) });
+				items.push({ id: "upload-folder", label: t("files.menu.uploadFolderHere"), icon: "folder-plus", onClick: () => void pickUploadFolder(target.path) });
 				if (clipboard) {
 					items.push({
 						id: "paste",
-						label: `${clipboard.cut ? "移动到此处" : "粘贴到此处"}（${baseNameAbs(clipboard.path)}）`,
+						label: t("files.menu.pasteItem", { action: t(clipboard.cut ? "files.menu.moveHere" : "files.menu.pasteHere"), name: baseNameAbs(clipboard.path) }),
 						icon: "clipboard",
 						onClick: () => void pasteInto(target.path),
 					});
@@ -807,67 +809,42 @@ export function useFileTree(options: UseFileTreeOptions) {
 
 			// ── 编辑 ──
 			items.push({ id: "sep-edit", separator: true });
-			items.push({ id: "rename", label: "重命名", icon: "edit", onClick: () => startRename(target) });
-			items.push({ id: "duplicate", label: "创建副本", icon: "copy", onClick: () => void duplicateTarget(target) });
+			items.push({ id: "rename", label: t("files.menu.rename"), icon: "edit", onClick: () => startRename(target) });
+			items.push({ id: "duplicate", label: t("files.menu.duplicate"), icon: "copy", onClick: () => void duplicateTarget(target) });
 			items.push({
 				id: "cut",
-				label: "剪切",
+				label: t("files.menu.cut"),
 				icon: "scissors",
 				onClick: () => {
 					setClipboard({ path: target.path, cut: true });
-					notify(`已剪切 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
+					notify(t("files.cut.okHint", { name: labelOf(target.path) }), "info");
 				},
 			});
 			items.push({
 				id: "copy",
-				label: "复制",
+				label: t("files.menu.copy"),
 				icon: "copy",
 				onClick: () => {
 					setClipboard({ path: target.path, cut: false });
-					notify(`已复制 ${labelOf(target.path)}，在目标目录右键粘贴`, "info");
+					notify(t("files.copy.okHint", { name: labelOf(target.path) }), "info");
 				},
 			});
 
 			// ── 复制路径 ──
 			items.push({ id: "sep-copy", separator: true });
-			items.push({ id: "copy-path", label: "复制文件路径", icon: "link", onClick: () => copyTargetPath(target) });
+			items.push({ id: "copy-path", label: t("files.tree.copyFilePath"), icon: "link", onClick: () => copyTargetPath(target) });
 			if (target.rel) {
-				items.push({ id: "copy-rel", label: "复制相对路径", icon: "link", onClick: () => void copyText(target.rel ?? "", "相对路径") });
+				items.push({ id: "copy-rel", label: t("files.menu.copyRelativePath"), icon: "link", onClick: () => void copyText(target.rel ?? "", t("files.copy.labelRelPath")) });
 			}
-			items.push({ id: "copy-name", label: "复制名称", icon: "file-text", onClick: () => copyTargetName(target) });
+			items.push({ id: "copy-name", label: t("files.menu.copyName"), icon: "file-text", onClick: () => copyTargetName(target) });
 
 			// ── 删除 ──
 			items.push({ id: "sep-delete", separator: true });
-			items.push({ id: "delete", label: "删除", icon: "trash", danger: true, onClick: () => void removeTarget(target) });
+			items.push({ id: "delete", label: t("files.menu.delete"), icon: "trash", danger: true, onClick: () => void removeTarget(target) });
 
 			setMenu({ x: event.clientX, y: event.clientY, title: labelOf(target.path), items });
 		},
-		[
-			onOpenFile,
-			onOpenAsProject,
-			onReferenceToChat,
-			referenceTarget,
-			enterDir,
-			startRename,
-			duplicateTarget,
-			notify,
-			downloadTarget,
-			startCreate,
-			pickUpload,
-			pickUploadFolder,
-			clipboard,
-			pasteInto,
-			copyText,
-			copyTargetPath,
-			copyTargetName,
-			labelOf,
-			removeTarget,
-			refresh,
-			canReveal,
-			revealTarget,
-			compressTarget,
-			compressDownloadTarget,
-		],
+		[onOpenFile, onOpenAsProject, onReferenceToChat, referenceTarget, enterDir, startRename, duplicateTarget, notify, downloadTarget, startCreate, pickUpload, pickUploadFolder, clipboard, pasteInto, copyText, copyTargetPath, copyTargetName, labelOf, removeTarget, refresh, canReveal, revealTarget, compressTarget, compressDownloadTarget, t, locale],
 	);
 
 	return {

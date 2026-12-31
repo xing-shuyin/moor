@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { useTheme, type ThemeId } from "../../theme";
 import { RichHeader, ViewTabs, readPalette, useCopy, useNearViewport, type RichPalette } from "./RichShared";
+import { t, useI18n } from "../../i18n";
 
 /** Self-contained document for an `html` block preview (base typography + active theme colors). */
 export function htmlPreviewDocument(source: string, theme: ThemeId, palette: RichPalette = readPalette(theme)): string {
@@ -146,19 +147,20 @@ export async function renderMermaid(source: string, theme: ThemeId): Promise<str
 }
 
 function mermaidErrorMessage(error: unknown): string {
-	const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "未知错误";
+	const raw = error instanceof Error ? error.message : typeof error === "string" ? error : t("chat.rich.unknownError");
 	const text = raw
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter(Boolean)
 		.slice(0, 3)
 		.join(" · ");
-	return text.length > 220 ? `${text.slice(0, 220)}…` : text || "未知错误";
+	return text.length > 220 ? `${text.slice(0, 220)}…` : text || t("chat.rich.unknownError");
 }
 
 /* ------------------------------------------------------------------ mermaid block */
 
 export function MermaidBlock({ source }: { source: string }) {
+	const { t } = useI18n();
 	const theme = useTheme();
 	const [rootRef, near] = useNearViewport<HTMLDivElement>();
 	const [view, setView] = useState<"preview" | "source">("preview");
@@ -197,24 +199,24 @@ export function MermaidBlock({ source }: { source: string }) {
 		<div className={`md-mermaid-canvas${pending ? " refreshing" : ""}`} dangerouslySetInnerHTML={{ __html: svg }} />
 	) : pending ? (
 		<div className="md-mermaid-status">
-			<Icon name="spinner" size={13} className="spin" /> 正在渲染图表…
+			<Icon name="spinner" size={13} className="spin" /> {t("chat.rich.rendering")}
 		</div>
 	) : null;
 
 	return (
 		<div ref={rootRef} className="md-rich md-rich-mermaid">
-			<RichHeader icon="workflow" title="Mermaid 图表">
-				<ViewTabs value={view} onChange={setView} first="图表" second="源码" />
+			<RichHeader icon="workflow" title={t("chat.rich.mermaidTitle")}>
+				<ViewTabs value={view} onChange={setView} first={t("chat.rich.tabChart")} second={t("chat.rich.tabSource")} />
 				{svg && (
-					<button type="button" className="md-rich-btn" data-tip="放大查看" aria-label="放大查看" onClick={() => setZoomed(true)}>
+					<button type="button" className="md-rich-btn" data-tip={t("chat.rich.zoomIn")} aria-label={t("chat.rich.zoomIn")} onClick={() => setZoomed(true)}>
 						<Icon name="maximize" size={13} />
 					</button>
 				)}
 				<button
 					type="button"
 					className={`md-rich-btn${copied ? " copied" : ""}`}
-					data-tip={copied ? "已复制" : "复制源码"}
-					aria-label="复制源码"
+					data-tip={copied ? t("common.copied") : t("chat.rich.copySource")}
+					aria-label={t("chat.rich.copySource")}
 					onClick={() => void copy()}
 				>
 					<Icon name={copied ? "check" : "copy"} size={13} />
@@ -228,7 +230,7 @@ export function MermaidBlock({ source }: { source: string }) {
 						<>
 							<div className="md-rich-error" role="alert">
 								<Icon name="x" size={12} />
-								<span>图表渲染失败：{error}</span>
+								<span>{t("chat.rich.chartFailed", { error })}</span>
 							</div>
 							<pre className="md-rich-source">{source}</pre>
 						</>
@@ -236,18 +238,18 @@ export function MermaidBlock({ source }: { source: string }) {
 						diagram ??
 						(!near ? (
 							<div className="md-mermaid-status">
-								<Icon name="workflow" size={13} /> 滚动到此处加载图表
+								<Icon name="workflow" size={13} /> {t("chat.rich.mermaidScroll")}
 							</div>
 						) : (
 							<div className="md-mermaid-status">
-								<Icon name="workflow" size={13} /> 暂无图表内容
+								<Icon name="workflow" size={13} /> {t("chat.rich.mermaidEmpty")}
 							</div>
 						))
 					)}
 				</div>
 			)}
 			{zoomed && svg && (
-				<Modal title="Mermaid 图表" meta={`${source.length} 字符`} onClose={() => setZoomed(false)} size="lg" flushBody>
+				<Modal title={t("chat.rich.mermaidTitle")} meta={t("chat.rich.charCount", { count: source.length })} onClose={() => setZoomed(false)} size="lg" flushBody>
 					<div className="md-rich-modal-canvas" dangerouslySetInnerHTML={{ __html: svg }} />
 				</Modal>
 			)}
@@ -263,6 +265,7 @@ export interface HtmlBlockProps {
 }
 
 export function HtmlPreviewBlock({ kind, source }: HtmlBlockProps) {
+	const { t } = useI18n();
 	const theme = useTheme();
 	const [rootRef, near] = useNearViewport<HTMLDivElement>();
 	const [view, setView] = useState<"preview" | "source">("preview");
@@ -273,7 +276,7 @@ export function HtmlPreviewBlock({ kind, source }: HtmlBlockProps) {
 		[kind, source, theme],
 	);
 	const isHtml = kind === "html";
-	const label = isHtml ? "HTML 预览" : "SVG 预览";
+	const label = isHtml ? t("chat.rich.htmlPreview") : t("chat.rich.svgPreview");
 	const sandbox = isHtml ? "allow-scripts allow-forms allow-modals" : "";
 	const frame = (className: string) => (
 		<iframe className={className} sandbox={sandbox} srcDoc={doc} title={label} referrerPolicy="no-referrer" />
@@ -281,16 +284,16 @@ export function HtmlPreviewBlock({ kind, source }: HtmlBlockProps) {
 
 	return (
 		<div ref={rootRef} className={`md-rich md-rich-${kind}`}>
-			<RichHeader icon={isHtml ? "code" : "image"} title={label} tag={isHtml ? "沙箱" : undefined}>
-				<ViewTabs value={view} onChange={setView} first="预览" second="源码" />
-				<button type="button" className="md-rich-btn" data-tip="放大查看" aria-label="放大查看" onClick={() => setZoomed(true)}>
+			<RichHeader icon={isHtml ? "code" : "image"} title={label} tag={isHtml ? t("chat.rich.sandboxTag") : undefined}>
+				<ViewTabs value={view} onChange={setView} first={t("chat.rich.tabPreview")} second={t("chat.rich.tabSource")} />
+				<button type="button" className="md-rich-btn" data-tip={t("chat.rich.zoomIn")} aria-label={t("chat.rich.zoomIn")} onClick={() => setZoomed(true)}>
 					<Icon name="maximize" size={13} />
 				</button>
 				<button
 					type="button"
 					className={`md-rich-btn${copied ? " copied" : ""}`}
-					data-tip={copied ? "已复制" : "复制源码"}
-					aria-label="复制源码"
+					data-tip={copied ? t("common.copied") : t("chat.rich.copySource")}
+					aria-label={t("chat.rich.copySource")}
 					onClick={() => void copy()}
 				>
 					<Icon name={copied ? "check" : "copy"} size={13} />
@@ -300,7 +303,7 @@ export function HtmlPreviewBlock({ kind, source }: HtmlBlockProps) {
 				<pre className="md-rich-source">{source}</pre>
 			) : (
 				<div className="md-rich-body">
-					{near ? frame("md-html-frame") : <div className="md-rich-lazy">滚动到此处加载预览</div>}
+					{near ? frame("md-html-frame") : <div className="md-rich-lazy">{t("chat.rich.scrollToLoadPreview")}</div>}
 				</div>
 			)}
 			{zoomed && (

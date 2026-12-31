@@ -3,6 +3,7 @@ import { api, errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { socket } from "../../ws";
+import { useI18n, tDynamic } from "../../i18n";
 
 type UpdatePhase = "idle" | "checking" | "up-to-date" | "available" | "downloading" | "verifying" | "installing" | "restarting" | "error";
 
@@ -30,26 +31,21 @@ const POLL_IDLE_MS = 60_000;
 const POLL_ACTIVE_MS = 1_200;
 const POLL_RESTART_MS = 2_000;
 
-function phaseLabel(status: UpdateStatus): string {
+function phaseLabel(status: UpdateStatus, t: (key: string, params?: Record<string, unknown>) => string): string {
 	switch (status.phase) {
 		case "downloading":
-			return status.progress === null ? "下载中" : `下载中 ${Math.round(status.progress * 100)}%`;
+			return status.progress === null ? t("update.phase.downloading") : t("update.phase.downloadingProgress", { percent: Math.round(status.progress * 100) });
 		case "verifying":
-			return "校验中";
+			return t("update.phase.verifying");
 		case "installing":
-			return "安装中";
+			return t("update.phase.installing");
 		case "restarting":
-			return "重启中";
+			return t("update.phase.restarting");
 		case "checking":
-			return "检查中";
+			return t("update.phase.checking");
 		default:
-			return "更新";
+			return t("update.button");
 	}
-}
-
-function formatTime(value: number | null): string {
-	if (!value) return "—";
-	return new Date(value).toLocaleString("zh-CN", { hour12: false });
 }
 
 /**
@@ -59,6 +55,8 @@ function formatTime(value: number | null): string {
  * 点击后由服务端在后台执行下载 → 校验 → 安装 → 重启，前端轮询进度并在服务重启完成后刷新页面。
  */
 export function UpdateButton() {
+	const { t, locale } = useI18n();
+	const formatFullTime = (value: number | null): string => (value ? new Date(value).toLocaleString(locale, { hour12: false }) : "—");
 	const [status, setStatus] = useState<UpdateStatus | null>(null);
 	const [open, setOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
@@ -145,12 +143,12 @@ export function UpdateButton() {
 			if (next) setStatus(next);
 			setOpen(true);
 		} catch (error) {
-			setLocalError(`启动更新失败：${errorText(error)}`);
+			setLocalError(t("update.startFailed", { error: errorText(error) }));
 			setOpen(true);
 		} finally {
 			setSubmitting(false);
 		}
-	}, []);
+	}, [t]);
 
 	const checkNow = useCallback(async () => {
 		setLocalError(null);
@@ -158,18 +156,18 @@ export function UpdateButton() {
 			const next = await api.post<UpdateStatus>("/api/system/update/check");
 			if (next) setStatus(next);
 		} catch (error) {
-			setLocalError(`检查更新失败：${errorText(error)}`);
+			setLocalError(t("update.checkFailed", { error: errorText(error) }));
 			setOpen(true);
 		}
-	}, []);
+	}, [t]);
 
 	if (!status) return null;
 	const available = status.updateAvailable;
 	const active = ACTIVE_PHASES.includes(status.phase);
 	if (!available && !active && !open) return null;
 
-	const label = active ? phaseLabel(status) : "更新";
-	const tip = available && status.latestVersion ? `发现新版本 v${status.latestVersion}` : "检查更新";
+	const label = active ? phaseLabel(status, (k: string) => tDynamic(k)) : t("update.button");
+	const tip = available && status.latestVersion ? t("update.tipAvailable", { version: status.latestVersion }) : t("update.tipCheck");
 	const progress = status.phase === "downloading" && status.progress !== null ? Math.max(0, Math.min(1, status.progress)) : null;
 	const btnClass = `icon-btn update-btn${available || active ? " active" : ""}${active ? " busy" : ""}`;
 
@@ -194,23 +192,23 @@ export function UpdateButton() {
 					narrow
 					title={
 						<span className="row" style={{ gap: 7 }}>
-							<Icon name="download" size={15} /> 软件更新
+							<Icon name="download" size={15} /> {t("update.modalTitle")}
 						</span>
 					}
-					meta={`当前版本 v${status.currentVersion}`}
+					meta={t("update.currentVersionMeta", { version: status.currentVersion })}
 					onClose={() => setOpen(false)}
 					footer={
 						<div className="update-foot">
 							<button type="button" className="btn ghost" onClick={() => void checkNow()} disabled={active}>
-								检查更新
+								{t("update.checkNow")}
 							</button>
 							<div className="update-foot-right">
 								<button type="button" className="btn ghost" onClick={() => setOpen(false)}>
-									关闭
+									{t("update.close")}
 								</button>
 								{available && (
 									<button type="button" className="btn primary" onClick={() => void startInstall()} disabled={submitting || active || !status.canInstall}>
-										{submitting || active ? "更新中…" : "立即更新"}
+										{submitting || active ? t("update.updating") : t("update.updateNow")}
 									</button>
 								)}
 							</div>
@@ -220,23 +218,23 @@ export function UpdateButton() {
 					<div className="update-body">
 						<div className="update-versions">
 							<span>
-								当前版本 <strong>v{status.currentVersion}</strong>
+								{t("update.currentVersionLabel")} <strong>v{status.currentVersion}</strong>
 							</span>
 							<Icon name="chevron-right" size={13} />
 							<span>
 								{status.latestVersion ? (
 									<>
-										最新版本 <strong>v{status.latestVersion}</strong>
+										{t("update.latestVersionLabel")} <strong>v{status.latestVersion}</strong>
 									</>
 								) : (
-									"最新版本未知"
+									t("update.latestVersionUnknown")
 								)}
 							</span>
 						</div>
 
 						{status.phase !== "idle" && (
 							<div className={`update-step${status.error ? " error" : ""}`}>
-								{status.step || phaseLabel(status)}
+								{status.step || phaseLabel(status, (k: string) => tDynamic(k))}
 								{status.error && <div className="update-error">{status.error}</div>}
 							</div>
 						)}
@@ -255,27 +253,27 @@ export function UpdateButton() {
 
 						{status.releaseNotes && (
 							<div className="update-notes">
-								<div className="update-notes-title">更新说明</div>
+								<div className="update-notes-title">{t("update.releaseNotes")}</div>
 								<pre>{status.releaseNotes}</pre>
 							</div>
 						)}
 
 						<div className="update-meta">
-							{status.publishedAt && <span>发布时间 {formatTime(Date.parse(status.publishedAt))}</span>}
-							{status.checkedAt && <span>上次检查 {formatTime(status.checkedAt)}</span>}
-							{status.nextCheckAt && <span>下次检查 {formatTime(status.nextCheckAt)}</span>}
+							{status.publishedAt && <span>{t("update.publishedAt", { time: formatFullTime(Date.parse(status.publishedAt)) })}</span>}
+							{status.checkedAt && <span>{t("update.lastCheckedAt", { time: formatFullTime(status.checkedAt) })}</span>}
+							{status.nextCheckAt && <span>{t("update.nextCheckAt", { time: formatFullTime(status.nextCheckAt) })}</span>}
 						</div>
 
 						{!status.canInstall && available && (
-							<div className="update-hint">当前进程不是安装版，请手动更新。</div>
+							<div className="update-hint">{t("update.notInstalledHint")}</div>
 						)}
 						{status.canInstall && available && (
-							<div className="update-hint">更新会在后台下载并替换安装文件，完成后自动重启服务。</div>
+							<div className="update-hint">{t("update.installHint")}</div>
 						)}
 						{status.releaseUrl && (
 							<div className="update-link">
 								<a href={status.releaseUrl} target="_blank" rel="noreferrer">
-									查看发布页面
+									{t("update.viewReleasePage")}
 								</a>
 							</div>
 						)}

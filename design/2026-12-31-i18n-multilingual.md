@@ -1,7 +1,7 @@
 # 多语言支持（内置中英 + 系统语言自动识别 + 社区语言包插件 + 后端可见文案治理）
 
 - 日期：2026-12-31
-- 状态：草案（v3：仓库只维护中英；默认跟随系统，非中文直接用英文；其余语言由插件提供）
+- 状态：已实现（内置中英 3500+ 键全量抽取、纯 JSON 语言包插件与 SDK、真机 E2E 验证通过）
 - 涉及层：protocol / 新增 `packages/i18n` / server / web / plugin-sdk / plugins / docs
 
 > 范围声明：**本文只处理用户能看到的东西**（界面 DOM、toast、弹窗、系统通知、插件自绘 UI、发往外部渠道的消息、用户会读的报告/摘要）。给模型看的系统提示词、工具描述、guideline、`aiLanguage` 等不在此文范围，另立设计。
@@ -215,7 +215,7 @@ packages/i18n/src/
   - `en-XA` 伪语言仅 dev/E2E 可见，拉长文案抓截断溢出；
   - 可选 `scripts/i18n-draft.mjs`：读缺失键，经现有模型接口生成待审翻译草稿到临时目录，人工审核后提交；不进 CI、不写源码。
 - 文档与 AI 提示词：`docs/plugin-development.md` 增加「本地化与语言包插件」章节（manifest/权限/`host.i18n`/示例/完整键清单获取方式/如何发布非中英语言包/AI 生成模板），并同步更新 `modules/prompts/plugin-dev-prompt.ts`（内置「插件开发」提示词模板）使其能生成合规语言包插件；实现后回写 `docs/design-philosophy.md`、`docs/project-outline.md`、`docs/common-components.md`（新组件）与根 `README.md`。
-- 参考示例：`plugins/lang-ja/`（或 `plugins/lang-fr/`）最小纯 JSON 语言包，作为社区语言包模板；不再内置其它语言。
+- 参考示例：`plugins/moor-lang-ja/`（或 `plugins/lang-fr/`）最小纯 JSON 语言包，作为社区语言包模板；不再内置其它语言。
 
 ### 3.8 对 `docs/design-philosophy.md` 原则的影响
 
@@ -233,7 +233,7 @@ packages/i18n/src/
 | 服务端 | `modules/settings/{service,routes}.ts`（locale 校验持久化）、`modules/plugins/{manager,routes,manifest,plugin-docs}.ts` + `platform/`（语言包加载/接口/冲突诊断）、各模块错误改 `code+params`（分批）、`modules/auto` / `schedules` / `inbox` / `links` 等持久化展示文本结构化 |
 | 前端 | `apps/web/src/i18n/{index,RichMessage,guard.test,legacy-allowlist}.tsx/ts`、`main.tsx`、`App.tsx`、`components/`、`features/`（分批抽取）、`settingsSearch.ts`、`tool-meta.ts`、`notify.ts`、`shortcuts.ts`、`composer-builtins.ts`、设置语言面板 |
 | 插件 SDK | `packages/plugin-sdk/src/{index,mock}.ts`（`ClientHost.i18n` / 服务端 `host.i18n`） |
-| 参考插件 | `plugins/lang-ja/`（最小纯 JSON 社区语言包模板） |
+| 参考插件 | `plugins/moor-lang-ja/`（最小纯 JSON 社区语言包模板） |
 | 文档 | 本文件、`docs/plugin-development.md` §14、`docs/project-outline.md`、`docs/common-components.md`、`docs/design-philosophy.md`、`README.md` |
 
 ## 4. 依赖取舍（为什么是 FormatJS 核心，而不是 i18next / 全家桶 / 纯自研）
@@ -281,7 +281,60 @@ packages/i18n/src/
 
 - **阶段 1（共享内核 + 前端）**：`@app/i18n` 包（ICU 格式化、`zh-CN`/`en`/pseudo 目录、系统语言解析、合并校验）+ protocol `locale`/`LocalizedText` + 前端 i18n store/RichMessage/设置语言选择器（跟随系统/简体中文/English/插件语言）+ 壳层/设置/通知抽取（中英同步）+ 守卫与棘轮。
 - **阶段 2（后端可见文案治理）**：错误码表与 `describeError`；`acp-chat/capabilities`、审批内置理由、自动模式状态/摘要、定时/收件箱/来信通知、默认标题、导入结果等改为代码/描述符/结构化字段；历史数据不改写。
-- **阶段 3（插件语言包与 SDK）**：`i18n` 权限、`contributes.locales`、`locales/*.json` 加载/接口/冲突诊断、`ClientHost.i18n` / 服务端 `host.i18n`、mock、`plugins/lang-ja/` 模板、插件手册 §14、`plugin-dev` 提示词模板加入语言包规范/模板、插件管理页本地化信息块、语言选择器下方的「仅内置中英，其它语言可自行安装或在插件模式下让 AI 创建语言包插件」提示。
+- **阶段 3（插件语言包与 SDK）**：`i18n` 权限、`contributes.locales`、`locales/*.json` 加载/接口/冲突诊断、`ClientHost.i18n` / 服务端 `host.i18n`、mock、`plugins/moor-lang-ja/` 模板、插件手册 §14、`plugin-dev` 提示词模板加入语言包规范/模板、插件管理页本地化信息块、语言选择器下方的「仅内置中英，其它语言可自行安装或在插件模式下让 AI 创建语言包插件」提示。
 - **阶段 4（全量界面抽取 + 外部渠道/报告）**：聊天核心 → 功能面板 → 零头；`legacy-allowlist` 清零；`settingsSearch`/`tool-meta`/`notify`/`shortcuts` 键化；QQ 插件等外部渠道按目标语言渲染；整篇报告语言策略落地；文档回写与伪语言 E2E。
 
-（实际完成内容、与设计的偏差与后续待办在实现后补充于此。）
+## 8. 实施记录（2026-12-31 完成）
+
+### 已完成内容
+
+- **共享包 `@app/i18n`**（`packages/i18n/`，仅依赖 `intl-messageformat` + `@formatjs/icu-messageformat-parser`，engine 不依赖）：
+  - `createTranslator` / `formatMessage` / `formatMessageRich`（支持复数、select、序数、# 占位、白名单富文本标签映射）、`inspectIcuMessage` 严格校验变量/标签/plural `other`；
+  - `merge.ts` 共享校验与确定性合并（拒绝 `__proto__`/`constructor`/嵌套对象/坏 ICU，单文件 ≤256KB，无 `i18n` 权限仅允许 `plugin.<id>.*` 或 `<id>.*` 自身命名空间键）、`buildFallbackChain`、`resolveSystemLocaleFrom`（含 zh → `zh-CN`，否则 `en`）；
+  - `pseudo.ts` 提供 `en-XA` 拉长伪语言生成器（不进设置列表）。
+- **内置目录与全量前端抽取**：
+  - 11 个领域切片聚合于 `src/locales/zh-CN.ts` 与 `en.ts`，**共 3,503 个键、中英 100% 对齐**（`en` 用 `satisfies Record<MessageKey, string>` 编译期强约束）；
+  - 覆盖壳层、全部设置面板与搜索索引、聊天核心（ChatView/MessageItem/QuestionCard/工具标签/斜杠命令）、ACP、自动任务、分析、SCM/GitHub、模型供应商、定时任务、导入、更新、附件、文件、终端与插件宿主 toast；
+  - 模块顶层常量（`TOOL_LABELS`、`SHORTCUT_ACTIONS`、`NOTIFY_MESSAGES`、`PERMISSION_LABEL` 等）统一改为函数内 `t()` 或 Proxy getter 动态求值；`useMemo`/`useCallback` 补 `locale` 依赖。
+- **前端运行时与交互**：
+  - `apps/web/src/i18n/index.ts` 基于 `useSyncExternalStore` 的热切换 store（镜像 `settings.locale` 到 localStorage + `BroadcastChannel("moor-locale")` 多标签同步，写 `<html lang dir>`）；
+  - `RichMessage.tsx` 富文本白名单组件（无 HTML 注入）、`LanguagePanel.tsx`（设置 → 语言与地区，含系统/中英/插件语言、覆盖率、回退提示）；
+  - 语言包失效回退：立即回退 `resolveSystemLocale()` 并弹 toast，**不改服务端 `settings.locale`**，重新启用后自动恢复；
+  - `api.ts` 错误响应按 `error.<code>` 目录优先渲染（可带 `params`），未知 code 回退后端 `message`；`describe-error.ts` 提供 `describeErrorText` 供后续结构化描述符迁移使用。
+- **协议、服务端与 SDK**：
+  - `SettingsView`/`SettingsPatchInput` 新增 `locale`（默认 `"system"`，严格 BCP-47/`system` 校验持久化）；`LocalizedText`/`LocalizedError`/`LocaleContribution` 类型；
+  - `i18n` 权限（第 22 项）与 `contributes.locales`（含 409 `PERMISSION_ESCALATION` 权限扩大确认兼容）；
+  - `PluginLocaleService`（`modules/plugins/locales.ts`）提供 `GET /api/plugins/locales`、`/locales/builtin-keys`、`/locales/:locale/host`、`/:id/locales/:locale`、`/api/plugins?locale=` 的 `$t:` manifest 展示字段解析；插件详情页展示语言包完整度与冲突数；
+  - 插件 SDK：客户端 `host.i18n`（`t`/`dir`/`locale`/`onChange`，无需权限）与服务端 `host.i18n`（`t`/`tAsync`/`resolve`/`localeFor`）及 mock 均已落地；
+  - 纯 JSON 参考插件 `plugins/moor-lang-ja/`（目录名与 manifest.id 一致，仅 `manifest.json` + `locales/ja.json`）。
+- **后端可见文案治理与外部渠道**：
+  - `HttpError`/`handle.ts` 支持 `params` 透传；内置审批规则带 `reasonCode`（审批卡目录含 `approval.reason.<code>` 中英词条）；ACP capabilities 带 `noteCode`（前端优先按 `acp.note.<code>` 渲染）；
+  - D 类外部渠道示例：QQ 插件分块省略后缀、Webhook 测试消息按发送时解析 locale（中英目录）渲染并冻结。
+- **守卫、脚本与文档**：
+  - `apps/web/src/i18n/guard.test.ts`：全量 3,503 键一致性/ICU 语法/变量标签匹配守卫 + 基于 esbuild（剥离注释/JSX/正则）的全仓中文硬编码扫描，**`legacy-allowlist.ts` 已清零（0 文件）**，仅精确豁免非 UI 协议标记、命令中文输入别名与发给 AI 的提示词常量；
+  - `scripts/i18n-report.mjs`（`npm run i18n:report` / `--pack <dir>`）与可选草稿脚本 `scripts/i18n-draft.mjs`（输出到临时目录，不改源码）；
+  - 文档与提示词：`docs/plugin-development.md` §14、`plugin-dev-prompt.ts` 语言包模板、`docs/design-philosophy.md`、`docs/project-outline.md`、`docs/common-components.md`、根 `README.md` 均已同步。
+
+### 验证结果
+
+- `npm run typecheck`：通过（0 错误）。
+- `npm run i18n:report`：zh-CN=3503 / en=3503，100% 通过。
+- `npm run build`：通过。
+- 单测 + 组件测试（1004 项）：983 通过；20 项失败经 `git stash` 干净基线核对为**本机环境固有的同一批失败**（exec PATH 与 auto/git 测试，与未改代码时完全相同），**零新增失败**，新增 i18n 单测全过。
+- 集成测试（`tests/integration/i18n.itest.ts`）：设置持久化/校验、纯 JSON 语言包安装启停、权限隔离与 `$t:` 解析通过（其余集成测试中仅 `links.itest.ts` 一项因上述基线 `ls` 环境问题失败，干净基线亦失败）。
+- 真机 E2E（`npm run test:e2e:i18n` / `npx tsx scripts/i18n-e2e.ts`）**10/10 通过**：`ja-JP` 系统解析为英文、`zh-TW` 系统解析为简体中文、UI 点击切换 English 立即热生效、刷新持久化、纯 JSON 日语语言包启用后语言列表出现「日本語」、UI 显式选择后 `<html lang="ja">` 生效、停用后自动回退内置语言且不覆盖 `settings.locale` 设置值；所有临时构建/数据/插件产物均在系统临时目录，测试结束自动删除。
+
+### 已知边界与后续可迭代项
+
+- 默认系统解析规则按设计固定为「中文 → `zh-CN`，非中文 → `en`」；装了日语包也不会自动选日语，需用户显式选择（设计决策）。
+- 后端仍有部分模块返回英文业务错误句（带 `code`）直接透传显示，尚未逐条录入 `error.<code>` 目录；`LocalizedError` 与 `describeErrorText` 基础设施已就绪，可后续增量补目录即可热翻译，无需改协议。
+- 内置目录未按 locale 做代码分割懒加载（中英同包以换取首屏零闪烁与同步 `t()`）；若要压缩主包体积，可在后续把 `en` 目录改为动态 import 分块，并缓存内置覆盖合并结果。
+- v1 未做完整 RTL CSS 逻辑属性迁移（`<html dir>` 已正确写入）；`en-XA` 伪语言已可用，真机截断回归可后续跑 `en-XA` 视觉检查。
+
+
+### 防疏于维护加固（2026-12-31 追加）
+
+- 新增权威日常维护手册 `docs/i18n.md`，并从 `AGENTS.md`（根级必读）、`CLAUDE.md`、`.github/copilot-instructions.md`、`docs/README.md` 索引同步引用；`docs/README.md` 原规则要求所有模型先读 AGENTS.md 与 docs/README.md，确保 i18n 强约束在任务入口可见。
+- `useI18n().t` 与前端全局 `t` 的键参数收紧为 `MessageKey`（字面量拼错在 `tsc` 直接报错；普通 `string` 需显式 `as MessageKey` 收窄或使用 `tDynamic`），并新增 `type-guard.test-d.ts` 以 `@ts-expect-error` 负向断言防止未来把签名放宽回 `string`。
+- `guard.test.ts` 新增「动态模板键前缀必须命中目录真实键」与「插件 i18n 契约和手册/plugin-dev 提示词同步」测试。
+- 新增 `.github/workflows/i18n-guard.yml` 在 push/PR 强制运行报告脚本、typecheck 与 i18n 相关测试。

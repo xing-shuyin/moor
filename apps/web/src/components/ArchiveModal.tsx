@@ -3,6 +3,7 @@ import type { ConversationSummary, SubagentRun, Workspace } from "@app/protocol"
 import { formatRelativeTime } from "../format";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
+import { useI18n } from "../i18n";
 
 export interface ArchiveModalProps {
 	workspaces: Workspace[];
@@ -33,6 +34,7 @@ export function ArchiveModal({
 	onUnarchiveSubagent,
 	onDeleteSubagent,
 }: ArchiveModalProps) {
+	const { t, locale } = useI18n();
 	const [confirmDel, setConfirmDel] = useState<string | null>(null);
 
 	const archivedWorkspaces = useMemo(
@@ -56,18 +58,18 @@ export function ArchiveModal({
 				.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)),
 		[subagents],
 	);
-	const workspaceName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? "其他";
+	const workspaceName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? t("settings.archive.otherWorkspace");
 	const projectConvCount = (id: string) => conversations.filter((c) => c.workspaceId === id).length;
-	const parentConversationTitle = (id: string) => conversations.find((c) => c.id === id)?.title ?? "父对话";
+	const parentConversationTitle = (id: string) => conversations.find((c) => c.id === id)?.title ?? t("settings.archive.parentConversation");
 	const empty = archivedWorkspaces.length === 0 && archivedConversations.length === 0 && archivedSubagents.length === 0;
 
 	return (
 		<Modal
-			title="归档"
+			title={t("settings.archive.title")}
 			meta={
 				empty
 					? undefined
-					: `${archivedWorkspaces.length} 个项目 · ${archivedConversations.length} 个对话${archivedSubagents.length > 0 ? ` · ${archivedSubagents.length} 个子代理` : ""}`
+					: t("settings.archive.metaSummary", { workspaces: archivedWorkspaces.length, conversations: archivedConversations.length, subagentsPart: archivedSubagents.length > 0 ? t("settings.archive.metaSubagents", { count: archivedSubagents.length }) : "" })
 			}
 			narrow
 			onClose={onClose}
@@ -76,8 +78,8 @@ export function ArchiveModal({
 				{empty && (
 					<div className="archive-empty">
 						<Icon name="archive" size={24} />
-						<span>还没有归档的项目或对话</span>
-						<small>在左侧栏悬浮项目、对话或子代理，点击归档图标；或右键菜单选择「归档」。归档内容不会删除，可随时取消归档或彻底删除。</small>
+						<span>{t("settings.archive.emptyTitle")}</span>
+						<small>{t("settings.archive.emptyHint")}</small>
 					</div>
 				)}
 
@@ -85,7 +87,7 @@ export function ArchiveModal({
 					<section className="archive-section">
 						<div className="archive-section-head">
 							<Icon name="folder" size={12} />
-							<span>已归档项目</span>
+							<span>{t("settings.archive.archivedProjects")}</span>
 							<span className="archive-count">{archivedWorkspaces.length}</span>
 						</div>
 						<div className="archive-list">
@@ -108,8 +110,8 @@ export function ArchiveModal({
 											</div>
 											<div className="archive-sub">
 												<span className="archive-path">{ws.path}</span>
-												<span className="archive-meta">· {projectConvCount(ws.id)} 个对话</span>
-												<span className="archive-meta">· 归档于 {formatRelativeTime(ws.archivedAt!)}</span>
+												<span className="archive-meta">{t("settings.archive.convCount", { count: projectConvCount(ws.id) })}</span>
+												<span className="archive-meta">{t("settings.archive.archivedAt", { time: formatRelativeTime(ws.archivedAt!) })}</span>
 											</div>
 										</div>
 										<div className="archive-actions">
@@ -121,12 +123,12 @@ export function ArchiveModal({
 													onUnarchiveWorkspace(ws.id);
 												}}
 											>
-												取消归档
+												{t("settings.archive.unarchive")}
 											</button>
 											<button
 												type="button"
 												className={`btn sm danger archive-del${armed ? " confirm" : ""}`}
-												aria-label={armed ? `确认移除项目 ${ws.name}` : `删除项目 ${ws.name}`}
+												aria-label={armed ? t("settings.archive.confirmRemoveProjectAria", { name: ws.name }) : t("settings.archive.removeProjectAria", { name: ws.name })}
 												onClick={() => {
 													if (armed) {
 														setConfirmDel(null);
@@ -137,7 +139,7 @@ export function ArchiveModal({
 												}}
 											>
 												<Icon name={armed ? "check" : "trash"} size={12} />
-												{armed ? "确认移除" : "删除项目"}
+												{armed ? t("settings.archive.confirmRemove") : t("settings.archive.deleteProject")}
 											</button>
 										</div>
 									</div>
@@ -151,7 +153,7 @@ export function ArchiveModal({
 					<section className="archive-section">
 						<div className="archive-section-head">
 							<Icon name="layers" size={12} />
-							<span>已归档子代理</span>
+							<span>{t("settings.archive.archivedSubagents")}</span>
 							<span className="archive-count">{archivedSubagents.length}</span>
 						</div>
 						<div className="archive-list">
@@ -173,7 +175,7 @@ export function ArchiveModal({
 											</div>
 											<div className="archive-sub">
 												<span className="archive-path">{parentConversationTitle(run.parentConversationId)}</span>
-												<span className="archive-meta">· 归档于 {formatRelativeTime(run.archivedAt!)}</span>
+												<span className="archive-meta">{t("settings.archive.archivedAt", { time: formatRelativeTime(run.archivedAt!) })}</span>
 											</div>
 										</div>
 										<div className="archive-actions">
@@ -185,12 +187,12 @@ export function ArchiveModal({
 													onUnarchiveSubagent?.(run.id);
 												}}
 											>
-												取消归档
+												{t("settings.archive.unarchive")}
 											</button>
 											<button
 												type="button"
 												className={`btn sm danger archive-del${armed ? " confirm" : ""}`}
-												aria-label={armed ? `确认彻底删除子代理 ${run.title}` : `彻底删除子代理 ${run.title}`}
+												aria-label={armed ? t("settings.archive.confirmDeleteSubagentAria", { title: run.title }) : t("settings.archive.deleteSubagentAria", { title: run.title })}
 												onClick={() => {
 													if (armed) {
 														setConfirmDel(null);
@@ -201,7 +203,7 @@ export function ArchiveModal({
 												}}
 											>
 												<Icon name={armed ? "check" : "trash"} size={12} />
-												{armed ? "确认删除" : "彻底删除"}
+												{armed ? t("settings.archive.confirmDelete") : t("settings.archive.deletePermanently")}
 											</button>
 										</div>
 									</div>
@@ -215,7 +217,7 @@ export function ArchiveModal({
 					<section className="archive-section">
 						<div className="archive-section-head">
 							<Icon name="chat" size={12} />
-							<span>已归档对话</span>
+							<span>{t("settings.archive.archivedConversations")}</span>
 							<span className="archive-count">{archivedConversations.length}</span>
 						</div>
 						<div className="archive-list">
@@ -234,12 +236,12 @@ export function ArchiveModal({
 										<div className="archive-main">
 											<div className="archive-title-line">
 												<span className="archive-title">{conv.title}</span>
-												{conv.scheduleId && <span className="conv-tag schedule">定时</span>}
+												{conv.scheduleId && <span className="conv-tag schedule">{t("settings.archive.scheduledTag")}</span>}
 											</div>
 											<div className="archive-sub">
 												<span className="archive-path">{workspaceName(conv.workspaceId)}</span>
 												{conv.preview && <span className="archive-preview">· {conv.preview}</span>}
-												<span className="archive-meta">· 归档于 {formatRelativeTime(conv.archivedAt!)}</span>
+												<span className="archive-meta">{t("settings.archive.archivedAt", { time: formatRelativeTime(conv.archivedAt!) })}</span>
 											</div>
 										</div>
 										<div className="archive-actions">
@@ -251,12 +253,12 @@ export function ArchiveModal({
 													onUnarchiveConversation(conv.id);
 												}}
 											>
-												取消归档
+												{t("settings.archive.unarchive")}
 											</button>
 											<button
 												type="button"
 												className={`btn sm danger archive-del${armed ? " confirm" : ""}`}
-												aria-label={armed ? `确认彻底删除对话 ${conv.title}` : `彻底删除对话 ${conv.title}`}
+												aria-label={armed ? t("settings.archive.confirmDeleteConvAria", { title: conv.title }) : t("settings.archive.deleteConvAria", { title: conv.title })}
 												onClick={() => {
 													if (armed) {
 														setConfirmDel(null);
@@ -267,7 +269,7 @@ export function ArchiveModal({
 												}}
 											>
 												<Icon name={armed ? "check" : "trash"} size={12} />
-												{armed ? "确认删除" : "彻底删除"}
+												{armed ? t("settings.archive.confirmDelete") : t("settings.archive.deletePermanently")}
 											</button>
 										</div>
 									</div>

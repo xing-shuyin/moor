@@ -1,11 +1,17 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeAll } from "vitest";
+import { resetI18nForTests } from "../src/i18n";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
+beforeAll(() => {
+	resetI18nForTests("zh-CN");
+});
+
 afterEach(() => {
 	cleanup();
+	resetI18nForTests("zh-CN");
 	localStorage.clear();
 });
 

@@ -1,3 +1,4 @@
+import { getActiveLocale, t } from "./i18n";
 export function formatBytes(n: number | undefined): string {
 	if (n === undefined || Number.isNaN(n)) return "";
 	if (n < 1024) return `${n} B`;
@@ -9,8 +10,12 @@ export function formatRelativeTime(ts: number, now: number = Date.now()): string
 	const diff = Math.max(0, now - ts);
 	const minute = 60_000;
 	const hour = 60 * minute;
-	if (diff < minute) return "刚刚";
-	if (diff < hour) return `${Math.floor(diff / minute)}分钟前`;
+	const zh = getActiveLocale().startsWith("zh");
+	if (diff < minute) return t("time.justNow");
+	if (diff < hour) {
+		const mins = Math.floor(diff / minute);
+		return t(zh ? "time.minutesAgoCompact" : "time.minutesAgo", { count: mins });
+	}
 	const d = new Date(ts);
 	const today = new Date(now);
 	const hh = String(d.getHours()).padStart(2, "0");
@@ -18,7 +23,10 @@ export function formatRelativeTime(ts: number, now: number = Date.now()): string
 	if (d.toDateString() === today.toDateString()) return `${hh}:${mm}`;
 	const y = new Date(now);
 	y.setDate(y.getDate() - 1);
-	if (d.toDateString() === y.toDateString()) return `昨天 ${hh}:${mm}`;
+	if (d.toDateString() === y.toDateString()) {
+		if (!zh) return t("display.time.yesterday", { time: `${hh}:${mm}` });
+		return t("display.time.yesterday", { time: `${hh}:${mm}` });
+	}
 	if (d.getFullYear() === today.getFullYear()) return `${d.getMonth() + 1}-${d.getDate()}`;
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

@@ -12,7 +12,6 @@ export class AppSocket {
 	private readonly eventHandlers = new Set<EventHandler>();
 	private readonly statusHandlers = new Set<StatusHandler>();
 	private readonly terminalHandlers = new Set<TerminalHandler>();
-	private readonly terminalOpens = new Map<string, unknown>();
 	private reconnectTimer: number | null = null;
 	private connected = false;
 	private started = false;
@@ -52,14 +51,6 @@ export class AppSocket {
 
 	/** Send a raw control message (e.g. terminal_open / terminal_input). */
 	sendRaw(payload: unknown): void {
-		if (payload && typeof payload === "object") {
-			const msg = payload as { type?: unknown; terminalId?: unknown };
-			if (msg.type === "terminal_open" && typeof msg.terminalId === "string") {
-				this.terminalOpens.set(msg.terminalId, payload);
-			} else if (msg.type === "terminal_close" && typeof msg.terminalId === "string") {
-				this.terminalOpens.delete(msg.terminalId);
-			}
-		}
 		this.send(payload);
 	}
 
@@ -70,7 +61,7 @@ export class AppSocket {
 		ws.onopen = () => {
 			this.setConnected(true);
 			for (const conversationId of this.subscriptions) this.send({ type: "subscribe", conversationId });
-			for (const open of this.terminalOpens.values()) this.send(open);
+			// terminalRuntime resyncs sessions on status change (attach existing, never kill).
 		};
 		ws.onmessage = (msg) => {
 			let parsed: any;

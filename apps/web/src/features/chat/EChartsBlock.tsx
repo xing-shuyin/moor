@@ -5,6 +5,7 @@ import { Modal } from "../../components/Modal";
 import { echartsErrorMessage, normalizeEChartsLayout, parseEChartsOption } from "../../echarts-option";
 import { useTheme, type ThemeId } from "../../theme";
 import { RichHeader, ViewTabs, readPalette, useCopy, useNearViewport, type RichPalette } from "./RichShared";
+import { useI18n } from "../../i18n";
 
 /* ------------------------------------------------------------------ echarts loader */
 
@@ -242,6 +243,7 @@ function EChartsCanvas({ option, theme, className, onStatus, instanceRef }: ECha
 /* ------------------------------------------------------------------ echarts block */
 
 export function EChartsBlock({ source }: { source: string }) {
+	const { t } = useI18n();
 	const theme = useTheme();
 	const [rootRef, near] = useNearViewport<HTMLDivElement>();
 	const [view, setView] = useState<"preview" | "source">("preview");
@@ -291,23 +293,23 @@ export function EChartsBlock({ source }: { source: string }) {
 
 	return (
 		<div ref={rootRef} className="md-rich md-rich-echarts">
-			<RichHeader icon="chart" title="ECharts 图表">
-				<ViewTabs value={view} onChange={setView} first="图表" second="源码" />
+			<RichHeader icon="chart" title={t("chat.echarts.title")}>
+				<ViewTabs value={view} onChange={setView} first={t("chat.rich.tabChart")} second={t("chat.rich.tabSource")} />
 				{canRender && status.ready && (
-					<button type="button" className="md-rich-btn" data-tip="下载 PNG" aria-label="下载 PNG" onClick={downloadPng}>
+					<button type="button" className="md-rich-btn" data-tip={t("chat.rich.downloadPng")} aria-label={t("chat.rich.downloadPng")} onClick={downloadPng}>
 						<Icon name="download" size={13} />
 					</button>
 				)}
 				{canRender && (
-					<button type="button" className="md-rich-btn" data-tip="放大查看" aria-label="放大查看" onClick={() => setZoomed(true)}>
+					<button type="button" className="md-rich-btn" data-tip={t("chat.rich.zoomIn")} aria-label={t("chat.rich.zoomIn")} onClick={() => setZoomed(true)}>
 						<Icon name="maximize" size={13} />
 					</button>
 				)}
 				<button
 					type="button"
 					className={`md-rich-btn${copied ? " copied" : ""}`}
-					data-tip={copied ? "已复制" : "复制源码"}
-					aria-label="复制源码"
+					data-tip={copied ? t("common.copied") : t("chat.rich.copySource")}
+					aria-label={t("chat.rich.copySource")}
 					onClick={() => void copy()}
 				>
 					<Icon name={copied ? "check" : "copy"} size={13} />
@@ -321,7 +323,7 @@ export function EChartsBlock({ source }: { source: string }) {
 						<>
 							<div className="md-rich-error" role="alert">
 								<Icon name="x" size={12} />
-								<span>图表渲染失败：{error}</span>
+								<span>{t("chat.rich.chartFailed", { error })}</span>
 							</div>
 							<pre className="md-rich-source">{source}</pre>
 						</>
@@ -330,21 +332,21 @@ export function EChartsBlock({ source }: { source: string }) {
 							<EChartsCanvas option={option} theme={theme} className="md-echarts-canvas" instanceRef={chartRef} onStatus={setStatus} />
 							{!status.ready && (
 								<div className="md-echarts-loading">
-									<Icon name="spinner" size={13} className="spin" /> 正在渲染图表…
+									<Icon name="spinner" size={13} className="spin" /> {t("chat.rich.rendering")}
 								</div>
 							)}
 						</>
 					) : !near ? (
-						<div className="md-echarts-loading">滚动到此处加载图表</div>
+						<div className="md-echarts-loading">{t("chat.rich.scrollToLoadChart")}</div>
 					) : (
 						<div className="md-echarts-loading">
-							<Icon name="spinner" size={13} className="spin" /> 正在解析图表配置…
+							<Icon name="spinner" size={13} className="spin" /> {t("chat.rich.parsingConfig")}
 						</div>
 					)}
 				</div>
 			)}
 			{zoomed && option && !error && (
-				<Modal title="ECharts 图表" meta={`${source.length} 字符`} onClose={() => setZoomed(false)} size="lg" flushBody>
+				<Modal title={t("chat.echarts.title")} meta={t("chat.rich.charCount", { count: source.length })} onClose={() => setZoomed(false)} size="lg" flushBody>
 					<div className="md-rich-modal-echarts">
 						<EChartsCanvas option={option} theme={theme} className="md-echarts-canvas" />
 					</div>

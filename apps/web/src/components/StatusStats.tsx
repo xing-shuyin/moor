@@ -1,6 +1,7 @@
 import { Icon, type IconName } from "./Icon";
 import { formatCompactTokens, type SessionStats } from "../features/chat/session-stats";
 import { formatDuration } from "../format";
+import { useI18n } from "../i18n";
 
 /** Compact output speed: 24.3/s, 128/s (hit `--` when unavailable). */
 function compactReplySpeed(speed: number | null): string {
@@ -27,6 +28,7 @@ function Metric({ icon, value, tip }: { icon: IconName; value: string; tip: stri
  * context usage (gauge), first-token latency (timer), output speed (zap) and cache hit rate (database).
  */
 export function StatusStats({ stats }: { stats: SessionStats }) {
+	const { t, formatNumber } = useI18n();
 	const contextPercent =
 		stats.contextTokens !== null && stats.contextWindow ? Math.round((stats.contextTokens / stats.contextWindow) * 100) : null;
 	const contextValue =
@@ -37,22 +39,28 @@ export function StatusStats({ stats }: { stats: SessionStats }) {
 
 	const contextTip =
 		stats.contextTokens === null
-			? "上下文占用：暂无用量数据"
-			: `上下文占用：${stats.contextTokens.toLocaleString("en-US")} tokens${
-					stats.contextWindow ? ` / ${stats.contextWindow.toLocaleString("en-US")}` : ""
-				}${contextPercent !== null ? `（${contextPercent}%）` : ""}`;
-	const responseTip = stats.responseMs === null ? "首字延迟：暂无数据" : `首字延迟：${formatDuration(stats.responseMs)}`;
+			? t("shell.status.contextEmpty")
+			: t("shell.status.contextTip", {
+					tokens: formatNumber(stats.contextTokens),
+					window: stats.contextWindow ? t("shell.status.contextWindowPart", { window: formatNumber(stats.contextWindow) }) : "",
+					percent: contextPercent !== null ? t("shell.status.contextPercentPart", { percent: contextPercent }) : "",
+				});
+	const responseTip = stats.responseMs === null ? t("shell.status.responseEmpty") : t("shell.status.responseTip", { duration: formatDuration(stats.responseMs) });
 	const replyTip =
 		stats.replyTokensPerSec === null
-			? "输出速度（token/s）：暂无数据"
-			: `输出速度（token/s）：${fullReplySpeed(stats.replyTokensPerSec)}`;
+			? t("shell.status.speedEmpty")
+			: t("shell.status.speedTip", { speed: fullReplySpeed(stats.replyTokensPerSec) });
 	const cacheTip =
 		stats.cacheHitRate === null
-			? "缓存命中率：暂无用量数据"
-			: `缓存命中率：${Math.round(stats.cacheHitRate * 100)}%（缓存读取 ${stats.cacheReadTokens.toLocaleString("en-US")} / 提示 ${stats.promptTokens.toLocaleString("en-US")} tokens）`;
+			? t("shell.status.cacheEmpty")
+			: t("shell.status.cacheTip", {
+					percent: Math.round(stats.cacheHitRate * 100),
+					cacheRead: formatNumber(stats.cacheReadTokens),
+					prompt: formatNumber(stats.promptTokens),
+				});
 
 	return (
-		<span className="status-stats" role="group" aria-label="会话统计">
+		<span className="status-stats" role="group" aria-label={t("shell.status.sessionStats")}>
 			<Metric icon="gauge" value={contextValue} tip={contextTip} />
 			<Metric icon="timer" value={responseValue} tip={responseTip} />
 			<Metric icon="zap" value={replyValue} tip={replyTip} />

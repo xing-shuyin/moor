@@ -240,7 +240,8 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 			res.setHeader("Set-Cookie", `${AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 			res.json({ ok: true });
 		});
-		registerPluginRoutes(app, plugins, plugins.pluginsDir);
+		plugins.getLocalePreference = () => settings.getSyncLocale();
+	registerPluginRoutes(app, plugins, plugins.pluginsDir);
 		// Standalone ACP conversation UI/API (read-only task viewer + independent multi-turn chats):
 		// both depend only on the ACP component, not on ChatRuntime/conversations/engine/WS.
 		registerAcpViewerRoutes(app, acp);
@@ -289,7 +290,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		registerAutoRoutes(app, auto);
 		registerBgTaskRoutes(app, bgTasks);
 		registerSettingsRoutes(app, { settings, workspaces, mcp, acp, memory, auth: accessAuth });
-		registerTerminalRoutes(app, { settings, workspaces, restart: restartManager, dataDir: config.dataDir });
+		registerTerminalRoutes(app, { settings, workspaces, restart: restartManager, dataDir: config.dataDir, terminals });
 		registerUpdateRoutes(app, { update });
 	};
 	const rootHere = dirname(fileURLToPath(import.meta.url));

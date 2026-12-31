@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { Slot } from "../slots";
+import { useI18n } from "../i18n";
 
 export interface ModalProps {
 	title: ReactNode;
@@ -26,6 +27,7 @@ export interface ModalProps {
 let nextModalDepth = 0;
 
 export function Modal({ title, meta, onClose, children, footer, narrow, size, flushBody, headExtra, className, hidden }: ModalProps) {
+	const { t } = useI18n();
 	// Track mount order so a modal opened from another modal stacks above it (--modal-depth).
 	const [depth] = useState(() => nextModalDepth++);
 	useEffect(() => {
@@ -52,7 +54,7 @@ export function Modal({ title, meta, onClose, children, footer, narrow, size, fl
 					<span className="title">{title}</span>
 					{meta && <span className="meta">{meta}</span>}
 					{headExtra}
-					<button type="button" className="icon-btn sm modal-close" data-tip="关闭" data-tip-align="end" aria-label="关闭" onClick={onClose}>
+					<button type="button" className="icon-btn sm modal-close" data-tip={t("common.close")} data-tip-align="end" aria-label={t("common.close")} onClick={onClose}>
 						<Icon name="x" size={13} />
 					</button>
 				</div>

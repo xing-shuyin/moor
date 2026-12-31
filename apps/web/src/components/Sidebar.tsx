@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../i18n";
 import { storageKey } from "../app-identity";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ConversationSummary, SubagentRun, Workspace } from "@app/protocol";
@@ -8,6 +9,7 @@ import { Slot } from "../slots";
 import { SubagentTree } from "./SubagentTree";
 import { AcpNewChatControl } from "../features/acp/AcpNewChatControl";
 import { AgentLogo } from "../features/acp/AgentLogo";
+import { useI18n } from "../i18n";
 
 
 export /** Long-press (>=480ms, no >10px move) triggers the context menu on touch screens. */
@@ -103,10 +105,10 @@ interface SidebarProps {
 
 type ProjectFilter = "all" | "local" | "ssh";
 
-const FILTERS: { id: ProjectFilter; label: string }[] = [
-	{ id: "all", label: "全部" },
-	{ id: "local", label: "本地" },
-	{ id: "ssh", label: "远程 SSH" },
+const FILTERS: { id: ProjectFilter; labelKey: string }[] = [
+	{ id: "all", labelKey: "sidebar.filter.all" },
+	{ id: "local", labelKey: "sidebar.filter.local" },
+	{ id: "ssh", labelKey: "sidebar.filter.ssh" },
 ];
 
 interface ProjectGroup {
@@ -176,6 +178,7 @@ export function Sidebar({
 	activeStreaming,
 	recentDoneIds,
 }: SidebarProps) {
+	const { t } = useI18n();
 	const [filter, setFilter] = useState<ProjectFilter>("all");
 	/** Projects whose conversation list is collapsed (click the project row to toggle; persisted). */
 	const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => {
@@ -300,13 +303,13 @@ export function Sidebar({
 		const items: ContextMenuItem[] = [
 			{
 				id: "new-chat",
-				label: "新建对话",
+				label: t("sidebar.newChat"),
 				icon: "plus",
 				onClick: () => (hasWorkspace ? onNewInWorkspace(conv.workspaceId) : onNew()),
 			},
 			{
 				id: "rename-conversation",
-				label: "重命名",
+				label: t("sidebar.rename"),
 				icon: "edit",
 				onClick: () => startRename(conv),
 			},
@@ -314,13 +317,13 @@ export function Sidebar({
 				? [
 						{
 							id: "reference-conversation",
-							label: "引用",
+							label: t("sidebar.reference"),
 							icon: "message-quote",
 							onClick: () => onReferenceConversation?.(conv.id),
 						},
 						{
 							id: "fork-conversation",
-							label: "分支",
+							label: t("sidebar.branch"),
 							icon: "link",
 							onClick: () => onFork(conv.id),
 						},
@@ -328,7 +331,7 @@ export function Sidebar({
 				: []),
 			{
 				id: "archive-conversation",
-				label: "归档",
+				label: t("sidebar.archive"),
 				icon: "archive",
 				onClick: () => onArchive(conv.id),
 			},
@@ -336,7 +339,7 @@ export function Sidebar({
 		if (hasAnySubagents && onDeleteSubagents) {
 			items.push({
 				id: "delete-all-subagents",
-				label: armedAction === "delete-subagents" ? "确认删除所有子代理？再点一次" : "删除所有子代理",
+				label: armedAction === "delete-subagents" ? t("sidebar.confirmDeleteAllSubagents") : t("sidebar.deleteAllSubagents"),
 				icon: armedAction === "delete-subagents" ? "check" : "layers",
 				danger: true,
 				onClick: () => {
@@ -354,7 +357,7 @@ export function Sidebar({
 			{ id: "sep-conversation", separator: true },
 			{
 				id: "delete-conversation",
-				label: armedAction === "delete" ? "确认删除？再点一次" : "删除",
+				label: armedAction === "delete" ? t("sidebar.confirmDeleteRetry") : t("sidebar.delete"),
 				icon: armedAction === "delete" ? "check" : "trash",
 				danger: true,
 				onClick: () => {
@@ -382,13 +385,13 @@ export function Sidebar({
 		const items: ContextMenuItem[] = [
 			{
 				id: "new-chat-workspace",
-				label: "新建对话",
+				label: t("sidebar.newChat"),
 				icon: "plus",
 				onClick: () => onNewInWorkspace(ws.id),
 			},
 			{
 				id: "toggle-project",
-				label: collapsed ? "展开对话" : "折叠对话",
+				label: collapsed ? t("sidebar.expandChats") : t("sidebar.collapseChats"),
 				icon: collapsed ? "chevron-right" : "chevron-down",
 				onClick: () => toggleProject(ws.id),
 			},
@@ -397,27 +400,27 @@ export function Sidebar({
 		if (!isActive) {
 			items.push({
 				id: "select-workspace",
-				label: "设为当前项目",
+				label: t("sidebar.setCurrentProject"),
 				icon: "folder-open",
 				onClick: () => onSelectWorkspace(ws.id),
 			});
 		}
 		items.push({
 			id: "rename-workspace",
-			label: "重命名",
+			label: t("sidebar.rename"),
 			icon: "edit",
 			onClick: () => startWorkspaceRename(ws),
 		});
 		items.push({
 			id: "archive-workspace",
-			label: "归档项目",
+			label: t("sidebar.archiveProject"),
 			icon: "archive",
 			onClick: () => onArchiveWorkspace(ws.id),
 		});
 		items.push({ id: "sep-project-2", separator: true });
 		items.push({
 			id: "delete-workspace",
-			label: armed ? "确认移除？再点一次" : "删除项目",
+			label: armed ? t("sidebar.confirmRemoveRetry") : t("sidebar.deleteProject"),
 			icon: armed ? "check" : "trash",
 			danger: true,
 			onClick: () => {
@@ -516,9 +519,9 @@ export function Sidebar({
 						<button
 							type="button"
 							className="sidebar-ico-btn conv-ico-btn"
-							data-tip={treeCollapsed ? "展开子代理" : "折叠子代理"}
+							data-tip={treeCollapsed ? t("sidebar.expandSubagents") : t("sidebar.collapseSubagents")}
 							data-tip-align="end"
-							aria-label={`${treeCollapsed ? "展开" : "折叠"}「${displayTitle}」的子代理`}
+							aria-label={t("sidebar.convSubagentsAria", { action: treeCollapsed ? t("sidebar.expand") : t("sidebar.collapse"), title: displayTitle })}
 							aria-expanded={!treeCollapsed}
 							onClick={(e) => {
 								e.stopPropagation();
@@ -537,12 +540,12 @@ export function Sidebar({
 					)}
 					<span className="conv-title">{displayTitle}</span>
 					{conv.kind === "acp" && conv.agent && <span className="conv-tag acp" title={`ACP · ${conv.agent}`}>{conv.agent}</span>}
-					{display.scheduled && <span className="conv-tag schedule">定时</span>}
+					{display.scheduled && <span className="conv-tag schedule">{t("sidebar.scheduledTag")}</span>}
 					<span className="conv-meta">
 						{hasSubagents && (
 							<span
 								className={`conv-sub-count${subRunning ? " running" : subError ? " error" : ""}${treeCollapsed ? " collapsed" : ""}`}
-								data-tip={`${runs.length} 个子代理${treeCollapsed ? " · 已折叠" : ""}`}
+								data-tip={t("sidebar.subagentCountTip", { count: runs.length, collapsed: treeCollapsed ? t("sidebar.subagentCollapsedPart") : "" })}
 								data-tip-align="end"
 							>
 								{subRunning ? <span className="conv-sub-dot" /> : subError ? <span className="conv-sub-dot err" /> : null}
@@ -550,19 +553,19 @@ export function Sidebar({
 							</span>
 						)}
 						{unread > 0 && !running && (
-							<span className="conv-unread" title="有未读的代理通知" aria-label="有未读的代理通知" />
+							<span className="conv-unread" title={t("sidebar.unreadNotice")} aria-label={t("sidebar.unreadNotice")} />
 						)}
 						{running ? (
-							<span className="conv-running" title="正在生成回复" aria-label="正在生成回复">
+							<span className="conv-running" title={t("sidebar.generatingReply")} aria-label={t("sidebar.generatingReply")}>
 								<Icon name="spinner" size={12} className="spin" />
 							</span>
 						) : justDone ? (
 							<button
 								type="button"
 								className="conv-done"
-								data-tip="刚结束 · 点击打开"
+								data-tip={t("sidebar.justDoneTip")}
 								data-tip-align="end"
-								aria-label={`对话「${displayTitle}」刚结束，点击打开`}
+								aria-label={t("sidebar.convJustDoneAria", { title: displayTitle })}
 								onClick={(e) => {
 									e.stopPropagation();
 									setConfirmDel(null);
@@ -578,8 +581,8 @@ export function Sidebar({
 							<button
 								type="button"
 								className={`icon-btn sm conv-del-btn${deleteArmed ? " confirm" : ""}`}
-								data-tip={deleteArmed ? "确认删除" : "删除"}
-								aria-label={deleteArmed ? `确认删除对话 ${displayTitle}` : `删除对话 ${displayTitle}`}
+								data-tip={deleteArmed ? t("sidebar.confirmDelete") : t("sidebar.delete")}
+								aria-label={deleteArmed ? t("sidebar.confirmDeleteConvAria", { title: displayTitle }) : t("sidebar.deleteConvAria", { title: displayTitle })}
 								onClick={(e) => {
 									e.stopPropagation();
 									if (deleteArmed) {
@@ -625,10 +628,10 @@ export function Sidebar({
 				{onNewAcpChat ? (
 					<AcpNewChatControl onNewChat={onNew} onNewAcpChat={onNewAcpChat} />
 				) : (
-					<button type="button" className="new-chat-btn" onClick={onNew} data-tip="新建对话">
+					<button type="button" className="new-chat-btn" onClick={onNew} data-tip={t("sidebar.newChat")}>
 						<span className="row" style={{ gap: 5 }}>
 							<Icon name="plus" size={13} />
-							新建对话
+							{t("sidebar.newChat")}
 						</span>
 						<span className="kbd">⌘</span>
 					</button>
@@ -636,7 +639,7 @@ export function Sidebar({
 				<button
 					type="button"
 					className={`icon-btn sm ${searchOpen ? "active" : ""}`}
-					data-tip="搜索"
+					data-tip={t("sidebar.search")}
 					onClick={() => {
 						setSearchOpen((v) => !v);
 						if (!searchOpen) window.setTimeout(() => searchRef.current?.focus(), 0);
@@ -644,10 +647,10 @@ export function Sidebar({
 				>
 					<Icon name="search" size={13} />
 				</button>
-				<button type="button" className="icon-btn sm" data-tip="打开项目" onClick={onOpenWorkspaces}>
+				<button type="button" className="icon-btn sm" data-tip={t("sidebar.openProject")} onClick={onOpenWorkspaces}>
 					<Icon name="folder" size={13} />
 				</button>
-				<button type="button" className="icon-btn sm" data-tip="导入对话" aria-label="导入对话" onClick={onOpenImport}>
+				<button type="button" className="icon-btn sm" data-tip={t("sidebar.importChat")} aria-label={t("sidebar.importChat")} onClick={onOpenImport}>
 					<Icon name="download" size={13} />
 				</button>
 			</div>
@@ -657,7 +660,7 @@ export function Sidebar({
 					ref={searchRef}
 					className="input"
 					style={{ padding: "5px 8px", fontSize: 12 }}
-					placeholder="搜索所有项目的对话…"
+					placeholder={t("sidebar.searchPlaceholder")}
 					value={query}
 					data-search-input
 					onChange={(e) => setQuery(e.target.value)}
@@ -670,7 +673,7 @@ export function Sidebar({
 				/>
 			)}
 
-			<div className="filter-tabs" role="tablist" aria-label="按项目类型筛选">
+			<div className="filter-tabs" role="tablist" aria-label={t("sidebar.filterByKind")}>
 				{FILTERS.map((f) => (
 					<button
 						key={f.id}
@@ -680,7 +683,7 @@ export function Sidebar({
 						className={`filter-tab${filter === f.id ? " active" : ""}`}
 						onClick={() => setFilter(f.id)}
 					>
-						{f.label}
+						{t((f.labelKey) as MessageKey)}
 					</button>
 				))}
 			</div>
@@ -688,7 +691,7 @@ export function Sidebar({
 			<div className="project-list">
 				{groups.length === 0 && (
 					<div className="sidebar-empty">
-						{filter === "all" ? "还没有打开任何项目" : filter === "ssh" ? "还没有打开远程 SSH 项目" : "还没有打开本地项目"}
+						{filter === "all" ? t("sidebar.noProjectsOpen") : filter === "ssh" ? t("sidebar.noSshProjectsOpen") : t("sidebar.noLocalProjectsOpen")}
 					</div>
 				)}
 				{groups.map((group) => {
@@ -704,7 +707,7 @@ export function Sidebar({
 						<div key={group.key} className={`project-group${isActive ? " active" : ""}${collapsed ? " collapsed" : ""}`} data-workspace-id={ws?.id ?? ""}>
 							<div
 								className={`project-head${deleteArmed ? " deleting" : ""}`}
-								title={ws ? `${ws.name}\n${ws.kind === "ssh" ? "远程 SSH 项目" : "本地项目"} · ${ws.path}\n点击项目名或左侧图标${collapsed ? "展开" : "折叠"}对话 · 右键可设为当前项目或重命名` : "已移除项目下的对话"}
+								title={ws ? t("sidebar.projectTitleKind", { name: ws.name, kind: ws.kind === "ssh" ? t("sidebar.kindSshProject") : t("sidebar.kindLocalProject"), path: ws.path, action: collapsed ? t("sidebar.expandAction") : t("sidebar.collapseAction") }) : t("sidebar.removedProjectConvs")}
 								onMouseLeave={() => setConfirmDel((key) => (key === projectKey ? null : key))}
 								onContextMenu={(e) => {
 									if (!ws) return;
@@ -722,9 +725,9 @@ export function Sidebar({
 									<button
 										type="button"
 										className="sidebar-ico-btn proj-ico-btn"
-										data-tip={collapsed ? "展开对话" : "折叠对话"}
+										data-tip={collapsed ? t("sidebar.expandChats") : t("sidebar.collapseChats")}
 										data-tip-align="end"
-										aria-label={`${collapsed ? "展开" : "折叠"}项目「${ws.name}」的对话`}
+										aria-label={t("sidebar.projectConvAria", { action: collapsed ? t("sidebar.expand") : t("sidebar.collapse"), name: ws.name })}
 										aria-expanded={!collapsed}
 										onClick={(e) => {
 											e.stopPropagation();
@@ -748,7 +751,7 @@ export function Sidebar({
 										className="proj-rename-input"
 										value={workspaceNameDraft}
 										autoFocus
-										aria-label="重命名项目"
+										aria-label={t("sidebar.renameProject")}
 										onChange={(e) => setWorkspaceNameDraft(e.target.value)}
 										onBlur={commitWorkspaceRename}
 										onClick={(e) => e.stopPropagation()}
@@ -768,7 +771,7 @@ export function Sidebar({
 											<button
 												type="button"
 												className="proj-name proj-name-btn"
-												title={`${collapsed ? "展开" : "折叠"}对话`}
+												title={collapsed ? t("sidebar.expandChats") : t("sidebar.collapseChats")}
 												aria-expanded={!collapsed}
 												onClick={(e) => {
 													e.stopPropagation();
@@ -782,7 +785,7 @@ export function Sidebar({
 												{ws.name}
 											</button>
 										) : (
-											<span className="proj-name">其他</span>
+											<span className="proj-name">{t("sidebar.other")}</span>
 										)}
 										{ws?.kind === "ssh" && <span className="badge accent">SSH</span>}
 										{collapsed && group.conversations.length > 0 && <span className="proj-count">{group.conversations.length}</span>}
@@ -793,9 +796,9 @@ export function Sidebar({
 											<button
 												type="button"
 												className="icon-btn sm proj-new-btn"
-												data-tip="新建对话"
+												data-tip={t("sidebar.newChat")}
 												data-tip-align="end"
-												aria-label={`在 ${ws.name} 新建对话`}
+												aria-label={t("sidebar.newChatInProject", { name: ws.name })}
 												onClick={(e) => {
 													e.stopPropagation();
 													setConfirmDel(null);
@@ -807,9 +810,9 @@ export function Sidebar({
 											<button
 												type="button"
 												className={`icon-btn sm proj-del-btn${deleteArmed ? " confirm" : ""}`}
-												data-tip={deleteArmed ? "确认移除" : "删除项目"}
+												data-tip={deleteArmed ? t("sidebar.confirmRemove") : t("sidebar.deleteProject")}
 												data-tip-align="end"
-												aria-label={deleteArmed ? `确认移除项目 ${ws.name}` : `删除项目 ${ws.name}`}
+												aria-label={deleteArmed ? t("sidebar.confirmRemoveProjectAria", { name: ws.name }) : t("sidebar.deleteProjectAria", { name: ws.name })}
 												onClick={(e) => {
 													e.stopPropagation();
 													if (deleteArmed) {
@@ -828,7 +831,7 @@ export function Sidebar({
 							{!collapsed && (
 								<div className="proj-convs">
 									{group.conversations.length === 0 && (
-										<div className="sidebar-empty small">{searching ? "没有匹配的对话" : "暂无历史会话"}</div>
+										<div className="sidebar-empty small">{searching ? t("sidebar.noMatchingChats") : t("sidebar.noHistoryChats")}</div>
 									)}
 									{group.conversations.map(renderConversation)}
 									{ws && !searching && group.conversations.length > 0 && hasMoreConversations?.[ws.id] !== false && onLoadMoreConversations && (
@@ -842,7 +845,7 @@ export function Sidebar({
 											}}
 										>
 											<Icon name="chevron-down" size={12} />
-											<span>{loadingMoreWorkspaceId === ws.id ? "加载中…" : "加载更多"}</span>
+											<span>{loadingMoreWorkspaceId === ws.id ? t("sidebar.loadingMore") : t("sidebar.loadMore")}</span>
 										</button>
 									)}
 								</div>
@@ -857,8 +860,8 @@ export function Sidebar({
 					<button
 						type="button"
 						className={`icon-btn sm${schedulesOpen ? " active" : ""}`}
-						data-tip="定时任务"
-						aria-label="定时任务"
+						data-tip={t("sidebar.scheduledTasks")}
+						aria-label={t("sidebar.scheduledTasks")}
 						onClick={onOpenSchedules}
 					>
 						<Icon name="clock" size={14} />
@@ -867,8 +870,8 @@ export function Sidebar({
 						<button
 							type="button"
 							className={`icon-btn sm${autoOpen ? " active" : ""}`}
-							data-tip="自动任务"
-							aria-label="自动任务"
+							data-tip={t("sidebar.autoTasks")}
+							aria-label={t("sidebar.autoTasks")}
 							onClick={onOpenAuto}
 						>
 							<Icon name="workflow" size={14} />
@@ -877,8 +880,8 @@ export function Sidebar({
 					<button
 						type="button"
 						className={`icon-btn sm archive-btn${archiveOpen ? " active" : ""}`}
-						data-tip="归档"
-						aria-label="归档"
+						data-tip={t("sidebar.archive")}
+						aria-label={t("sidebar.archive")}
 						onClick={onOpenArchive}
 					>
 						<Icon name="archive" size={14} />
@@ -887,13 +890,13 @@ export function Sidebar({
 					<button
 						type="button"
 						className={`icon-btn sm${settingsOpen ? " active" : ""}`}
-						data-tip="设置"
-						aria-label="设置"
+						data-tip={t("sidebar.settings")}
+						aria-label={t("sidebar.settings")}
 						onClick={onOpenSettings}
 					>
 						<Icon name="settings" size={14} />
 					</button>
-					<button type="button" className="icon-btn sm" data-tip="主题" aria-label="主题" onClick={onToggleTheme}>
+					<button type="button" className="icon-btn sm" data-tip={t("sidebar.theme")} aria-label={t("sidebar.theme")} onClick={onToggleTheme}>
 						<Icon name={theme === "silk-dark" ? "sun" : "moon"} size={14} />
 					</button>
 				</div>

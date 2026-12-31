@@ -3,6 +3,7 @@ export class HttpError extends Error {
 		readonly status: number,
 		message: string,
 		readonly code = "error",
+		readonly params?: Record<string, string | number>,
 	) {
 		super(message);
 		this.name = "HttpError";

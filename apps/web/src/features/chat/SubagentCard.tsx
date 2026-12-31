@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import type { SubagentRun } from "@app/protocol";
 import { Icon } from "../../components/Icon";
 import { formatDuration, shortModelName } from "../../format";
+import { t, useI18n } from "../../i18n";
 
 /** Ticking elapsed time while a subagent is running, or its final duration once finished. */
 function SubagentElapsed({ run }: { run: SubagentRun }) {
+	const { t } = useI18n();
 	const [, setTick] = useState(0);
 	const running = run.status === "running";
 	useEffect(() => {
@@ -15,14 +17,14 @@ function SubagentElapsed({ run }: { run: SubagentRun }) {
 	const ms = run.durationMs ?? (running ? Math.max(0, Date.now() - run.startedAt) : undefined);
 	if (ms === undefined) return null;
 	return (
-		<span className="tool-duration" data-tip="子代理耗时">
+		<span className="tool-duration" data-tip={t("chat.subagent.durationTip")}>
 			<Icon name="clock" size={11} /> {formatDuration(ms)}
 		</span>
 	);
 }
 
 export function subagentStatusLabel(status: SubagentRun["status"]): string {
-	return status === "running" ? "运行中" : status === "done" ? "已完成" : status === "cancelled" ? "已取消" : "失败";
+	return status === "running" ? t("chat.subagent.running") : status === "done" ? t("chat.subagent.done") : status === "cancelled" ? t("chat.subagent.cancelled") : t("chat.subagent.failed");
 }
 
 export function subagentStatusIcon(status: SubagentRun["status"]): string {
@@ -37,6 +39,7 @@ export interface SubagentCardProps {
 
 /** Rich inline card for a `spawn_subagent` call: title, live status/activity, model, steps, tokens, summary. */
 export function SubagentCard({ run, onOpen, onCancel }: SubagentCardProps) {
+	const { t } = useI18n();
 	const label = subagentStatusLabel(run.status);
 	const usage = run.usage;
 	const taskPreview = run.task.length > 360 ? `${run.task.slice(0, 360)}…` : run.task;
@@ -53,18 +56,18 @@ export function SubagentCard({ run, onOpen, onCancel }: SubagentCardProps) {
 					<Icon name={subagentStatusIcon(run.status)} size={11} className={run.status === "running" ? "spin" : undefined} />
 					{label}
 				</span>
-				{run.readOnly && <span className="badge">只读</span>}
-				{run.depth > 1 && <span className="badge accent">深度 {run.depth}</span>}
-				{run.background && <span className="badge">后台</span>}
+				{run.readOnly && <span className="badge">{t("chat.subagent.readOnly")}</span>}
+				{run.depth > 1 && <span className="badge accent">{t("chat.subagent.depthBadge", { depth: run.depth })}</span>}
+				{run.background && <span className="badge">{t("chat.subagent.background")}</span>}
 				<span className="spacer" />
 				<SubagentElapsed run={run} />
 				{onOpen && (
 					<button type="button" className="btn sm ghost" onClick={() => onOpen(run)}>
-						<Icon name="eye" size={11} /> 过程
+						<Icon name="eye" size={11} /> {t("chat.subagent.process")}
 					</button>
 				)}
 				{run.status === "running" && onCancel && (
-					<button type="button" className="icon-btn sm" data-tip="取消" aria-label="取消子代理" onClick={() => onCancel(run)}>
+					<button type="button" className="icon-btn sm" data-tip={t("chat.subagent.cancelTip")} aria-label={t("chat.subagent.cancelAria")} onClick={() => onCancel(run)}>
 						<Icon name="stop" size={11} />
 					</button>
 				)}
@@ -73,7 +76,7 @@ export function SubagentCard({ run, onOpen, onCancel }: SubagentCardProps) {
 				<span className="badge mono" title={run.model}>
 					{shortModelName(run.model)}
 				</span>
-				<span>{run.steps ?? 0} 步</span>
+				<span>{t("chat.subagent.steps", { count: run.steps ?? 0 })}</span>
 				{usage && (
 					<span>
 						tokens {usage.inputTokens}/{usage.outputTokens}
@@ -89,7 +92,7 @@ export function SubagentCard({ run, onOpen, onCancel }: SubagentCardProps) {
 				)}
 			</div>
 			<div className="subagent-task">
-				<span className="subagent-k">任务</span>
+				<span className="subagent-k">{t("chat.subagent.task")}</span>
 				<span className="subagent-task-text">{taskPreview}</span>
 			</div>
 			{run.error && (
@@ -99,7 +102,7 @@ export function SubagentCard({ run, onOpen, onCancel }: SubagentCardProps) {
 			)}
 			{run.summary && (
 				<div className="subagent-summary">
-					<div className="subagent-k">{run.status === "done" ? "结果" : "输出"}</div>
+					<div className="subagent-k">{run.status === "done" ? t("chat.subagent.result") : t("chat.subagent.output")}</div>
 					<pre>{run.summary}</pre>
 				</div>
 			)}

@@ -8,6 +8,7 @@
 | [project-outline.md](./project-outline.md) | **项目大纲**：按功能快速定位代码位置（引擎、协议、服务端模块、Web 组件、数据文件、文档） |
 | [dev-conventions.md](./dev-conventions.md) | **开发公约（临时产物卫生）**：临时测试数据、一次性脚本、隔离验证数据目录与截图该放哪（系统临时目录或 `.tmp/`）、怎么清理、哪些地方不能放 |
 | [ai-testing.md](./ai-testing.md) | **测试与 AI 自测指南**：假模型网关 + `startApp` 进程内集成测试、前端组件测试、测试分层命令与环境约束 |
+| [i18n.md](./i18n.md) | **多语言开发与维护手册（触碰 UI 文案/错误码/语言包插件时必读）**：中英同步切片规则、ICU 模板写法、MessageKey 类型安全、模块顶层禁固化 t()、动态键收窄、插件语言包规范与 CI 门禁 | 
 | [plugin-development.md](./plugin-development.md) | **插件开发手册（Omni Plugin System）**：manifest/权限/API 全签名/全流程点位/插件叠插件/内置功能热插拔/在线压缩包与 GitHub URL 安装打包/安装版路径差异/在线热改与测试 |
 | [../design/README.md](../design/README.md) | **新功能设计文档目录**：新功能动手前先把设计方案写进 `design/`，模板见该目录 README |
 

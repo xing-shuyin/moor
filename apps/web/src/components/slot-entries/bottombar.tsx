@@ -4,6 +4,7 @@ import type { SlotEntry } from "../../slots";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
 import { StatusStats } from "../StatusStats";
+import { t } from "../../i18n";
 
 export interface BottomBarSlotParams {
 	readonly wsConnected: boolean;
@@ -17,13 +18,14 @@ export interface BottomBarSlotParams {
 /** Contributions for the `bottombar` slot: merged connection/generating indicator, display mode menu and live stats.
  *  Conversation analysis and plugin entries live in the top-bar "more" menu (`topbar.menu`), not here. */
 export function bottomBarSlotEntries(params: BottomBarSlotParams): SlotEntry[] {
+	const tr = t;
 	const { wsConnected, streaming, display, onApplyDisplay, stats } = params;
 	// One indicator for connection + generating: disconnected wins, then busy, else idle-connected.
 	const state = !wsConnected
-		? { dot: "err", label: "未连接", tip: "WebSocket 未连接，正在重试" }
+		? { dot: "err", label: tr("shell.bottom.disconnected"), tip: tr("shell.bottom.disconnectedTip") }
 		: streaming
-			? { dot: "busy", label: "生成中", tip: "已连接 · 正在生成回复" }
-			: { dot: "ok", label: "已连接", tip: "WebSocket 已连接" };
+			? { dot: "busy", label: tr("shell.bottom.generating"), tip: tr("shell.bottom.connectedBusyTip") }
+			: { dot: "ok", label: tr("shell.bottom.connected"), tip: tr("shell.bottom.connectedTip") };
 	return [
 		{
 			id: "bottom.status",
@@ -46,12 +48,12 @@ export function bottomBarSlotEntries(params: BottomBarSlotParams): SlotEntry[] {
 				<Dropdown
 					className="display-mode-dropdown"
 					align="left"
-					title="模式"
+					title={tr("shell.bottom.mode")}
 					trigger={<span className="display-mode-text">{displayLabel(display)}</span>}
 				>
 					{(close) => (
 						<>
-							<div className="dropdown-label">对话模式</div>
+							<div className="dropdown-label">{tr("shell.bottom.chatMode")}</div>
 							{DISPLAY_OPTIONS.map((opt) => {
 								const active = display.mode === opt.mode && (opt.mode !== "quiet" || display.quietStyle === opt.quietStyle);
 								return (

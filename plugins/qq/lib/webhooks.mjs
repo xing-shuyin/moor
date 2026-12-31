@@ -67,7 +67,9 @@ export class WebhookDispatcher {
 		fetchImpl = globalThis.fetch,
 		getConfig = () => ({ webhookTimeoutMs: 10000, webhookRetries: 2 }),
 		log = () => {},
+		getLocale = () => "zh-CN",
 	} = {}) {
+		this.getLocale = getLocale;
 		this.persist = persist;
 		this.fetchImpl = fetchImpl;
 		this.getConfig = getConfig;
@@ -247,7 +249,7 @@ export class WebhookDispatcher {
 			id: `test_${Date.now()}`,
 			type: "TEST",
 			kind: "c2c",
-			text: "这是一条来自 Moor QQ 插件 Webhook 转发的测试消息",
+			text: translateTestMessage(this.getLocale()),
 			at: Date.now(),
 			author: { userOpenid: "test", isBot: false },
 			target: { kind: "c2c", targetKey: "c2c:test", msgId: "", userOpenid: "test" },
@@ -261,4 +263,9 @@ export class WebhookDispatcher {
 		this.stopped = true;
 		this.chains.clear();
 	}
+}
+
+import { createQqTranslator } from "./i18n.mjs";
+function translateTestMessage(locale) {
+  return createQqTranslator(locale || "zh-CN").t("qq.webhook.testMessage");
 }

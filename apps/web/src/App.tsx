@@ -9,6 +9,8 @@ import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { EMPTY_SESSION_STATS, type SessionStats } from "./features/chat/session-stats";
 import { RightFilesPanel, type FilePreviewRequest, type RightTab } from "./components/RightFilesPanel";
+import { TerminalWorkbench } from "./features/terminal/TerminalPanel";
+import { terminalRuntime } from "./features/terminal/terminal-runtime";
 import { formatPathReference } from "./format";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { SettingsModal, type SettingsSection } from "./components/SettingsModal";
@@ -41,6 +43,8 @@ import { ScmView } from "./features/scm/ScmView";
 import { AcpConversationView } from "./features/acp/AcpConversationView";
 import { AcpChatView } from "./features/acp/AcpChatView";
 import type { AcpOpenTarget } from "./features/acp/types";
+import { useI18n, getActiveLocale } from "./i18n";
+const activeLocaleRef = { get current() { return getActiveLocale(); } };
 type ToastKind = "ok" | "error" | "info";
 type FeatureModal = "git" | "schedules";
 
@@ -99,6 +103,7 @@ function writeHashRoute(target: RouteTarget | null, replace = false) {
 }
 
 export function App() {
+	const { t, locale } = useI18n();
 	const theme = useTheme();
 	const [featureModal, setFeatureModal] = useState<FeatureModal | null>(null);
 	const isMobile = useIsMobile();
@@ -194,6 +199,15 @@ export function App() {
 	const notify = useCallback((text: string, kind: ToastKind = "info") => {
 		setToast({ id: Date.now(), kind, text });
 	}, []);
+
+	useEffect(() => {
+		const onPackMissing = (ev: Event) => {
+			const fallback = (ev as CustomEvent<{ fallback?: string }>).detail?.fallback ?? activeLocaleRef.current;
+			notify(t("settings.locale.packMissingBody", { locale: fallback }), "info");
+		};
+		window.addEventListener("moor:i18n-pack-missing", onPackMissing);
+		return () => window.removeEventListener("moor:i18n-pack-missing", onPackMissing);
+	}, [notify, t]);
 
 	/** Open the settings dialog on a specific section (e.g. 模型供应商, 协作). */
 	const openSettings = useCallback((section?: SettingsSection) => {
@@ -299,7 +313,7 @@ export function App() {
 				await api.post(`/api/subagents/${run.id}/cancel`);
 				window.setTimeout(() => void refreshAllSubagents(), 300);
 			} catch (err) {
-				notify(`取消子代理失败：${errorText(err)}`, "error");
+				notify(t("shell.cancelSubagentFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[notify, refreshAllSubagents],
@@ -411,9 +425,9 @@ export function App() {
 			const active = list.filter((w) => !w.archivedAt);
 			setActiveWorkspaceId((prev) => (active.some((w) => w.id === prev) ? prev : (active[0]?.id ?? "")));
 		} catch (err) {
-			notify(`读取工作区失败：${errorText(err)}`, "error");
+			notify(t("shell.loadWorkspaceFailed", { detail: errorText(err) }), "error");
 		}
-	}, [notify]);
+	}, [locale, notify]);
 
 	// Persist the active workspace after React commits the final state (avoids stale writes from batched updates).
 	useEffect(() => {
@@ -485,7 +499,7 @@ export function App() {
 				});
 				setLoadedWorkspaces((prev) => new Set([...prev, ...targets]));
 			} catch (err) {
-				if (!silent) notify(`读取对话列表失败：${errorText(err)}`, "error");
+				if (!silent) notify(t("shell.loadConversationsFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[notify],
@@ -523,9 +537,9 @@ export function App() {
 			const list = await api.get<ConversationSummary[]>("/api/conversations?kind=all");
 			setArchiveConversations(list);
 		} catch (err) {
-			notify(`读取归档对话失败：${errorText(err)}`, "error");
+			notify(t("shell.loadArchivedConversationsFailed", { detail: errorText(err) }), "error");
 		}
-	}, [notify]);
+	}, [locale, notify]);
 
 	const markConversationDone = useCallback((id: string) => {
 		setRecentDoneIds((prev) => {
@@ -672,7 +686,7 @@ export function App() {
 				await api.patch(`/api/subagents/${id}`, { title });
 				await refreshAllSubagents();
 			} catch (err) {
-				notify(`重命名子代理失败：${errorText(err)}`, "error");
+				notify(t("shell.renameSubagentFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshAllSubagents, notify],
@@ -684,9 +698,9 @@ export function App() {
 				const copy = await api.post<SubagentRun>(`/api/subagents/${run.id}/fork`);
 				await refreshAllSubagents();
 				openSubagentView(copy);
-				notify("已分支出新的子代理对话", "ok");
+				notify(t("shell.subagentBranched"), "ok");
 			} catch (err) {
-				notify(`分支子代理失败：${errorText(err)}`, "error");
+				notify(t("shell.branchSubagentFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshAllSubagents, openSubagentView, notify],
@@ -701,9 +715,9 @@ export function App() {
 					localStorage.removeItem(storageKey("subagent"));
 				}
 				await refreshAllSubagents();
-				notify(archived ? "子代理已归档，可在「归档」中查看" : "子代理已取消归档", "ok");
+				notify(archived ? t("shell.subagentArchived") : t("shell.subagentUnarchived"), "ok");
 			} catch (err) {
-				notify(`${archived ? "归档" : "取消归档"}子代理失败：${errorText(err)}`, "error");
+				notify(t(archived ? "shell.archiveSubagentFailed" : "shell.unarchiveSubagentFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[viewedSubagentId, refreshAllSubagents, notify],
@@ -718,9 +732,9 @@ export function App() {
 					localStorage.removeItem(storageKey("subagent"));
 				}
 				await refreshAllSubagents();
-				notify("子代理已彻底删除", "info");
+				notify(t("shell.subagentDeleted"), "info");
 			} catch (err) {
-				notify(`删除子代理失败：${errorText(err)}`, "error");
+				notify(t("shell.deleteSubagentFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[viewedSubagentId, refreshAllSubagents, notify],
@@ -735,9 +749,9 @@ export function App() {
 					localStorage.removeItem(storageKey("subagent"));
 				}
 				await refreshAllSubagents();
-				notify(res.removed > 0 ? `已删除 ${res.removed} 个子代理` : "没有可删除的子代理", "info");
+				notify(res.removed > 0 ? t("shell.subagentsDeletedCount", { count: res.removed }) : t("shell.noSubagentsToDelete"), "info");
 			} catch (err) {
-				notify(`删除所有子代理失败：${errorText(err)}`, "error");
+				notify(t("shell.deleteAllSubagentsFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[viewedSubagentId, allSubagents, refreshAllSubagents, notify],
@@ -745,7 +759,7 @@ export function App() {
 
 	const createConversation = useCallback(async (permission?: ConversationPermission): Promise<Conversation> => {
 		const ws = activeWorkspaces.find((w) => w.id === activeWorkspaceId) ?? activeWorkspaces[0];
-		if (!ws) throw new Error("尚未打开工作区，请先打开一个本地或远程 SSH 项目");
+		if (!ws) throw new Error(t("shell.noWorkspaceOpen"));
 		const conv = await api.post<Conversation>("/api/conversations", {
 			workspaceId: ws.id,
 			model: activeModel,
@@ -758,7 +772,7 @@ export function App() {
 		localStorage.setItem(storageKey("conversation"), conv.id);
 		void refreshConversations();
 		return conv;
-	}, [activeWorkspaces, activeWorkspaceId, activeModel, refreshConversations]);
+	}, [locale, activeWorkspaces, activeWorkspaceId, activeModel, refreshConversations]);
 
 	const renameConversation = useCallback(
 		async (id: string, title: string) => {
@@ -766,7 +780,7 @@ export function App() {
 				await api.patch(`/api/conversations/${id}`, { title });
 				await refreshConversations();
 			} catch (err) {
-				notify(`重命名失败：${errorText(err)}`, "error");
+				notify(t("shell.renameFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshConversations, notify],
@@ -782,9 +796,9 @@ export function App() {
 				if (activeConversationIdRef.current === id || activeConversationId === id) setActiveConversationKind(null);
 				clearRecentDone(id);
 				await refreshConversations();
-				notify("对话已彻底删除", "info");
+				notify(t("shell.conversationDeleted"), "info");
 			} catch (err) {
-				notify(`删除失败：${errorText(err)}`, "error");
+				notify(t("shell.deleteFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshConversations, clearRecentDone, notify],
@@ -805,9 +819,9 @@ export function App() {
 					}
 				}
 				await refreshConversations();
-				notify(archived ? "对话已归档，可在「归档」中查看" : "对话已取消归档", "ok");
+				notify(archived ? t("shell.conversationArchived") : t("shell.conversationUnarchived"), "ok");
 			} catch (err) {
-				notify(`${archived ? "归档" : "取消归档"}失败：${errorText(err)}`, "error");
+				notify(t(archived ? "shell.archiveFailed" : "shell.unarchiveFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[activeConversationId, viewedSubagentId, allSubagents, refreshConversations, clearRecentDone, notify],
@@ -821,9 +835,9 @@ export function App() {
 				socket.subscribe(conv.id);
 				await refreshConversations();
 				selectConversation(conv.id);
-				notify(leafId ? "已从该消息分支出新对话" : "已从当前进度分叉出新对话", "ok");
+				notify(leafId ? t("shell.branchedFromMessage") : t("shell.branchedFromCurrent"), "ok");
 			} catch (err) {
-				notify(`分支失败：${errorText(err)}`, "error");
+				notify(t("shell.branchFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshConversations, selectConversation, notify],
@@ -833,16 +847,16 @@ export function App() {
 	const openFolderAsProject = useCallback(
 		async (absPath: string) => {
 			if (!activeWorkspaceId) {
-				notify("请先打开一个项目", "error");
+				notify(t("shell.openProjectFirst"), "error");
 				return;
 			}
 			try {
 				const ws = await api.post<Workspace>(`/api/workspaces/${activeWorkspaceId}/open-directory`, { path: absPath });
 				await refreshWorkspaces();
 				selectWorkspace(ws.id);
-				notify(`已以项目打开：${ws.name}`, "ok");
+				notify(t("shell.openedAsProject", { name: ws.name }), "ok");
 			} catch (err) {
-				notify(`以项目打开失败：${errorText(err)}`, "error");
+				notify(t("shell.openAsProjectFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[activeWorkspaceId, notify, refreshWorkspaces, selectWorkspace],
@@ -861,7 +875,7 @@ export function App() {
 				target.kind === "lines" && target.ranges?.length
 					? `@${target.path}#${lineRangeSuffix(target.ranges)}`
 					: formatPathReference(target.path, target.kind === "dir" ? "dir" : "file");
-			notify(`已引用到对话：${label}`, "ok");
+			notify(t("shell.referencedToChat", { label }), "ok");
 		},
 		[notify],
 	);
@@ -871,9 +885,9 @@ export function App() {
 		(targetId: string) => {
 			const target = conversations.find((c) => c.id === targetId);
 			if (!target) return;
-			const title = target.title?.trim() || "未命名对话";
+			const title = target.title?.trim() || t("shell.untitledConversation");
 			if (targetId === activeConversationId && !viewedAcp && !viewedSubagentId) {
-				notify("不能引用当前正在查看的对话", "info");
+				notify(t("shell.cannotReferenceCurrent"), "info");
 				return;
 			}
 			if (!activeConversationId || viewedAcp || viewedSubagentId) {
@@ -886,7 +900,7 @@ export function App() {
 				kind: "conversation",
 				label: title,
 			});
-			notify(`已引用对话：《${title}》`, "ok");
+			notify(t("shell.referencedConversation", { title }), "ok");
 		},
 		[conversations, activeConversationId, activeWorkspaceId, viewedAcp, viewedSubagentId, selectWorkspace, newChat, notify],
 	);
@@ -907,9 +921,9 @@ export function App() {
 			try {
 				await api.patch<Workspace>(`/api/workspaces/${id}`, { name: trimmed });
 				await refreshWorkspaces();
-				notify(`已重命名项目：${trimmed}`, "ok");
+				notify(t("shell.projectRenamed", { name: trimmed }), "ok");
 			} catch (err) {
-				notify(`重命名项目失败：${errorText(err)}`, "error");
+				notify(t("shell.renameProjectFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshWorkspaces, notify],
@@ -921,9 +935,9 @@ export function App() {
 			try {
 				await api.del(`/api/workspaces/${id}`);
 				await Promise.all([refreshWorkspaces(), refreshConversations()]);
-				notify("项目已移除（对话保留在「其他」分组）", "info");
+				notify(t("shell.projectRemoved"), "info");
 			} catch (err) {
-				notify(`移除项目失败：${errorText(err)}`, "error");
+				notify(t("shell.removeProjectFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[refreshWorkspaces, refreshConversations, notify],
@@ -949,9 +963,9 @@ export function App() {
 					}
 				}
 				await refreshWorkspaces();
-				notify(archived ? "项目已归档，可在「归档」中查看" : "项目已取消归档", "ok");
+				notify(archived ? t("shell.projectArchived") : t("shell.projectUnarchived"), "ok");
 			} catch (err) {
-				notify(`${archived ? "归档" : "取消归档"}失败：${errorText(err)}`, "error");
+				notify(t(archived ? "shell.archiveFailed" : "shell.unarchiveFailed", { detail: errorText(err) }), "error");
 			}
 		},
 		[activeConversationId, viewedSubagentId, allSubagents, refreshWorkspaces, notify],
@@ -1091,7 +1105,7 @@ export function App() {
 							localStorage.setItem(storageKey("subagent"), run.id);
 							return;
 						}
-						notify("链接中的子代理不存在或已归档", "error");
+						notify(t("shell.subagentLinkInvalid"), "error");
 						writeHashRoute(null, true);
 					}
 					if (hashRoute.type === "conversation") {
@@ -1117,7 +1131,7 @@ export function App() {
 							void refreshConversations(false, [targetConv.workspaceId]);
 							return;
 						}
-						notify("链接中的对话不存在或已归档", "error");
+						notify(t("shell.conversationLinkInvalid"), "error");
 						writeHashRoute(null, true);
 					}
 				}
@@ -1150,7 +1164,7 @@ export function App() {
 					setActiveConversationId(savedConv.id);
 				}
 			} catch (err) {
-				notify(`读取对话列表失败：${errorText(err)}`, "error");
+				notify(t("shell.loadConversationsFailed", { detail: errorText(err) }), "error");
 			}
 		})();
 		return () => {
@@ -1350,6 +1364,7 @@ export function App() {
 				conversationId: viewedSubagentId || viewedAcp || activeIsAcp ? null : activeConversationId,
 				conversationTitle: conversations.find((c) => c.id === activeConversationId)?.title,
 				onOpenAnalysis: (id, title) => setAnalysisTarget({ id, title }),
+				onOpenTerminal: () => terminalRuntime.setDockMode("floating"),
 			}),
 			...bottomBarSlotEntries({
 				wsConnected,
@@ -1378,6 +1393,7 @@ export function App() {
 			viewedAcp,
 			activeIsAcp,
 			activeConversationId,
+			locale,
 			conversations,
 		],
 	);
@@ -1392,7 +1408,7 @@ export function App() {
 			<div className={"app" + (isMobile ? " mobile-app" : "") + (mobileDrawer !== "none" ? " mobile-drawer-open" : "")}>
 				<TopBar />
 				{isMobile && mobileDrawer === "left" && (
-					<div className="mobile-drawer-scrim" aria-label="关闭侧栏" onClick={() => setMobileDrawer("none")} />
+					<div className="mobile-drawer-scrim" aria-label={t("shell.closeSidebar")} onClick={() => setMobileDrawer("none")} />
 				)}
 				<div
 					className={`layout${rightWidth !== null && !isMobile ? " right-custom" : ""}${isMobile && mobileDrawer === "right" ? " mobile-right-open" : ""}`}
@@ -1404,8 +1420,8 @@ export function App() {
 					<div className={"mobile-left-drawer-wrap" + (isMobile && mobileDrawer === "left" ? " open" : "")}>
 					{isMobile && (
 						<div className="mobile-drawer-head">
-							<span>会话与项目</span>
-							<button type="button" className="icon-btn" aria-label="关闭会话侧栏" onClick={() => setMobileDrawer("none")}>
+							<span>{t("shell.sessionsAndProjects")}</span>
+							<button type="button" className="icon-btn" aria-label={t("shell.closeSessionSidebar")} onClick={() => setMobileDrawer("none")}>
 								<Icon name="x" size={18} />
 							</button>
 						</div>
@@ -1556,8 +1572,8 @@ export function App() {
 					)}
 					{isMobile && mobileDrawer === "right" && (
 						<div className="mobile-workbench-head">
-							<span>工作台 · {rightTab === "terminal" ? "终端" : rightTab === "git" ? "Git" : "文件"}</span>
-							<button type="button" className="icon-btn" aria-label="关闭工作台" onClick={() => setMobileDrawer("none")}>
+							<span>{t("shell.workbench")} · {rightTab === "terminal" ? t("shell.tabTerminal") : rightTab === "git" ? t("shell.tabGit") : t("shell.tabFiles")}</span>
+							<button type="button" className="icon-btn" aria-label={t("shell.closeWorkbench")} onClick={() => setMobileDrawer("none")}>
 								<Icon name="x" size={18} />
 							</button>
 						</div>
@@ -1565,6 +1581,7 @@ export function App() {
 					{/* Always mounted (hidden via CSS when collapsed) so terminal tabs and processes survive. */}
 					<RightFilesPanel
 						workspace={activeWorkspace}
+						workspaces={activeWorkspaces}
 						collapsed={isMobile ? false : rightCollapsed}
 						tab={rightTab}
 						onTabChange={setRightTab}
@@ -1578,6 +1595,7 @@ export function App() {
 						onPreviewRequestConsumed={() => setFilePreviewRequest(null)}
 					/>
 				</div>
+				<TerminalWorkbench theme={theme} workspaces={activeWorkspaces} {...(activeWorkspace ? { currentWorkspaceId: activeWorkspace.id } : {})} />
 				{featureModal === "git" && (
 					<ScmView workspace={activeWorkspace} refreshKey={filesVersion} notify={notify} onClose={() => setFeatureModal(null)} />
 				)}
@@ -1690,7 +1708,7 @@ export function App() {
 					<div className={`toast ${toast.kind}`} role="status">
 						<Icon name={toast.kind === "error" ? "x" : toast.kind === "ok" ? "check" : "chat"} size={13} />
 						<span style={{ flex: 1, minWidth: 0 }}>{toast.text}</span>
-						<button type="button" className="icon-btn sm" data-tip="关闭" onClick={() => setToast(null)}>
+						<button type="button" className="icon-btn sm" data-tip={t("common.close")} onClick={() => setToast(null)}>
 							<Icon name="x" size={11} />
 						</button>
 					</div>

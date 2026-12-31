@@ -11,6 +11,7 @@ import type {
 import { api, errorText } from "../../api";
 import { Dropdown } from "../../components/Dropdown";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 import { BranchesTab } from "./BranchesTab";
 import { ChangesTab } from "./ChangesTab";
 import type { ScmContext } from "./context";
@@ -56,12 +57,12 @@ function badgeToneClass(tone: Tone): string {
 	return "badge";
 }
 
-function operationLabel(op: string): string {
-	if (op === "merge") return "正在合并 (merge)";
-	if (op === "rebase") return "正在变基 (rebase)";
-	if (op === "cherry-pick") return "正在 cherry-pick";
-	if (op === "revert") return "正在回滚 (revert)";
-	return `正在 ${op}`;
+function operationLabel(op: string, t: ReturnType<typeof useI18n>["t"]): string {
+	if (op === "merge") return t("scm.workbench.opMerge");
+	if (op === "rebase") return t("scm.workbench.opRebase");
+	if (op === "cherry-pick") return t("scm.workbench.opCherryPick");
+	if (op === "revert") return t("scm.workbench.opRevert");
+	return t("scm.workbench.opOther", { op });
 }
 
 /**
@@ -77,6 +78,7 @@ export function ScmWorkbench({
 	fullscreen = false,
 	onToggleFullscreen,
 }: ScmWorkbenchProps) {
+	const { t, locale } = useI18n();
 	const workspaceId = workspace?.id ?? "";
 	const [tab, setTabState] = useState<ScmTab>(() => {
 		try {
@@ -195,12 +197,12 @@ export function ScmWorkbench({
 				if (res && "message" in res && res.message) notify(res.message, "ok");
 				setTick((t) => t + 1);
 			} catch (err) {
-				notify(`${label}失败：${errorText(err)}`, "error");
+				notify(t("scm.workbench.actionFailed", { label, detail: errorText(err) }), "error");
 			} finally {
 				setBusy(null);
 			}
 		},
-		[notify],
+		[notify, t, locale],
 	);
 
 	const ctx: ScmContext = useMemo(
@@ -223,7 +225,7 @@ export function ScmWorkbench({
 			<div className={`scm-workbench scm-${variant}`}>
 				<div className="files-placeholder" style={{ flex: 1 }}>
 					<Icon name="git" size={24} />
-					<span>请先打开一个工作区（本地或远程 SSH 项目）</span>
+					<span>{t("scm.workbench.openWorkspaceFirst")}</span>
 				</div>
 			</div>
 		);
@@ -245,14 +247,14 @@ export function ScmWorkbench({
 						: { force: Boolean(options.force) };
 			const res = await api.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/${kind}`, body);
 			setStatus(res.status);
-			setSyncOutput(res.output || `${kind.toUpperCase()} 完成`);
+			setSyncOutput(res.output || t("scm.workbench.syncDone", { kind: kind.toUpperCase() }));
 			setTick((t) => t + 1);
 			notify(
-				kind === "fetch" ? "Fetch 完成" : kind === "pull" ? (options.rebase ? "Pull --rebase 完成" : "Pull 完成") : options.force ? "已强制推送（force-with-lease）" : "Push 完成",
+				kind === "fetch" ? t("scm.workbench.fetchDone") : kind === "pull" ? (options.rebase ? t("scm.workbench.pullRebaseDone") : t("scm.workbench.pullDone")) : options.force ? t("scm.workbench.forcePushDone") : t("scm.workbench.pushDone"),
 				"ok",
 			);
 		} catch (err) {
-			notify(`${kind.toUpperCase()} 失败：${errorText(err)}`, "error");
+			notify(t("scm.workbench.syncFailed", { kind: kind.toUpperCase(), detail: errorText(err) }), "error");
 		} finally {
 			setBusy(null);
 		}
@@ -264,11 +266,11 @@ export function ScmWorkbench({
 			.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/op/continue`, {})
 			.then((res) => {
 				setStatus(res.status);
-				setSyncOutput(res.output || "操作已推进");
+				setSyncOutput(res.output || t("scm.workbench.opProgressed"));
 				setTick((t) => t + 1);
-				notify(res.status.operation ? "仍有冲突需要解决" : "操作完成", res.status.operation ? "info" : "ok");
+				notify(res.status.operation ? t("scm.workbench.stillConflicts") : t("scm.workbench.opDone"), res.status.operation ? "info" : "ok");
 			})
-			.catch((err) => notify(`继续操作失败：${errorText(err)}`, "error"))
+			.catch((err) => notify(t("scm.workbench.continueFailed", { detail: errorText(err) }), "error"))
 			.finally(() => setBusy(null));
 	};
 
@@ -278,33 +280,33 @@ export function ScmWorkbench({
 			.post<ScmSyncResult>(`/api/workspaces/${workspaceId}/scm/op/skip`, {})
 			.then((res) => {
 				setStatus(res.status);
-				setSyncOutput(res.output || "已跳过当前提交");
+				setSyncOutput(res.output || t("scm.workbench.skippedCommit"));
 				setTick((t) => t + 1);
 			})
-			.catch((err) => notify(`跳过失败：${errorText(err)}`, "error"))
+			.catch((err) => notify(t("scm.workbench.skipFailed", { detail: errorText(err) }), "error"))
 			.finally(() => setBusy(null));
 	};
 
 	const abortOperation = () => {
 		if (!current.operation) return;
-		if (!window.confirm(`确定中止 ${current.operation} 并回到操作前的状态？`)) return;
+		if (!window.confirm(t("scm.workbench.confirmAbort", { op: current.operation }))) return;
 		setBusy("op-abort");
 		void api
 			.post<{ ok: boolean; message: string; status: ScmStatus }>(`/api/workspaces/${workspaceId}/scm/op/abort`, {})
 			.then((res) => {
 				setStatus(res.status);
 				setTick((t) => t + 1);
-				notify(res.message || "已中止操作", "ok");
+				notify(res.message || t("scm.workbench.opAborted"), "ok");
 			})
-			.catch((err) => notify(`中止失败：${errorText(err)}`, "error"))
+			.catch((err) => notify(t("scm.workbench.abortFailed", { detail: errorText(err) }), "error"))
 			.finally(() => setBusy(null));
 	};
 
 	const initRepo = () => {
-		void runAction("init", "初始化仓库", async () => {
+		void runAction("init", t("scm.workbench.initRepoLabel"), async () => {
 			const st = await api.post<ScmStatus>(`/api/workspaces/${workspaceId}/scm/init`, {});
 			setStatus(st);
-			return { message: `已初始化 Git 仓库（分支 ${st.branch || "默认分支"}）` };
+			return { message: t("scm.workbench.repoInitialized", { branch: st.branch || t("scm.workbench.defaultBranch") }) };
 		});
 	};
 
@@ -331,7 +333,7 @@ export function ScmWorkbench({
 							</button>
 							<Dropdown
 								disabled={Boolean(busy) || !current.hasCommits}
-								title="拉取方式"
+								title={t("scm.workbench.pullMethod")}
 								trigger={busy === "pull" ? "Pull…" : "Pull"}
 							>
 								{(close) => (
@@ -344,8 +346,8 @@ export function ScmWorkbench({
 												void doSync("pull");
 											}}
 										>
-											<span className="di-main">快进拉取（--ff-only）</span>
-											<span className="di-sub">有分叉时会失败，不会产生合并提交</span>
+											<span className="di-main">{t("scm.workbench.pullFfOnly")}</span>
+											<span className="di-sub">{t("scm.workbench.pullFfOnlySub")}</span>
 										</button>
 										<button
 											type="button"
@@ -355,18 +357,18 @@ export function ScmWorkbench({
 												void doSync("pull", { rebase: true });
 											}}
 										>
-											<span className="di-main">变基拉取（--rebase）</span>
-											<span className="di-sub">把本地提交重放到远端最新之上</span>
+											<span className="di-main">{t("scm.workbench.pullRebase")}</span>
+											<span className="di-sub">{t("scm.workbench.pullRebaseSub")}</span>
 										</button>
 									</>
 								)}
 							</Dropdown>
 							<Dropdown
 								disabled={Boolean(busy) || !current.hasCommits}
-								title={current.upstream ? "推送当前分支" : "发布当前分支 (push -u)"}
+								title={current.upstream ? t("scm.workbench.pushCurrent") : t("scm.workbench.publishCurrent")}
 								trigger={
 									<>
-										<Icon name="upload" size={12} /> {busy === "push" ? "Push…" : current.upstream ? "Push" : "发布分支"}
+										<Icon name="upload" size={12} /> {busy === "push" ? "Push…" : current.upstream ? "Push" : t("scm.workbench.publishBranch")}
 									</>
 								}
 							>
@@ -380,20 +382,20 @@ export function ScmWorkbench({
 												void doSync("push");
 											}}
 										>
-											<span className="di-main">{current.upstream ? "推送 (git push)" : "发布分支 (git push -u)"}</span>
+											<span className="di-main">{current.upstream ? t("scm.workbench.pushAction") : t("scm.workbench.publishAction")}</span>
 										</button>
 										<button
 											type="button"
 											className="dropdown-item"
 											onClick={() => {
 												close();
-												if (window.confirm("强制推送（--force-with-lease）？\n会覆盖远端分支，但若远端已被别人更新则会中止。")) {
+												if (window.confirm(t("scm.workbench.confirmForcePush"))) {
 													void doSync("push", { force: true });
 												}
 											}}
 										>
-											<span className="di-main danger-text">强制推送（force-with-lease）</span>
-											<span className="di-sub">远端被别人更新过时会安全失败</span>
+											<span className="di-main danger-text">{t("scm.workbench.forcePushLabel")}</span>
+											<span className="di-sub">{t("scm.workbench.forcePushSub")}</span>
 										</button>
 									</>
 								)}
@@ -401,14 +403,14 @@ export function ScmWorkbench({
 						</>
 					)}
 					<button type="button" className="btn sm git-refresh-btn" onClick={refresh}>
-						<Icon name="refresh" size={12} /> 刷新
+						<Icon name="refresh" size={12} /> {t("scm.common.refresh")}
 					</button>
 					{onToggleFullscreen && (
 						<button
 							type="button"
 							className="btn sm ghost git-fs-toggle"
-							data-tip={fullscreen ? "收起回侧栏" : "放大"}
-							aria-label={fullscreen ? "收起回侧栏" : "放大 Git 视图"}
+							data-tip={fullscreen ? t("scm.workbench.collapseToSidebar") : t("scm.workbench.enlarge")}
+							aria-label={fullscreen ? t("scm.workbench.collapseToSidebar") : t("scm.workbench.enlargeGit")}
 							onClick={onToggleFullscreen}
 						>
 							<Icon name={fullscreen ? "minimize" : "maximize"} size={12} />
@@ -419,9 +421,9 @@ export function ScmWorkbench({
 				{status && !isRepo && (
 					<div className="files-placeholder" style={{ gap: 12, padding: "40px 16px" }}>
 						<Icon name="git" size={28} />
-						<span>当前工作区还不是 Git 仓库</span>
+						<span>{t("scm.workbench.notGitRepo")}</span>
 						<button type="button" className="btn primary sm" disabled={busy === "init"} onClick={initRepo}>
-							{busy === "init" ? "初始化中…" : "初始化仓库 (git init)"}
+							{busy === "init" ? t("scm.workbench.initializing") : t("scm.workbench.initGitRepo")}
 						</button>
 					</div>
 				)}
@@ -431,18 +433,18 @@ export function ScmWorkbench({
 						<div className="scm-branch-strip git-branch-strip">
 							<span className="row" style={{ gap: 5, fontSize: 12 }}>
 								<Icon name="git" size={12} />
-								<strong className="mono">{status.detached ? "HEAD（分离）" : status.branch || "HEAD"}</strong>
+								<strong className="mono">{status.detached ? t("scm.workbench.detachedHead") : status.branch || "HEAD"}</strong>
 							</span>
 							{status.upstream ? (
 								<span className="faint" style={{ fontSize: 11 }}>
-									上游 {status.upstream}
+									{t("scm.workbench.upstreamPrefix", { upstream: status.upstream })}
 									{status.ahead > 0 ? ` · ↑${status.ahead}` : ""}
 									{status.behind > 0 ? ` · ↓${status.behind}` : ""}
-									{status.ahead === 0 && status.behind === 0 ? " · 已同步" : ""}
+									{status.ahead === 0 && status.behind === 0 ? t("scm.workbench.synced") : ""}
 								</span>
 							) : (
 								<span className="faint" style={{ fontSize: 11 }}>
-									没有上游分支
+									{t("scm.workbench.noUpstream")}
 								</span>
 							)}
 							{status.headSubject && (
@@ -458,7 +460,7 @@ export function ScmWorkbench({
 									<button
 										type="button"
 										className={`git-pr-chip ${badgeToneClass(branchBadge.tone)}`}
-										data-tip="打开该 Pull Request"
+										data-tip={t("scm.workbench.openPrTip")}
 										onClick={() => {
 											setOpenPullNumber(branchPull.number);
 											setTab("review");
@@ -471,8 +473,8 @@ export function ScmWorkbench({
 									<button
 										type="button"
 										className="btn sm ghost"
-										data-tip="在浏览器打开评审页面"
-										aria-label="在浏览器打开 PR"
+										data-tip={t("scm.workbench.openReviewInBrowser")}
+										aria-label={t("scm.workbench.openPrInBrowser")}
 										onClick={() => window.open(branchPull.url, "_blank", "noopener,noreferrer")}
 									>
 										<Icon name="external" size={12} />
@@ -482,13 +484,13 @@ export function ScmWorkbench({
 								<button
 									type="button"
 									className="btn sm"
-									data-tip="为当前分支创建 Pull Request"
+									data-tip={t("scm.workbench.createPrForBranch")}
 									onClick={() => {
 										setTab("review");
 										setOpenComposer(true);
 									}}
 								>
-									<Icon name="plus" size={11} /> 创建 PR
+									<Icon name="plus" size={11} /> {t("scm.workbench.createPrShort")}
 								</button>
 							) : null}
 						</div>
@@ -497,26 +499,26 @@ export function ScmWorkbench({
 							<div className="scm-op-banner">
 								<Icon name="alert" size={14} />
 								<div className="scm-op-text">
-									<strong>{operationLabel(status.operation)}</strong>
+									<strong>{operationLabel(status.operation, t)}</strong>
 									<span>
 										{status.conflicts.length > 0
-											? `还有 ${status.conflicts.length} 个冲突文件未解决`
+											? t("scm.workbench.conflictsRemaining", { count: status.conflicts.length })
 											: status.operation === "merge"
-												? "冲突已全部解决，点「继续」生成合并提交"
-												: "冲突已全部解决，点击「继续」推进操作"}
+												? t("scm.workbench.mergeConflictsResolved")
+												: t("scm.workbench.opConflictsResolved")}
 									</span>
 								</div>
 								<span className="spacer" />
 								<button type="button" className="btn sm primary" disabled={Boolean(busy) || status.conflicts.length > 0} onClick={continueOperation}>
-									{busy === "op-continue" ? "继续中…" : status.operation === "merge" ? "完成合并" : "继续"}
+									{busy === "op-continue" ? t("scm.workbench.continuing") : status.operation === "merge" ? t("scm.workbench.completeMerge") : t("scm.workbench.continue")}
 								</button>
 								{(status.operation === "rebase" || status.operation === "cherry-pick") && (
 									<button type="button" className="btn sm" disabled={Boolean(busy)} onClick={skipOperation}>
-										跳过此提交
+										{t("scm.workbench.skipCommit")}
 									</button>
 								)}
 								<button type="button" className="btn sm" disabled={Boolean(busy)} onClick={abortOperation}>
-									中止 {status.operation}
+									{t("scm.workbench.abortOp", { op: status.operation })}
 								</button>
 							</div>
 						)}
@@ -525,7 +527,7 @@ export function ScmWorkbench({
 							<div className="scm-sync-banner">
 								<pre>{syncOutput}</pre>
 								<button type="button" className="btn sm ghost" onClick={() => setSyncOutput(null)}>
-									关闭
+									{t("scm.common.close")}
 								</button>
 							</div>
 						)}
@@ -533,11 +535,11 @@ export function ScmWorkbench({
 						<div className="scm-tabs git-main-tabs">
 							{(
 								[
-									["changes", `更改 (${status.files.length})`],
-									["history", "历史"],
-									["branches", `分支 (${branchInfos.length})`],
-									["review", branchPull ? `评审 #${branchPull.number}` : "评审"],
-									["issues", "议题"],
+									["changes", t("scm.workbench.tabChanges", { count: status.files.length })],
+									["history", t("scm.workbench.tabHistory")],
+									["branches", t("scm.workbench.tabBranches", { count: branchInfos.length })],
+									["review", branchPull ? t("scm.workbench.tabReviewNumber", { number: branchPull.number }) : t("scm.workbench.tabReview")],
+									["issues", t("scm.workbench.tabIssues")],
 								] as const
 							).map(([key, label]) => (
 								<button key={key} type="button" className={`btn sm ${tab === key ? "primary" : "ghost"}`} onClick={() => setTab(key)}>
@@ -546,9 +548,9 @@ export function ScmWorkbench({
 							))}
 							<span className="spacer" />
 							{ghStatus && (
-								<span className={`git-gh-state ${ghStatus.available ? "on" : "off"}`} data-tip={ghStatus.available ? `已连接 ${ghStatus.repo?.nameWithOwner}` : ghStatus.reason}>
+								<span className={`git-gh-state ${ghStatus.available ? "on" : "off"}`} data-tip={ghStatus.available ? t("scm.workbench.connectedTo", { repo: ghStatus.repo?.nameWithOwner }) : ghStatus.reason}>
 									<span className="git-gh-dot" aria-hidden="true" />
-									{ghStatus.available ? `GitHub · ${ghStatus.login ?? "已连接"}` : "GitHub 未连接"}
+									{ghStatus.available ? `GitHub · ${ghStatus.login ?? t("scm.workbench.connected")}` : t("scm.workbench.githubDisconnected")}
 								</span>
 							)}
 						</div>
@@ -593,12 +595,12 @@ export function ScmWorkbench({
 
 						<div className="git-status-foot">
 							<span className="faint">
-								已暂存 {status.stagedCount ?? 0} · 未暂存 {status.unstagedCount ?? 0}
-								{status.conflictCount ? ` · 冲突 ${status.conflictCount}` : ""}
+								{t("scm.workbench.footerStaged", { staged: status.stagedCount ?? 0, unstaged: status.unstagedCount ?? 0 })}
+								{status.conflictCount ? t("scm.workbench.footerConflicts", { count: status.conflictCount }) : ""}
 							</span>
-							{status.headDate && <span className="faint">最后提交 {status.headDate}</span>}
+							{status.headDate && <span className="faint">{t("scm.workbench.lastCommit", { date: status.headDate })}</span>}
 							<span className="spacer" />
-							{workspace.kind === "local" && status.hasCommits && <span className="faint">工作区 {workspace.path}</span>}
+							{workspace.kind === "local" && status.hasCommits && <span className="faint">{t("scm.workbench.workspaceLabel", { path: workspace.path })}</span>}
 						</div>
 					</>
 				)}

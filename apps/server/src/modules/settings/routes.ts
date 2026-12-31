@@ -75,6 +75,7 @@ function toSettingsView(stored: StoredSettings, skills: SkillInfo[] = []): Setti
 		sounds: stored.sounds,
 		notifications: stored.notifications,
 		questionPopup: stored.questionPopup,
+		locale: stored.locale ?? "system",
 		acpMagpie: stored.acpMagpie,
 		shortcuts: stored.shortcuts,
 		auto: stored.auto,

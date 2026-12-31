@@ -1,0 +1,16 @@
+{
+	"qq.truncated": "… (remaining content omitted; view the full reply in Moor)",
+	"qq.media.image": "Image",
+	"qq.media.video": "Video",
+	"qq.media.voice": "Voice",
+	"qq.media.file": "File",
+	"qq.media.savedTo": "[{label}] Saved to: {path}{asr}",
+	"qq.media.unsaved": "[{label}{name}]{reason}{asr}",
+	"qq.media.asr": " (transcript: {text})",
+	"qq.media.reason": " ({reason})",
+	"qq.media.noAsr": "No platform voice transcription available; this plugin does not provide ASR. The audio path does not mean its content was understood—ask the user for text or use an available transcription tool.",
+	"qq.media.videoUnparsed": "Video has not been parsed; the file path does not mean visuals or audio were understood.",
+	"qq.webhook.testMessage": "This is a test message from the Moor QQ plugin webhook forwarder.",
+	"qq.config.missingCredentials": "QQ bot AppID and AppSecret are required",
+	"qq.config.locked": "Another Moor instance is already running this QQ bot (single-instance lock held); connection refused"
+}

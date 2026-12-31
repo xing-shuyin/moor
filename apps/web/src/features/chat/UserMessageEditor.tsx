@@ -17,6 +17,7 @@ import {
 	type ComposerRef,
 } from "./composer-refs";
 import { parseTextRefs, type TextRef } from "./text-refs";
+import { useI18n } from "../../i18n";
 
 function refForParsed(parsed: TextRef): ComposerRef | null {
 	if (parsed.kind === "conversation") return makeConversationRef(parsed.path.slice("conv:".length));
@@ -61,6 +62,7 @@ export interface UserMessageEditorProps {
  * tokens + removable tags, and new attachments can be added with the paperclip button or Ctrl+V paste.
  */
 export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, onCancel, onSubmit }: UserMessageEditorProps) {
+	const { t } = useI18n();
 	const editorRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [refs, setRefs] = useState<ComposerRef[]>(() => refsFromText(initialText));
@@ -179,7 +181,7 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 							<button
 								type="button"
 								className="ref-tag-main"
-								data-tip={ref.kind === "file" || ref.kind === "lines" ? "预览" : ref.kind === "dir" ? "文件夹" : "引用"}
+								data-tip={ref.kind === "file" || ref.kind === "lines" ? t("chat.editor.preview") : ref.kind === "dir" ? t("chat.editor.folder") : t("chat.editor.reference")}
 								title={ref.path}
 								onClick={() => previewRef(ref)}
 							>
@@ -192,8 +194,8 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 							<button
 								type="button"
 								className="ref-tag-remove"
-								data-tip="移除"
-								aria-label="移除引用"
+								data-tip={t("chat.editor.remove")}
+								aria-label={t("chat.editor.removeRefAria")}
 								onClick={() => removeRef(ref.id)}
 							>
 								<Icon name="x" size={10} />
@@ -209,8 +211,8 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 				suppressContentEditableWarning
 				role="textbox"
 				aria-multiline="true"
-				aria-label="编辑消息"
-				data-placeholder="编辑消息…"
+				aria-label={t("chat.editor.aria")}
+				data-placeholder={t("chat.editor.placeholder")}
 				onInput={sync}
 				onBlur={() => {
 					const editor = editorRef.current;
@@ -239,8 +241,8 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 				<button
 					type="button"
 					className="icon-btn sm"
-					data-tip="添加附件"
-					aria-label="添加附件"
+					data-tip={t("chat.editor.addAttachment")}
+					aria-label={t("chat.editor.addAttachment")}
 					disabled={uploading || !onUploadFiles}
 					onClick={() => fileInputRef.current?.click()}
 				>
@@ -257,13 +259,13 @@ export function UserMessageEditor({ initialText, onPreviewFile, onUploadFiles, o
 						if (files.length > 0) void upload(files);
 					}}
 				/>
-				<span className="hint">Enter 重发 · Shift+Enter 换行 · 可点回形针或粘贴添加附件</span>
+				<span className="hint">{t("chat.editor.hint")}</span>
 				<span className="spacer" />
 				<button type="button" className="btn sm" onClick={onCancel}>
-					取消
+					{t("common.cancel")}
 				</button>
 				<button type="button" className="btn sm primary" disabled={!plainText.trim() || uploading} onClick={submit}>
-					<Icon name="send" size={11} /> 重新发送
+					<Icon name="send" size={11} /> {t("chat.editor.resend")}
 				</button>
 			</div>
 		</div>

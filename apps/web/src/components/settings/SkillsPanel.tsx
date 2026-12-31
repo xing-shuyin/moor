@@ -4,6 +4,7 @@ import { APP_DIR_NAME } from "../../app-identity";
 import { api, errorText } from "../../api";
 import { Icon } from "../Icon";
 import { estimateTokens, formatNumber, stripFrontmatter } from "./shared";
+import { useI18n } from "../../i18n";
 
 interface SkillEditorState {
 	originalName?: string;
@@ -29,6 +30,7 @@ export interface SkillsPanelProps {
 
 /** Settings → 技能: discover / enable / disable / view / edit / create / delete workspace skills. */
 export function SkillsPanel(props: SkillsPanelProps) {
+	const { t } = useI18n();
 	const { workspaceId, skills, disabledSkills, onChangeDisabled, onPersist, onReload, notify, query } = props;
 	const [editor, setEditor] = useState<SkillEditorState | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -66,11 +68,11 @@ export function SkillsPanel(props: SkillsPanelProps) {
 	const saveSkill = async () => {
 		if (!editor || !workspaceId) return;
 		if (!editor.name.trim()) {
-			setEditorError("Skill 名称不能为空");
+			setEditorError(t("settings.skills.errNameRequired"));
 			return;
 		}
 		if (!editor.content.trim()) {
-			setEditorError("Skill 内容不能为空");
+			setEditorError(t("settings.skills.errContentRequired"));
 			return;
 		}
 		setBusy(true);
@@ -85,7 +87,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 				...(editor.originalName ? { originalName: editor.originalName } : {}),
 			});
 			setEditor(null);
-			notify("Skill 已保存", "ok");
+			notify(t("settings.skills.notifySaved"), "ok");
 			await onReload();
 		} catch (err) {
 			setEditorError(errorText(err));
@@ -96,7 +98,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 
 	const deleteSkill = async (skill: SkillInfo) => {
 		if (!workspaceId) return;
-		if (!window.confirm(`删除 Skill「${skill.name}」？将删除其 SKILL.md 所在目录，操作不可恢复。`)) return;
+		if (!window.confirm(t("settings.skills.confirmDelete", { name: skill.name }))) return;
 		setBusy(true);
 		setEditorError(null);
 		try {
@@ -108,7 +110,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 				await api.patch("/api/settings", { disabledSkills: next });
 				onChangeDisabled(next);
 			}
-			notify(`已删除 Skill「${skill.name}」`, "ok");
+			notify(t("settings.skills.notifyDeleted", { name: skill.name }), "ok");
 			await onReload();
 		} catch (err) {
 			setEditorError(errorText(err));
@@ -120,49 +122,49 @@ export function SkillsPanel(props: SkillsPanelProps) {
 	let content: ReactNode;
 
 	if (!workspaceId) {
-		content = <div className="settings-empty">请先打开一个工作区（本地或远程 SSH）以管理该工作区的 Skills。</div>;
+		content = <div className="settings-empty">{t("settings.skills.needWorkspace")}</div>;
 	} else if (editor) {
 		content = (
 			<div className="settings-editor">
 				<div className="settings-editor-head">
 					<span className="settings-editor-title">
 						<Icon name={editor.isNew ? "plus" : editor.editable ? "edit" : "eye"} size={14} />
-						{editor.isNew ? "新建 Skill" : editor.editable ? `编辑 Skill · ${editor.originalName}` : `查看 Skill · ${editor.originalName}（只读）`}
+						{editor.isNew ? t("settings.skills.editorNew") : editor.editable ? t("settings.skills.editorEdit", { name: editor.originalName }) : t("settings.skills.editorView", { name: editor.originalName })}
 					</span>
 					<span className="settings-editor-hint">
-						{editor.editable ? "保存到工作区 .pi/skills/<名称>/SKILL.md" : "全局 / 只读 Skill，不能在当前工作区修改"}
+						{editor.editable ? t("settings.skills.editorHintWorkspace") : t("settings.skills.editorHintReadonly")}
 					</span>
 				</div>
 				<div className="settings-editor-body">
 					<div className="form-grid">
 						<div className="field">
-							<label>名称</label>
+							<label>{t("settings.skills.labelName")}</label>
 							<input
 								className="input"
 								value={editor.name}
 								disabled={!editor.editable}
-								placeholder="例如：code-review"
+								placeholder={t("settings.skills.placeholderName")}
 								onChange={(e) => setEditor({ ...editor, name: e.target.value })}
 							/>
 						</div>
 						<div className="field">
-							<label>描述（写入 frontmatter，并展示在提示词的 available_skills 中）</label>
+							<label>{t("settings.skills.labelDesc")}</label>
 							<input
 								className="input"
 								value={editor.description}
 								disabled={!editor.editable}
-								placeholder="一句话说明这个 Skill 做什么、何时使用"
+								placeholder={t("settings.skills.placeholderDesc")}
 								onChange={(e) => setEditor({ ...editor, description: e.target.value })}
 							/>
 						</div>
 						<div className="field span-2">
-							<label>内容（SKILL.md 正文，不含 frontmatter）</label>
+							<label>{t("settings.skills.labelContent")}</label>
 							<textarea
 								className="input mono"
 								style={{ minHeight: 220, fontSize: 12 }}
 								value={editor.content}
 								readOnly={!editor.editable}
-								placeholder="# 使用说明&#10;&#10;..."
+								placeholder={t("settings.skills.placeholderContent")}
 								spellCheck={false}
 								onChange={(e) => setEditor({ ...editor, content: e.target.value })}
 							/>
@@ -175,15 +177,15 @@ export function SkillsPanel(props: SkillsPanelProps) {
 					)}
 					<div className="row" style={{ gap: 8 }}>
 						<span className="faint" style={{ fontSize: 11.5 }}>
-							{editor.editable ? "Skill 文件写入工作区（SSH 项目写入远端工作区），立即生效。" : "全局 Skill 位于用户主目录，仅可查看。"}
+							{editor.editable ? t("settings.skills.editorFootnoteEditable") : t("settings.skills.editorFootnoteReadonly")}
 						</span>
 						<span className="spacer" />
 						<button type="button" className="btn sm" onClick={() => setEditor(null)}>
-							{editor.editable ? "取消" : "关闭"}
+							{editor.editable ? t("common.cancel") : t("common.close")}
 						</button>
 						{editor.editable && (
 							<button type="button" className="btn sm primary" disabled={busy} onClick={() => void saveSkill()}>
-								<Icon name="save" size={13} /> {busy ? "保存中…" : "保存 Skill"}
+								<Icon name="save" size={13} /> {busy ? t("common.saving") : t("settings.skills.saveSkill")}
 							</button>
 						)}
 					</div>
@@ -196,13 +198,13 @@ export function SkillsPanel(props: SkillsPanelProps) {
 		<div className="settings-panel skills-panel">
 			<header className="settings-main-head">
 				<div className="settings-title-wrap">
-					<h2 className="settings-title">技能</h2>
+					<h2 className="settings-title">{t("settings.skills.title")}</h2>
 					<span className="settings-tok">
-						{enabledCount}/{skills.length} 个启用
+						{t("settings.skills.enabledCount", { enabled: enabledCount, total: skills.length })}
 					</span>
 					<span
 						className="settings-help"
-						data-tip="停用的 Skill 只是不进入提示词的 <available_skills>；`skill` 工具和 /技能名 斜杠命令仍可调用它。工作区内的 Skill 可在此新建、编辑、删除，全局 Skill 只读。"
+						data-tip={t("settings.skills.helpTip")}
 						tabIndex={0}
 					>
 						<Icon name="help" size={14} />
@@ -214,28 +216,28 @@ export function SkillsPanel(props: SkillsPanelProps) {
 							<button
 								type="button"
 								className="btn sm"
-								data-tip="停用所有 Skill"
+								data-tip={t("settings.skills.tipDisableAll")}
 								disabled={enabledCount === 0}
 								onClick={() => onChangeDisabled(skills.map((s) => s.name))}
 							>
-								全部关闭
-							</button>
+								{t("settings.skills.disableAll")}
+								</button>
 							<button
 								type="button"
 								className="btn sm"
-								data-tip="启用所有 Skill"
+								data-tip={t("settings.skills.tipEnableAll")}
 								disabled={enabledCount === skills.length}
 								onClick={() => onChangeDisabled([])}
 							>
-								全部开启
-							</button>
+								{t("settings.skills.enableAll")}
+								</button>
 						</>
 					)}
-					<button type="button" className="icon-btn sm" data-tip="重新发现工作区与全局 Skill" data-tip-align="end" onClick={() => void onReload()}>
+					<button type="button" className="icon-btn sm" data-tip={t("settings.skills.tipReload")} data-tip-align="end" onClick={() => void onReload()}>
 						<Icon name="refresh" size={14} />
 					</button>
 					<button type="button" className="btn sm primary" disabled={!workspaceId} onClick={openNewSkill}>
-						<Icon name="plus" size={12} /> 新建 Skill
+						<Icon name="plus" size={12} /> {t("settings.skills.editorNew")}
 					</button>
 				</div>
 			</header>
@@ -243,8 +245,8 @@ export function SkillsPanel(props: SkillsPanelProps) {
 			{content}
 
 			{editor && <div className="settings-group-head" style={{ marginTop: 6 }}>
-				<span className="settings-group-title">已发现的 Skills</span>
-				<span className="settings-group-meta">{skills.length} 个 · {enabledCount} 个启用</span>
+				<span className="settings-group-title">{t("settings.skills.discoveredTitle")}</span>
+				<span className="settings-group-meta">{t("settings.skills.discoveredMeta", { total: skills.length, enabled: enabledCount })}</span>
 			</div>}
 
 			{editorError && !editor && (
@@ -254,12 +256,12 @@ export function SkillsPanel(props: SkillsPanelProps) {
 			)}
 
 			{workspaceId && visibleSkills.length === 0 && !editor && skills.length > 0 && (
-				<div className="settings-empty">没有匹配「{query.trim()}」的 Skill。</div>
+				<div className="settings-empty">{t("settings.skills.noMatch", { query: query.trim() })}</div>
 			)}
 
 			{workspaceId && skills.length === 0 && !editor && (
 				<div className="settings-empty">
-					当前工作区还没有 Skill。点击「新建 Skill」会在 <span className="mono">.pi/skills/&lt;名称&gt;/SKILL.md</span> 创建一个。
+					{t("settings.skills.emptyBefore")}<span className="mono">{t("settings.skills.skillFilePathTemplate")}</span>{t("settings.skills.emptyAfter")}
 				</div>
 			)}
 
@@ -272,7 +274,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 								<button
 									type="button"
 									className={`row-check as-btn${enabled ? " on" : " off"}`}
-									data-tip={enabled ? "点击停用该 Skill" : "点击启用该 Skill"}
+									data-tip={enabled ? t("settings.skills.tipDisableSkill") : t("settings.skills.tipEnableSkill")}
 									onClick={() => toggleSkill(skill.name)}
 								>
 									<Icon name={enabled ? "check" : "minus"} size={13} />
@@ -281,11 +283,11 @@ export function SkillsPanel(props: SkillsPanelProps) {
 									<div className="row-title-line">
 										<span className="row-title">{skill.name}</span>
 										<span className={`badge ${skill.source === "global" ? "blue" : "accent"}`}>
-											{skill.source === "global" ? "全局" : skill.source === "remote" ? "远程项目" : "项目"}
+											{skill.source === "global" ? t("settings.skills.sourceGlobal") : skill.source === "remote" ? t("settings.skills.sourceRemote") : t("settings.skills.sourceProject")}
 										</span>
-										{skill.editable && <span className="badge green">可编辑</span>}
-										{!enabled && <span className="row-mod off">已停用</span>}
-										<span className="row-desc">{skill.description || "（无描述）"}</span>
+										{skill.editable && <span className="badge green">{t("settings.skills.editableBadge")}</span>}
+										{!enabled && <span className="row-mod off">{t("settings.tools.disabled")}</span>}
+										<span className="row-desc">{skill.description || t("settings.skills.noDesc")}</span>
 									</div>
 									<div className="row-sub mono" data-tip={skill.filePath}>
 										{skill.filePath}
@@ -296,7 +298,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 									<button
 										type="button"
 										className="icon-btn sm"
-										data-tip={skill.editable ? "查看 / 编辑 SKILL.md" : "查看 SKILL.md（只读）"}
+										data-tip={skill.editable ? t("settings.skills.tipEdit") : t("settings.skills.tipViewReadonly")}
 										data-tip-align="end"
 										onClick={() => openSkillEditor(skill)}
 									>
@@ -306,7 +308,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 										<button
 											type="button"
 											className="icon-btn sm"
-											data-tip="删除该 Skill"
+											data-tip={t("settings.skills.tipDelete")}
 											data-tip-align="end"
 											disabled={busy}
 											onClick={() => void deleteSkill(skill)}
@@ -322,9 +324,9 @@ export function SkillsPanel(props: SkillsPanelProps) {
 			)}
 
 			<div className="settings-note">
-				发现位置：项目内 <span className="mono">.pi/skills</span>、<span className="mono">.agents/skills</span>、<span className="mono">.claude/skills</span>、
-				<span className="mono">.cursor/skills</span>、<span className="mono">{APP_DIR_NAME}/skills</span>；全局 <span className="mono">~/.pi/agent/skills</span>、
-				<span className="mono">~/{APP_DIR_NAME}/skills</span>、<span className="mono">~/.claude/skills</span>。远程 SSH 项目直接读取远端工作区里的技能目录。
+				{t("settings.skills.noteIntro")}<span className="mono">.pi/skills</span>{t("settings.skills.noteSep")}<span className="mono">.agents/skills</span>{t("settings.skills.noteSep")}<span className="mono">.claude/skills</span>{t("settings.skills.noteSep")}
+				<span className="mono">.cursor/skills</span>{t("settings.skills.noteSep")}<span className="mono">{APP_DIR_NAME}/skills</span>{t("settings.skills.noteGlobal")}<span className="mono">~/.pi/agent/skills</span>{t("settings.skills.noteSep")}
+				<span className="mono">~/{APP_DIR_NAME}/skills</span>{t("settings.skills.noteSep")}<span className="mono">~/.claude/skills</span>{t("settings.skills.noteOutro")}
 			</div>
 		</div>
 	);

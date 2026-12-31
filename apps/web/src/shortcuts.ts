@@ -1,3 +1,4 @@
+import type { MessageKey } from "./i18n";
 import {
 	SHORTCUT_ACTION_IDS,
 	formatShortcutChord,
@@ -9,6 +10,7 @@ import {
 	type ShortcutSettings,
 } from "@app/protocol";
 import { api } from "./api";
+import { t } from "./i18n";
 
 /**
  * Global keyboard shortcuts (Settings → 快捷键).
@@ -26,22 +28,44 @@ export interface ShortcutActionDefinition {
 	icon: string;
 }
 
-export const SHORTCUT_ACTIONS: readonly ShortcutActionDefinition[] = [
+const SHORTCUT_ACTION_META: readonly { id: ShortcutActionId; icon: string; labelKey: string; descKey: string }[] = [
 	{
 		id: "conversation.previousRunning",
-		group: "conversation",
-		label: "切换到上一个运行中对话",
-		description: "在正在运行的对话之间向上循环切换（包含主对话与独立 ACP 对话）。",
 		icon: "arrow-up",
+		labelKey: "shortcut.prevRunning.label",
+		descKey: "shortcut.prevRunning.desc",
 	},
 	{
 		id: "conversation.nextRunning",
-		group: "conversation",
-		label: "切换到下一个运行中对话",
-		description: "在正在运行的对话之间向下循环切换（包含主对话与独立 ACP 对话）。",
 		icon: "arrow-down",
+		labelKey: "shortcut.nextRunning.label",
+		descKey: "shortcut.nextRunning.desc",
 	},
 ];
+
+function resolveShortcutActions(): ShortcutActionDefinition[] {
+	return SHORTCUT_ACTION_META.map((meta) => ({
+		id: meta.id,
+		group: "conversation",
+		label: t((meta.labelKey) as MessageKey),
+		description: t((meta.descKey) as MessageKey),
+		icon: meta.icon,
+	}));
+}
+
+export const SHORTCUT_ACTIONS: readonly ShortcutActionDefinition[] = new Proxy([] as ShortcutActionDefinition[], {
+	get(_target, prop, receiver) {
+		const list = resolveShortcutActions();
+		const value = Reflect.get(list, prop, receiver);
+		return typeof value === "function" ? value.bind(list) : value;
+	},
+	ownKeys() {
+		return Reflect.ownKeys(resolveShortcutActions());
+	},
+	getOwnPropertyDescriptor(_target, prop) {
+		return Object.getOwnPropertyDescriptor(resolveShortcutActions(), prop) ?? { enumerable: true, configurable: true };
+	},
+});
 
 export function shortcutActionLabel(id: ShortcutActionId): string {
 	return SHORTCUT_ACTIONS.find((action) => action.id === id)?.label ?? id;
@@ -128,49 +152,49 @@ export function shortcutChordTokens(chord: string | null | undefined): string[] 
 	return tokens;
 }
 
-const RESERVED_SHORTCUTS: Record<string, string> = {
-	"Ctrl+W": "关闭标签页",
-	"Ctrl+Shift+W": "关闭窗口",
-	"Ctrl+T": "新建标签页",
-	"Ctrl+Shift+T": "重新打开标签页",
-	"Ctrl+N": "新建窗口",
-	"Ctrl+Shift+N": "新建无痕窗口",
-	"Ctrl+Tab": "切换标签页",
-	"Ctrl+Shift+Tab": "切换标签页",
-	"Ctrl+L": "聚焦地址栏",
-	"Ctrl+R": "刷新页面",
-	"Ctrl+Shift+R": "强制刷新页面",
-	"F5": "刷新页面",
-	"Shift+F5": "强制刷新页面",
-	"F11": "全屏",
-	"F12": "开发者工具",
-	"Alt+F4": "关闭窗口",
-	"Alt+Tab": "切换应用",
-	"Ctrl+Shift+I": "开发者工具",
-	"Ctrl+Shift+J": "开发者工具控制台",
-	"Ctrl+Shift+C": "开发者工具元素选择",
-	"Meta+W": "关闭标签页",
-	"Shift+Meta+W": "关闭窗口",
-	"Meta+T": "新建标签页",
-	"Meta+N": "新建窗口",
-	"Meta+L": "聚焦地址栏",
-	"Meta+R": "刷新页面",
-	"Meta+Q": "退出应用",
-	"Meta+Tab": "切换应用",
+const RESERVED_SHORTCUT_KEYS: Record<string, string> = {
+	"Ctrl+W": "shortcut.reserved.closeTab",
+	"Ctrl+Shift+W": "shortcut.reserved.closeWindow",
+	"Ctrl+T": "shortcut.reserved.newTab",
+	"Ctrl+Shift+T": "shortcut.reserved.reopenTab",
+	"Ctrl+N": "shortcut.reserved.newWindow",
+	"Ctrl+Shift+N": "shortcut.reserved.newIncognito",
+	"Ctrl+Tab": "shortcut.reserved.switchTab",
+	"Ctrl+Shift+Tab": "shortcut.reserved.switchTab",
+	"Ctrl+L": "shortcut.reserved.focusAddressBar",
+	"Ctrl+R": "shortcut.reserved.refreshPage",
+	"Ctrl+Shift+R": "shortcut.reserved.hardRefreshPage",
+	"F5": "shortcut.reserved.refreshPage",
+	"Shift+F5": "shortcut.reserved.hardRefreshPage",
+	"F11": "shortcut.reserved.fullscreen",
+	"F12": "shortcut.reserved.devtools",
+	"Alt+F4": "shortcut.reserved.closeWindow",
+	"Alt+Tab": "shortcut.reserved.switchApp",
+	"Ctrl+Shift+I": "shortcut.reserved.devtools",
+	"Ctrl+Shift+J": "shortcut.reserved.devtoolsConsole",
+	"Ctrl+Shift+C": "shortcut.reserved.devtoolsElement",
+	"Meta+W": "shortcut.reserved.closeTab",
+	"Shift+Meta+W": "shortcut.reserved.closeWindow",
+	"Meta+T": "shortcut.reserved.newTab",
+	"Meta+N": "shortcut.reserved.newWindow",
+	"Meta+L": "shortcut.reserved.focusAddressBar",
+	"Meta+R": "shortcut.reserved.refreshPage",
+	"Meta+Q": "shortcut.reserved.quitApp",
+	"Meta+Tab": "shortcut.reserved.switchApp",
 };
 
 /** Reason why a chord cannot be used as a page shortcut (browser/OS reserved), or null when it is usable. */
 export function reservedShortcutReason(chord: string): string | null {
 	const normalized = normalizeShortcutChord(chord);
 	if (!normalized) return null;
-	const reason = RESERVED_SHORTCUTS[normalized];
-	return reason ? `浏览器保留快捷键（${reason}），无法在页面中使用` : null;
+	const key = RESERVED_SHORTCUT_KEYS[normalized];
+	return key ? t("shortcut.reservedReason", { reason: t((key) as MessageKey) }) : null;
 }
 
 /** Reason why a chord is not a valid global shortcut, or null when it is valid. */
 export function shortcutChordProblem(chord: string): string | null {
 	const normalized = normalizeShortcutChord(chord);
-	if (!normalized) return "快捷键需要至少包含 Ctrl、Alt 或 Meta 修饰键（F1–F12 可单独使用）";
+	if (!normalized) return t("shortcut.invalidChord");
 	return reservedShortcutReason(normalized);
 }
 

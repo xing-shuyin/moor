@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 /** Copy text to the clipboard, falling back to a temporary textarea when the async Clipboard API is unavailable. */
 export async function copyTextDetailed(text: string): Promise<{ ok: boolean; error?: string }> {
 	let primaryError = "";
@@ -17,14 +19,17 @@ export async function copyTextDetailed(text: string): Promise<{ ok: boolean; err
 	let fallbackError = "";
 	try {
 		ok = document.execCommand("copy");
-		if (!ok) fallbackError = "浏览器返回复制失败（execCommand 返回 false）";
+		if (!ok) fallbackError = t("files.clipboard.execCommandFalse");
 	} catch (error) {
 		fallbackError = error instanceof Error ? error.message || error.name : String(error);
 	}
 	document.body.removeChild(ta);
 	if (ok) return { ok: true };
-	const reasons = [primaryError ? `Clipboard API：${primaryError}` : "", fallbackError ? `备用复制：${fallbackError}` : ""].filter(Boolean).join("；");
-	return { ok: false, error: reasons || "浏览器拒绝了剪贴板写入" };
+	const reasons = [
+		primaryError ? t("files.clipboard.primaryReason", { error: primaryError }) : "",
+		fallbackError ? t("files.clipboard.fallbackReason", { error: fallbackError }) : "",
+	].filter(Boolean).join(t("files.common.listSeparator"));
+	return { ok: false, error: reasons || t("files.clipboard.deniedWrite") };
 }
 
 export async function copyText(text: string): Promise<boolean> {

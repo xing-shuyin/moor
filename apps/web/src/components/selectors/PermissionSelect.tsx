@@ -1,6 +1,8 @@
+import type { MessageKey } from "./../../i18n";
 import type { ConversationPermission } from "@app/protocol";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
+import { t } from "../../i18n";
 
 export interface PermissionOption {
 	readonly value: ConversationPermission;
@@ -9,29 +11,33 @@ export interface PermissionOption {
 	readonly icon: string;
 }
 
-export const PERMISSION_OPTIONS: readonly PermissionOption[] = [
-	{
-		value: "full",
-		label: "完全权限",
-		hint: "可读写工作区之外的任意路径；危险命令仍受工具审批规则约束",
-		icon: "shield",
-	},
-	{
-		value: "workspace",
-		label: "工作区权限",
-		hint: "仅可访问当前工作区内的文件（默认）",
-		icon: "folder",
-	},
-	{
-		value: "readonly",
-		label: "只读权限",
-		hint: "仅使用只读工具，禁止写入文件与执行命令",
-		icon: "eye",
-	},
+const PERMISSION_OPTION_DEFS: readonly { value: ConversationPermission; labelKey: string; hintKey: string; icon: string }[] = [
+	{ value: "full", labelKey: "shell.perm.full.label", hintKey: "shell.perm.full.hint", icon: "shield" },
+	{ value: "workspace", labelKey: "shell.perm.workspace.label", hintKey: "shell.perm.workspace.hint", icon: "folder" },
+	{ value: "readonly", labelKey: "shell.perm.readonly.label", hintKey: "shell.perm.readonly.hint", icon: "eye" },
 ];
 
+function resolvePermissionOptions(): PermissionOption[] {
+	return PERMISSION_OPTION_DEFS.map((o) => ({ value: o.value, label: t((o.labelKey) as MessageKey), hint: t((o.hintKey) as MessageKey), icon: o.icon }));
+}
+
+export const PERMISSION_OPTIONS: readonly PermissionOption[] = new Proxy([] as PermissionOption[], {
+	get(_target, prop, receiver) {
+		const list = resolvePermissionOptions();
+		const value = Reflect.get(list, prop, receiver);
+		return typeof value === "function" ? value.bind(list) : value;
+	},
+	ownKeys() {
+		return Reflect.ownKeys(resolvePermissionOptions());
+	},
+	getOwnPropertyDescriptor(_target, prop) {
+		return Object.getOwnPropertyDescriptor(resolvePermissionOptions(), prop) ?? { enumerable: true, configurable: true };
+	},
+});
+
 export function permissionOption(value: ConversationPermission | null | undefined): PermissionOption {
-	return PERMISSION_OPTIONS.find((option) => option.value === value) ?? PERMISSION_OPTIONS[1]!;
+	const list = resolvePermissionOptions();
+	return list.find((option) => option.value === value) ?? list[1]!;
 }
 
 export function permissionLabel(value: ConversationPermission | null | undefined): string {
@@ -54,8 +60,9 @@ export function PermissionSelect({
 	direction = "up",
 	disabled,
 	className,
-	title = "对话权限",
+	title: titleProp,
 }: PermissionSelectProps) {
+	const title = titleProp ?? t("shell.perm.title");
 	const current = permissionOption(value);
 	return (
 		<Dropdown
@@ -72,7 +79,7 @@ export function PermissionSelect({
 		>
 			{(close) => (
 				<div className="permission-menu">
-					<div className="dropdown-label permission-menu-head">对话权限</div>
+					<div className="dropdown-label permission-menu-head">{t("shell.perm.title")}</div>
 					{PERMISSION_OPTIONS.map((option) => (
 						<button
 							key={option.value}

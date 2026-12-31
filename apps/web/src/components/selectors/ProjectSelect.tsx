@@ -2,6 +2,7 @@ import type { Workspace } from "@app/protocol";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
 import { shortPath } from "../../format";
+import { t } from "../../i18n";
 
 export interface ProjectSelectProps {
 	workspaces: readonly Workspace[];
@@ -30,16 +31,19 @@ export function ProjectSelect({
 	workspaces,
 	value,
 	onChange,
-	placeholder = "选择项目",
+	placeholder: placeholderProp,
 	emptyOption,
 	direction = "down",
 	triggerVariant = "chip",
 	disabled,
 	className,
-	tip = "项目",
+	tip: tipProp,
 	onManage,
-	manageLabel = "打开项目…",
+	manageLabel: manageLabelProp,
 }: ProjectSelectProps) {
+	const placeholder = placeholderProp ?? t("shell.project.select");
+	const tip = tipProp ?? t("shell.project.label");
+	const manageLabel = manageLabelProp ?? t("shell.project.open");
 	const current = workspaces.find((ws) => ws.id === value) ?? null;
 	const label = current ? current.name : placeholder;
 	return (
@@ -58,7 +62,7 @@ export function ProjectSelect({
 		>
 			{(close) => (
 				<>
-					<div className="dropdown-label">项目（{workspaces.length}）</div>
+					<div className="dropdown-label">{t("shell.project.listLabel", { count: workspaces.length })}</div>
 					{emptyOption && (
 						<button
 							type="button"
@@ -76,7 +80,7 @@ export function ProjectSelect({
 							)}
 						</button>
 					)}
-					{workspaces.length === 0 && <div className="selector-empty">还没有打开任何项目</div>}
+					{workspaces.length === 0 && <div className="selector-empty">{t("shell.project.noProjects")}</div>}
 					{workspaces.map((ws) => {
 						const selected = ws.id === value;
 						return (

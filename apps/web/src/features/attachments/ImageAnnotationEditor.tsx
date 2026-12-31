@@ -1,13 +1,15 @@
+import type { MessageKey } from "./../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { annotationPoint, drawImageAnnotation, type AnnotationTool, type ImageAnnotation } from "./annotations";
+import { t, useI18n } from "../../i18n";
 
-const TOOLS: readonly { id: AnnotationTool; label: string; icon: string }[] = [
-	{ id: "pen", label: "画笔", icon: "edit" },
-	{ id: "arrow", label: "箭头", icon: "arrow-up-right" },
-	{ id: "rectangle", label: "矩形", icon: "rectangle" },
-	{ id: "text", label: "文字", icon: "type" },
+const TOOLS: readonly { id: AnnotationTool; labelKey: string; icon: string }[] = [
+	{ id: "pen", labelKey: "attachment.tool.pen", icon: "edit" },
+	{ id: "arrow", labelKey: "attachment.tool.arrow", icon: "arrow-up-right" },
+	{ id: "rectangle", labelKey: "attachment.tool.rectangle", icon: "rectangle" },
+	{ id: "text", labelKey: "attachment.tool.text", icon: "type" },
 ];
 
 export interface ImageAnnotationEditorProps {
@@ -22,6 +24,7 @@ export interface ImageAnnotationEditorProps {
  * Saving exports a PNG data URL that the caller uploads back through the existing `.app/uploads/` flow.
  */
 export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: ImageAnnotationEditorProps) {
+	const { locale } = useI18n();
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const image = useRef<HTMLImageElement | null>(null);
 	const draft = useRef<ImageAnnotation | null>(null);
@@ -53,7 +56,7 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 			redraw((n) => n + 1);
 		};
 		img.onerror = () => {
-			if (alive.current) setError("图片加载失败：浏览器无法解码该图片（可能是格式不支持、文件损坏或读取被拒绝），无法标注");
+			if (alive.current) setError(t("attachment.editorLoadFailed"));
 		};
 		img.src = src;
 		return () => {
@@ -63,7 +66,7 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 			draft.current = null;
 			image.current = null;
 		};
-	}, [src]);
+	}, [src, locale]);
 
 	useEffect(() => {
 		const el = canvas.current;
@@ -104,7 +107,7 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 		try {
 			await onSave(canvas.current.toDataURL("image/png"));
 		} catch (error) {
-			if (alive.current) setError(`保存标注图片失败：${errorText(error)}`);
+			if (alive.current) setError(t("attachment.saveAnnotatedError", { error: errorText(error) }));
 		} finally {
 			if (alive.current) setSaving(false);
 		}
@@ -112,7 +115,7 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 
 	return (
 		<div className="image-annotation-editor">
-			<div className="image-annotation-toolbar" role="toolbar" aria-label="图片标注">
+			<div className="image-annotation-toolbar" role="toolbar" aria-label={t("attachment.editorToolbarAria")}>
 				{TOOLS.map((item) => (
 					<button
 						key={item.id}
@@ -123,13 +126,13 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 						onClick={() => setTool(item.id)}
 					>
 						<Icon name={item.icon} size={12} />
-						{item.label}
+						{t((item.labelKey) as MessageKey)}
 					</button>
 				))}
 				<input
 					type="color"
 					className="image-annotation-color"
-					aria-label="标注颜色"
+					aria-label={t("attachment.colorAria")}
 					value={color}
 					disabled={saving}
 					onChange={(event) => setColor(event.target.value)}
@@ -138,8 +141,8 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 					<input
 						type="text"
 						className="input image-annotation-text"
-						aria-label="标注文字"
-						placeholder="输入要标注的文字，然后点击图片放置"
+						aria-label={t("attachment.textAria")}
+						placeholder={t("attachment.textPlaceholder")}
 						value={label}
 						maxLength={280}
 						disabled={saving}
@@ -153,17 +156,17 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 					onClick={() => setMarks((items) => items.slice(0, -1))}
 				>
 					<Icon name="undo" size={12} />
-					撤销
+					{t("attachment.undo")}
 				</button>
 				<button type="button" className="btn sm" disabled={saving} onClick={onCancel}>
-					取消
+					{t("attachment.cancel")}
 				</button>
 				<button type="button" className="btn sm primary" disabled={!ready || marks.length === 0 || saving} onClick={() => void save()}>
-					{saveLabel ?? "保存标注"}
+					{saveLabel ?? t("attachment.saveAnnotation")}
 				</button>
 			</div>
 			<p className="image-annotation-hint">
-				{tool === "text" ? "先输入文字，再点击图片放置。" : "按住拖动画出标注；颜色和工具可随时切换。"}
+				{tool === "text" ? t("attachment.hintText") : t("attachment.hintDraw")}
 			</p>
 			{error && (
 				<p className="image-annotation-error" role="alert">
@@ -174,7 +177,7 @@ export function ImageAnnotationEditor({ src, onSave, onCancel, saveLabel }: Imag
 				<canvas
 					ref={canvas}
 					className="image-annotation-canvas"
-					aria-label="图片标注画布"
+					aria-label={t("attachment.canvasAria")}
 					onPointerDown={(event) => {
 						if (!ready || saving || pointer.current !== null || (event.pointerType === "mouse" && event.button !== 0)) return;
 						const start = point(event);

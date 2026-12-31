@@ -5,6 +5,7 @@ import { entryKey, foldQuiet, type MessageEntryRef, type QuietDisplayItem, type 
 import { AssistantFlow, DISABLED_ACTIONS, DISABLED_NOCOPY_ACTIONS, MessageItem } from "./MessageItem";
 import { buildCapsuleRenderItems, finalAssistantEntryIds } from "./capsule-blocks";
 import { QuietFoldRow } from "./ChatView";
+import { useI18n } from "../../i18n";
 
 export interface TranscriptStreamProps {
 	entries: readonly MessageEntry[];
@@ -24,6 +25,7 @@ export interface TranscriptStreamProps {
  * (e.g. the auto-mode session viewer).
  */
 export function TranscriptStream({ entries, display, expandedFolds, onToggleFold, onPreviewFile, className }: TranscriptStreamProps) {
+	const { t } = useI18n();
 	const entryRefs = useMemo<MessageEntryRef[]>(
 		() =>
 			entries.map((entry) => ({
@@ -96,7 +98,7 @@ export function TranscriptStream({ entries, display, expandedFolds, onToggleFold
 
 	return (
 		<div className={`transcript-stream ${className ?? ""}`}>
-			{empty ? <div className="chat-loading">（还没有消息）</div> : null}
+			{empty ? <div className="chat-loading">{t("chat.transcript.empty")}</div> : null}
 			{!empty && quietEnabled
 				? displayItems.map((item) =>
 						item.kind === "fold" ? (

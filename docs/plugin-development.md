@@ -181,6 +181,7 @@ export default {
 | `contributes.tools` | Array | `{ name, description, readOnly?, exposure?: "direct"\|"deferred" }`；`host.tools.register` 只准注册在此声明的短名 |
 | `contributes.commands` | Array | `{ name, description }`；`host.commands.registerSlash` 白名单（支持小写字母数字连字符） |
 | `contributes.slots` | Array | `{ slot, align?, title?, icon? }`；`host.slots.mount` 必须挂载已声明的 `slot` |
+| `contributes.locales` | Array | 本地化语言包贡献 `{ locale, label, dir?, priority?, host? }`（详见 §14）；`host: true` 向宿主界面贡献文案需 `i18n` 权限 |
 | `contributes.hooks` | string[] | 自省声明：计划挂载的管线点位名（方便他人阅读与管理页展示） |
 | `contributes.routes` | string[] | 自省声明：动态 HTTP 子路由 |
 | `contributes.services` | string[] | 自省声明：向跨插件服务总线提供的命名服务 |
@@ -208,6 +209,7 @@ export default {
 | `jobs` / `secrets` | `host.jobs` / `host.secrets` | — | SQLite 持久定时与后台任务 / AES-GCM 密钥与凭证代理 |
 | `blobs` / `data` | `host.blobs` / `host.data` | — | 内容寻址大文件存储 / SQLite 文档集合、查询与迁移 |
 | `policy` / `telemetry` | `host.policy` / `host.telemetry` | — | 策略审批审计与脱敏 / 指标、健康检查与诊断导出 |
+| `i18n` | `host.i18n`（内置可用） | —（`host.i18n` 前端无需权限） | 允许 `contributes.locales[].host=true` 向宿主界面贡献/覆盖语言文案（见 §14） |
 
 ---
 
@@ -575,3 +577,92 @@ HTTP 接口：
 - **边界诚实声明**：`permissions` 门面裁剪与 `nodeModules` 静态扫描是**声明式治理与供应链透明度机制**，用来拦截误用、权限漂移和未声明高风险操作；**它们不是进程级安全沙箱**，无法阻止蓄意混淆或动态 `import(variable)` 的同进程恶意代码。运行完全不可信的第三方代码仍需外部隔离环境（独立进程/容器/虚拟机）。
 
 
+
+
+## 14. 本地化与语言包插件（`contributes.locales` + `host.i18n`）
+
+Moor 内置只维护两套语言目录：`zh-CN`（简体中文，键真源）与 `en`（English）。**其它所有语言（繁体中文、日语、法语等）全部由语言包插件提供。**
+
+### 14.1 语言解析与回退规则
+
+- `settings.locale` 默认 `"system"`：前端遍历 `navigator.languages`，任一以 `zh` 开头 → `zh-CN`；否则 → `en`。系统解析**只在内置中英之间进行**，不会因为安装了日语包就自动切日语。
+- 用户显式选择的语言若对应插件语言包被停用/删除：界面立即回退系统解析出的内置语言并提示，不改设置值；重新启用后自动恢复。
+- 语言包词条按 ICU MessageFormat 格式化（支持 `{name}`、`{count, plural, ...}`、`{gender, select, ...}`、`<b>…</b>` 等标签、`Intl.NumberFormat/DateTimeFormat/ListFormat`）。
+
+### 14.2 最小纯 JSON 语言包插件
+
+语言包插件**可以完全只有 `manifest.json` 和 `locales/<locale>.json`**，无需 `server.mjs` 或 `client.mjs`（参考仓库 `plugins/moor-lang-ja/`）：
+
+```text
+moor-lang-ja/
+  manifest.json
+  locales/ja.json
+```
+
+`manifest.json`：
+```json
+{
+  "id": "moor-lang-ja",
+  "name": "Japanese Language Pack",
+  "version": "1.0.0",
+  "permissions": ["i18n"],
+  "contributes": {
+    "locales": [
+      { "locale": "ja", "label": "日本語", "dir": "ltr", "priority": 0, "host": true }
+    ]
+  }
+}
+```
+
+`locales/ja.json`（扁平字符串映射，标准 ICU 语法）：
+```json
+{
+  "common.save": "保存",
+  "common.cancel": "キャンセル",
+  "chat.send": "送信",
+  "plugin.moor-lang-ja.hello": "こんにちは！"
+}
+```
+
+- **宿主界面词条**：`host: true` 的条目可直接使用内置消息键（如 `common.save`）。必须声明 `permissions: ["i18n"]`；未声明 `i18n` 权限的语言包只能写入自身命名空间键（`plugin.<id>.*` 或 `<id>.*`），其它键在合并时会被忽略。
+- **纯插件自用文案**：`host` 省略或设为 `false`，键放在 `plugin.<id>.*` 命名空间下，通过 `host.i18n` 读取。
+- **优先级合并**：同一 `locale` 多个语言包冲突时，`priority` 大者覆盖小者；同 priority 按启用顺序，再按 `pluginId` 字典序，结果确定性可复现。冲突列表会在接口与插件信息中统计，不阻断运行。
+- **格式限制与安全**：扁平 JSON 字符串对象，单文件 ≤ 256KB，键 ≤200 字符、值 ≤20,000 字符；拒绝 `__proto__`/`prototype`/`constructor` 键与非法 ICU 语法；`plural` 必须含 `other` 分支。语言包文案按纯文本渲染，不执行 HTML/脚本。
+- **获取内置完整键清单**：
+  - HTTP：`GET /api/plugins/locales/builtin-keys`（返回 `{ locales, keys, zhCN, en }`）
+  - 源码包：`@app/i18n` 的 `zhCN` / `en`（`packages/i18n/src/locales/`）
+  - CLI 报告：`npm run i18n:report`（内置一致性校验）；`npx tsx scripts/i18n-report.mjs --pack <插件目录>`（检查某个语言包覆盖率与错误）
+- **manifest 文本本地化**：`description`、`contributes.tools[].description`、`contributes.commands[].description`、`contributes.slots[].title` 支持写 `"$t:<key>"`（例如 `"description": "$t:desc"`），引用插件自身 `locales/<locale>.json` 里的键。客户端请求 `GET /api/plugins?locale=<locale>` 或插件界面显示时自动解析；普通字符串仍按原样兼容。
+
+### 14.3 插件 API：`host.i18n`
+
+**服务端 `server.mjs`（`host.i18n` 内置可用，不依赖额外权限）**：
+- `host.i18n.resolve()`：返回当前界面语言（`settings.locale` 非 `system` 则返回它，否则按服务器环境解析到 `zh-CN` 或 `en`）。
+- `host.i18n.localeFor(req?)`：按 `settings.locale` → 请求 `headers["accept-language"]`（中文→`zh-CN`，非中文→`en`）→ 环境变量 顺序解析目标语言。发往外部渠道（QQ、Webhook 等）的文字在发送时按此语言渲染并冻结，不随之后切语言改写。
+- `host.i18n.t(key, params?, locale?)`：同步用内置目录翻译（外部渠道模板）。
+- `await host.i18n.tAsync(key, params?, locale?)`：异步读取合并目录（**插件自身语言包优先** → 宿主合并语言包 → 内置目录），推荐插件自身文案使用。
+
+**浏览器 `client.mjs`（`host.i18n` 所有插件可用，无需权限）**：
+- `host.i18n.locale` / `host.i18n.dir`：当前生效语言与文本方向（`"ltr"` / `"rtl"`）。
+- `host.i18n.t(key, params?)`：翻译插件自身 `locales/<locale>.json` 中的键（自动预取与缓存；找不到时回退 `en` 目录再回退键名）。同时若查宿主键也可通过接口/内置规则处理，插件自绘 UI 最推荐用 `plugin.<id>.*` 键。
+- `host.i18n.onChange(cb)`：语言切换（或自身词条加载完成）时回调 `cb(locale)`，用于刷新插件用原生 DOM 自绘的 UI。**务必在 `onChange` 中重新调用 `t()` 更新 DOM 文本，不要缓存初次渲染的中文/英文字符串。**
+
+示例（`client.mjs` 自绘按钮随语言热切换）：
+```js
+export default {
+  activate(host) {
+    host.slots?.mount({
+      slot: "topbar.primary", id: "greet", title: "Greet",
+      mount(el) {
+        const btn = document.createElement("button");
+        el.appendChild(btn);
+        const render = () => { btn.textContent = host.i18n.t("plugin.my-plugin.greet"); };
+        render();
+        const off = host.i18n.onChange(render);
+        return () => { off(); btn.remove(); };
+      }
+    });
+  }
+}
+```
+（纯客户端插件只想翻译自身字符串时，`onChange` 在 `locales` 中声明 locale 即可被加载；`host.i18n.t` 不要求 `i18n` 权限。）

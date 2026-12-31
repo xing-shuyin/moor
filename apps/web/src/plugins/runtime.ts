@@ -2,9 +2,11 @@ import type { ClientHost, ClientPlugin, DisposeFn, PluginManifest } from "@app/p
 import type { PluginInfo, PluginSlotName } from "@app/protocol";
 import { createElement } from "react";
 import { registerPluginSlot } from "./client-registry";
+import { createClientPluginI18n, invalidatePluginOwnCatalog } from "../i18n/plugin-i18n";
 import { PluginErrorBoundary, PluginMountHost } from "./PluginSlotHost";
 import { getPluginContextSnapshot, subscribePluginContext } from "./context";
 import { clientCommandBus, clientPipeline } from "./pipeline";
+import { t } from "../i18n";
 
 const activeOverlays = new Set<HTMLElement>();
 
@@ -170,7 +172,7 @@ export class ClientRuntime {
 			await this.cleanupRecord(rec);
 			if (this.instances.get(pluginId) === rec) this.instances.delete(pluginId);
 			const message = err instanceof Error ? err.message : String(err);
-			this.notifyFn(`插件 ${manifest.name} 加载失败：${message}`, "error");
+			this.notifyFn(t("plugins.ui.loadFailed", { name: manifest.name, message }), "error");
 			return { epoch: info.epoch, status: "error", error: message, dispose: async () => {} };
 		}
 	}
@@ -212,6 +214,7 @@ export class ClientRuntime {
 		if (rec.cleaned) return rec.cleaned;
 		rec.closed = true;
 		rec.controller.abort();
+		invalidatePluginOwnCatalog(rec.pluginId);
 		this.listeners.delete(rec.pluginId);
 		rec.cleaned = (async () => {
 			for (const d of [...rec.disposers].reverse()) {
@@ -236,6 +239,7 @@ export class ClientRuntime {
 			- readonly [K in keyof ClientHost]: ClientHost[K];
 		} = {
 			manifest,
+			i18n: createClientPluginI18n(manifest.id),
 			epoch: rec.epoch,
 			signal: rec.controller.signal,
 			effect: (fn) => {
@@ -461,10 +465,10 @@ export class ClientRuntime {
 					row.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:16px";
 					const cancel = document.createElement("button");
 					cancel.className = "btn small";
-					cancel.textContent = "取消";
+					cancel.textContent = t("plugins.ui.confirm.cancel");
 					const ok = document.createElement("button");
 					ok.className = opts.danger ? "btn small danger" : "btn small primary";
-					ok.textContent = opts.confirmText ?? "确认";
+					ok.textContent = opts.confirmText ?? t("plugins.ui.confirm.ok");
 					const container = document.createElement("div");
 					container.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10001;pointer-events:auto";
 					row.append(cancel, ok);

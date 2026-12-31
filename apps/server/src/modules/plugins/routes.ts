@@ -23,10 +23,68 @@ export function registerPluginRoutes(
 	const router: Router = express.Router();
 	router.use(requireSameOrigin);
 
-	router.get("/", async (_req, res, next) => {
+	router.get("/", async (req, res, next) => {
 		try {
 			await manager.scan();
-			res.json(manager.listInfos());
+			const localeQuery = typeof req.query.locale === "string" && req.query.locale.trim() ? req.query.locale.trim() : undefined;
+			const infos = manager.listInfos();
+			if (localeQuery) {
+				const localized = await manager.locales.localizePluginInfos(infos, localeQuery, () => localeQuery);
+				res.json(localized);
+				return;
+			}
+			res.json(infos);
+		} catch (err) {
+			next(err);
+		}
+	});
+
+	/** 可用界面语言列表（内置中英 + 已启用语言包插件贡献的语言）及语言包诊断。 */
+	router.get("/locales", async (_req, res, next) => {
+		try {
+			await manager.scan();
+			const result = await manager.locales.listAvailableLocales([
+				{ locale: "zh-CN", label: "简体中文" },
+				{ locale: "en", label: "English" },
+			]);
+			res.json(result);
+		} catch (err) {
+			next(err);
+		}
+	});
+
+	/** 内置宿主键清单与参考英文/中文模板（供语言包作者与 AI 制作语言包使用；公开只读）。 */
+	router.get("/locales/builtin-keys", async (_req, res) => {
+		const { BUILTIN_CATALOGS } = await import("@app/i18n");
+		res.json({
+			locales: ["zh-CN", "en"],
+			keys: Object.keys(BUILTIN_CATALOGS["zh-CN"]),
+			zhCN: BUILTIN_CATALOGS["zh-CN"],
+			en: BUILTIN_CATALOGS.en,
+		});
+	});
+
+	/** 宿主语言包：返回合并后的宿主界面词条（仅含具备 i18n 权限且声明 host:true 的语言包）。 */
+	router.get("/locales/:locale/host", async (req, res, next) => {
+		try {
+			const locale = String(req.params.locale ?? "");
+			const out = await manager.locales.getHostLocaleCatalog(locale);
+			res.json(out);
+		} catch (err) {
+			next(err);
+		}
+	});
+
+	/** 指定插件在某个 locale 下的自身语言包词条（供 ClientHost.i18n.t 加载）。 */
+	router.get("/:id/locales/:locale", async (req, res, next) => {
+		try {
+			const id = String(req.params.id);
+			if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(id)) {
+				res.status(400).json({ error: { code: "bad_request", message: "Invalid plugin id" } });
+				return;
+			}
+			const messages = await manager.locales.getPluginOwnCatalog(id, String(req.params.locale));
+			res.json({ locale: req.params.locale, messages });
 		} catch (err) {
 			next(err);
 		}
@@ -134,7 +192,7 @@ export function registerPluginRoutes(
 			const status = (err as { status?: number })?.status;
 			const diff = (err as { diff?: string[] })?.diff;
 			if (status === 409) {
-				res.status(409).json({ code: "PERMISSION_ESCALATION", error: err instanceof Error ? err.message : String(err), diff });
+				res.status(409).json({ code: "PERMISSION_ESCALATION", error: { code: "PERMISSION_ESCALATION", message: err instanceof Error ? err.message : String(err) }, diff });
 				return;
 			}
 			if (status === 400 || isLegacyLocalPath) {

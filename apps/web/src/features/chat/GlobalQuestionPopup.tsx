@@ -8,6 +8,7 @@ import { notifyEvent } from "../../notify";
 import { playSoundEvent } from "../../sound";
 import { ApprovalCard, QuestionCard } from "./QuestionCard";
 import { isLocalInteractionAnswer, markLocalInteractionAnswer, resolvedElsewhereNotice } from "./interaction-origin";
+import { useI18n } from "../../i18n";
 
 export interface GlobalQuestionPopupProps {
 	/** `global` = pop pending questions/approvals from other conversations as a modal in this window. */
@@ -53,6 +54,8 @@ function upsert(items: readonly InteractionView[], view: InteractionView): Inter
  * the same question is never shown twice at once.
  */
 export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversationId, conversations, notify, onJump }: GlobalQuestionPopupProps) {
+
+	const { t, locale } = useI18n();
 	const [state, setState] = useState<PendingState>(EMPTY_STATE);
 	const [titles, setTitles] = useState<Record<string, string>>({});
 	const [busyId, setBusyId] = useState<string | null>(null);
@@ -172,14 +175,14 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 				await api.post(`/api/interactions/${interaction.id}/respond`, input);
 				setState((prev) => ({ ...prev, items: prev.items.filter((item) => item.id !== interaction.id) }));
 			} catch (err) {
-				notify(`提交回答失败：${errorText(err)}`, "error");
+				notify(t("chat.qpopup.submitFailed", { detail: errorText(err) }), "error");
 				// Could be a 404 (another device answered first): re-read the truth from the server.
 				void refresh();
 			} finally {
 				setBusyId(null);
 			}
 		},
-		[busyId, notify, refresh],
+		[busyId, notify, refresh, locale],
 	);
 
 	if (!current) {
@@ -189,11 +192,11 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 			<button
 				type="button"
 				className="q-global-chip"
-				aria-label={`有 ${hiddenCount} 个待回答问卷，点击展开`}
+				aria-label={t("chat.qpopup.hiddenChipAria", { count: hiddenCount })}
 				onClick={() => setState((prev) => ({ ...prev, dismissed: new Set() }))}
 			>
 				<Icon name="help" size={12} />
-				<span>{hiddenCount} 个待回答</span>
+				<span>{t("chat.qpopup.hiddenChipText", { count: hiddenCount })}</span>
 			</button>
 		);
 	}
@@ -201,7 +204,7 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 	const submitting = busyId === current.id;
 	return (
 		<Modal
-			title={current.kind === "approval" ? "其他对话等待你的审批" : "其他对话等待你的回答"}
+			title={current.kind === "approval" ? t("chat.qpopup.approvalTitle") : t("chat.qpopup.questionTitle")}
 			meta={sourceTitle ? <span className="q-global-meta" data-tip={sourceTitle}>{sourceTitle}</span> : undefined}
 			narrow
 			onClose={() => dismiss(current.id)}
@@ -209,9 +212,9 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 			<div className="q-global-body">
 				<div className="q-global-source">
 					<Icon name="chat" size={12} />
-					<span className="q-global-source-label">来自对话</span>
+					<span className="q-global-source-label">{t("chat.qpopup.fromConversation")}</span>
 					<span className="q-global-source-title" data-tip={sourceTitle || undefined}>
-						{sourceTitle || "（正在加载对话名称…）"}
+						{sourceTitle || t("chat.qpopup.loadingTitle")}
 					</span>
 					<button
 						type="button"
@@ -221,7 +224,7 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 							onJump(current.conversationId);
 						}}
 					>
-						<Icon name="arrow-right" size={11} /> 前往对话
+						<Icon name="arrow-right" size={11} /> {t("chat.qpopup.goToConversation")}
 					</button>
 				</div>
 				{current.kind === "approval" ? (
@@ -240,7 +243,7 @@ export function GlobalQuestionPopup({ mode, inlineConversationId, chatConversati
 					/>
 				)}
 				<div className="q-global-hint hint">
-					不用跳过去也能直接回答。关闭弹窗不会取消它，问卷会继续等在该对话里；任何一端回答后，其他设备上的弹窗会自动消失。
+					{t("chat.qpopup.hint")}
 				</div>
 			</div>
 		</Modal>

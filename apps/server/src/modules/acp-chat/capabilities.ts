@@ -50,6 +50,7 @@ export function getAcpAgentCapabilities(agent: AcpAgentDescriptor, magpie: Magpi
 			requiresMagpieBind: false,
 			fallback: "restart-worker",
 			fallbackResetsSession: true,
+			noteCode: nativeHotSwitch === "listed-only" ? "nativeListedOnly" : "nativeHotSwitch",
 			note:
 				nativeHotSwitch === "listed-only"
 					? "官方模型优先通过 ACP 会话配置热切换；若模型不在当前会话可选列表中，需重启会话后生效（会开启新的 ACP 会话）。"
@@ -62,6 +63,7 @@ export function getAcpAgentCapabilities(agent: AcpAgentDescriptor, magpie: Magpi
 			requiresMagpieBind: magpieCliSupported,
 			fallback: magpieCliSupported && override?.supported !== false ? "restart-worker" : "none",
 			fallbackResetsSession: magpieCliSupported && override?.supported !== false,
+			noteCode: override && !override.supported ? "magpieAgyUnsupported" : !magpieCliSupported ? "magpieCliUnsupported" : "magpieListedOnly",
 			note:
 				override && !override.supported
 					? override.note

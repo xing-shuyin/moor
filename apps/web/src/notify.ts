@@ -1,5 +1,6 @@
 import { normalizeNotificationSettings, type NotificationSettings, type SoundEventId } from "@app/protocol";
 import { api } from "./api";
+import { t } from "./i18n";
 
 /**
  * Browser system notifications (Settings → 声音与通知).
@@ -43,16 +44,32 @@ export interface NotificationTestResult {
 	suppressed: boolean;
 }
 
-export const NOTIFY_MESSAGES: Record<SoundEventId, { title: string; body: string }> = {
-	turnEnd: { title: "对话结束", body: "对话已完成，等待你的输入。" },
-	question: { title: "需要你回答", body: "模型发起了提问，等待你的回答。" },
-	approval: { title: "等待审批", body: "有工具调用等待你的批准。" },
-	error: { title: "对话出错", body: "对话执行出现错误，请返回查看。" },
-	aborted: { title: "对话已停止", body: "对话已停止。" },
-};
+function notifyMessage(eventId: SoundEventId): { title: string; body: string } {
+	return { title: t(`notify.${eventId}.title`), body: t(`notify.${eventId}.body`) };
+}
 
-export const NOTIFY_TEST_TITLE = "App 系统通知";
-export const NOTIFY_TEST_BODY = "如果你能看到这条通知，说明系统通知已正常工作。";
+export const NOTIFY_MESSAGES: Record<SoundEventId, { title: string; body: string }> = new Proxy(
+	{} as Record<SoundEventId, { title: string; body: string }>,
+	{
+		get: (_target, prop: string | symbol) =>
+			typeof prop === "string" && ["turnEnd", "question", "approval", "error", "aborted"].includes(prop)
+				? notifyMessage(prop as SoundEventId)
+				: undefined,
+	},
+);
+
+export function notifyTestTitle(): string {
+	return t("notify.testTitle");
+}
+
+export function notifyTestBody(): string {
+	return t("notify.testBody");
+}
+
+/** Default zh-CN test notification title (sendTestNotification resolves locale dynamically via notifyTestTitle). */
+export const NOTIFY_TEST_TITLE = t("notify.testTitle");
+/** Default zh-CN test notification body (sendTestNotification resolves locale dynamically via notifyTestBody). */
+export const NOTIFY_TEST_BODY = t("notify.testBody");
 
 export const NOTIFY_IDLE_GRACE_MS = 120_000;
 
@@ -249,7 +266,7 @@ export async function sendTestNotification(): Promise<NotificationTestResult> {
 			...base,
 			permission,
 			ok: false,
-			error: blocked === "insecure" ? "当前页面不是安全上下文，请改用 127.0.0.1 或 HTTPS 打开" : "当前浏览器不支持系统通知",
+			error: blocked === "insecure" ? t("notify.error.insecure") : t("notify.error.unsupported"),
 		};
 	}
 	if (permission === "default") permission = await requestNotificationPermission();
@@ -258,10 +275,10 @@ export async function sendTestNotification(): Promise<NotificationTestResult> {
 			...base,
 			permission,
 			ok: false,
-			error: permission === "denied" ? "通知权限已被拒绝，请在浏览器站点设置中允许通知" : "未获得通知权限",
+			error: permission === "denied" ? t("notify.error.permissionDenied") : t("notify.error.permissionNotGranted"),
 		};
 	}
-	const result = await showSystemNotification(NOTIFY_TEST_TITLE, NOTIFY_TEST_BODY, true);
+	const result = await showSystemNotification(notifyTestTitle(), notifyTestBody(), true);
 	return {
 		...base,
 		permission,

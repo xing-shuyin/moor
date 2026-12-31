@@ -5,6 +5,7 @@ import { basenamePosix, formatBytes } from "../../format";
 import { ImageLightbox } from "../attachments/ImageLightbox";
 import { localFilePathFromHref } from "./file-links";
 import { currentWorkspaceId, mediaKindOfPath, workspaceMediaUrl, type MediaKind } from "./media";
+import { t, useI18n } from "../../i18n";
 
 function cleanRelPath(path: string): string {
 	return (localFilePathFromHref(path) ?? path)
@@ -12,10 +13,10 @@ function cleanRelPath(path: string): string {
 		.replace(/^(\.\.\/|\.\/)+/, "");
 }
 
-const MEDIA_LABEL: Record<MediaKind, string> = { image: "图片", video: "视频", audio: "音频" };
 const MEDIA_ICON: Record<MediaKind, string> = { image: "image", video: "play", audio: "volume" };
 
 function FileCardRow({
+
 	path,
 	workspaceId,
 	onPreviewFile,
@@ -24,6 +25,8 @@ function FileCardRow({
 	workspaceId: string | null;
 	onPreviewFile?: (path: string) => void;
 }) {
+	const { t } = useI18n();
+	const mediaLabels: Record<MediaKind, string> = { image: t("chat.file.image"), video: t("chat.file.video"), audio: t("chat.file.audio") };
 	const rel = cleanRelPath(path);
 	const name = basenamePosix(rel) || path;
 	const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
@@ -55,7 +58,7 @@ function FileCardRow({
 		}
 		try {
 			await api.post(`/api/workspaces/${encodeURIComponent(workspaceId)}/file/open-local?path=${encodeURIComponent(rel)}`);
-			setStatus("已在本机打开");
+			setStatus(t("chat.file.openedLocally"));
 			window.setTimeout(() => setStatus(null), 2000);
 		} catch {
 			if (downloadUrl) window.open(downloadUrl, "_blank", "noopener");
@@ -76,22 +79,22 @@ function FileCardRow({
 					<span className="md-media-name" title={name}>
 						{name}
 					</span>
-					<span className="md-media-sub">{status ?? (dir || MEDIA_LABEL[mediaKind])}</span>
+					<span className="md-media-sub">{status ?? (dir || mediaLabels[mediaKind])}</span>
 					<span className="md-media-size">{size !== null ? formatBytes(size) : ""}</span>
 					<div className="md-media-actions">
 						{mediaKind === "image" && onPreviewFile && (
 							<button
 								type="button"
 								className="md-file-btn icon"
-								title="在文件面板中预览"
-								aria-label="在文件面板中预览"
+								title={t("chat.file.previewInPanel")}
+								aria-label={t("chat.file.previewInPanel")}
 								onClick={() => onPreviewFile(path)}
 							>
 								<Icon name="eye" size={14} />
 							</button>
 						)}
 						{downloadUrl && (
-							<a className="md-file-btn icon" href={downloadUrl} download title="下载" aria-label="下载">
+							<a className="md-file-btn icon" href={downloadUrl} download title={t("chat.file.download")} aria-label={t("chat.file.download")}>
 								<Icon name="download" size={14} />
 							</a>
 						)}
@@ -131,20 +134,20 @@ function FileCardRow({
 				<Icon name="box" size={17} />
 			</span>
 			<span className="md-file-card-name" title={name}>{name}</span>
-			<span className={`md-file-card-sub${status ? " status" : ""}`}>{status ?? (dir || `${ext} 文件`)}</span>
+			<span className={`md-file-card-sub${status ? " status" : ""}`}>{status ?? (dir || t("chat.file.extFile", { ext }))}</span>
 			<span className="md-file-card-size">{size !== null ? formatBytes(size) : ""}</span>
 			<div className="md-file-card-actions" onClick={(e) => e.stopPropagation()}>
 				{onPreviewFile && (
-					<button type="button" className="md-file-btn icon" title="预览" aria-label="预览" onClick={() => onPreviewFile(path)}>
+					<button type="button" className="md-file-btn icon" title={t("chat.file.preview")} aria-label={t("chat.file.preview")} onClick={() => onPreviewFile(path)}>
 						<Icon name="eye" size={14} />
 					</button>
 				)}
-				<button type="button" className="md-file-btn open-local" title="在本机应用中打开" onClick={() => void openLocal()}>
+				<button type="button" className="md-file-btn open-local" title={t("chat.file.openLocalApp")} onClick={() => void openLocal()}>
 					<Icon name="folder-open" size={13} />
-					<span>本地打开</span>
+					<span>{t("chat.file.openLocally")}</span>
 				</button>
 				{downloadUrl && (
-					<a className="md-file-btn icon" href={downloadUrl} download title="下载" aria-label="下载" onClick={(e) => e.stopPropagation()}>
+					<a className="md-file-btn icon" href={downloadUrl} download title={t("chat.file.download")} aria-label={t("chat.file.download")} onClick={(e) => e.stopPropagation()}>
 						<Icon name="download" size={14} />
 					</a>
 				)}

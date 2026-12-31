@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useCallback, useEffect, useState } from "react";
 import type { MagpieModel, Schedule, ScheduleInput, ScheduleRun, ThinkingLevel, Workspace } from "@app/protocol";
 import { api, errorText } from "../../api";
@@ -5,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { ModelSelect, ProjectSelect, thinkingLabel } from "../../components/selectors";
 import { formatDateTime, formatRelativeTime } from "../../format";
+import { useI18n } from "../../i18n";
 
 export interface SchedulesViewProps {
 	workspaces: Workspace[];
@@ -30,20 +32,20 @@ interface FormState {
 	enabled: boolean;
 }
 
-const CRON_PRESETS: { label: string; cron: string }[] = [
-	{ label: "每 5 分钟", cron: "*/5 * * * *" },
-	{ label: "每小时", cron: "0 * * * *" },
-	{ label: "每天 9 点", cron: "0 9 * * *" },
-	{ label: "工作日 9 点", cron: "0 9 * * 1-5" },
-	{ label: "每周一 9 点", cron: "0 9 * * 1" },
-	{ label: "每月 1 日 9 点", cron: "0 9 1 * *" },
+const CRON_PRESETS: { labelKey: string; cron: string }[] = [
+	{ labelKey: "schedules.cron.every5Min", cron: "*/5 * * * *" },
+	{ labelKey: "schedules.cron.hourly", cron: "0 * * * *" },
+	{ labelKey: "schedules.cron.daily9", cron: "0 9 * * *" },
+	{ labelKey: "schedules.cron.weekdays9", cron: "0 9 * * 1-5" },
+	{ labelKey: "schedules.cron.weeklyMon9", cron: "0 9 * * 1" },
+	{ labelKey: "schedules.cron.monthly1st9", cron: "0 9 1 * *" },
 ];
 
-const STATUS_META: Record<string, { label: string; cls: string }> = {
-	running: { label: "运行中", cls: "blue" },
-	ok: { label: "成功", cls: "green" },
-	error: { label: "失败", cls: "red" },
-	skipped: { label: "已跳过", cls: "amber" },
+const STATUS_META: Record<string, { labelKey: string; cls: string }> = {
+	running: { labelKey: "schedules.status.running", cls: "blue" },
+	ok: { labelKey: "schedules.status.ok", cls: "green" },
+	error: { labelKey: "schedules.status.error", cls: "red" },
+	skipped: { labelKey: "schedules.status.skipped", cls: "amber" },
 };
 
 function emptyForm(workspaceId: string): FormState {
@@ -79,6 +81,7 @@ function formFromSchedule(s: Schedule): FormState {
 }
 
 export function SchedulesView({ workspaces, models, activeWorkspaceId, version, notify, onOpenConversation, onClose }: SchedulesViewProps) {
+	const { t } = useI18n();
 	const [schedules, setSchedules] = useState<Schedule[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -144,10 +147,10 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 
 	const save = async () => {
 		if (!form) return;
-		if (!form.name.trim()) return setFormError("请填写任务名称");
-		if (!form.cron.trim()) return setFormError("请填写 Cron 表达式");
-		if (!form.prompt.trim()) return setFormError("请填写要执行的提示词");
-		if (!form.workspaceId) return setFormError("请选择工作区（可先打开一个项目）");
+		if (!form.name.trim()) return setFormError(t("schedules.error.nameRequired"));
+		if (!form.cron.trim()) return setFormError(t("schedules.error.cronRequired"));
+		if (!form.prompt.trim()) return setFormError(t("schedules.error.promptRequired"));
+		if (!form.workspaceId) return setFormError(t("schedules.error.workspaceRequired"));
 		setSaving(true);
 		setFormError(null);
 		try {
@@ -166,7 +169,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 			const saved = form.id
 				? await api.patch<Schedule>(`/api/schedules/${form.id}`, body)
 				: await api.post<Schedule>("/api/schedules", body);
-			notify(form.id ? "定时任务已更新" : "定时任务已创建", "ok");
+			notify(form.id ? t("schedules.notify.updated") : t("schedules.notify.created"), "ok");
 			setSelectedId(saved.id);
 			setForm(null);
 			await loadSchedules();
@@ -183,7 +186,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 			await api.patch(`/api/schedules/${s.id}`, { enabled: !s.enabled });
 			await loadSchedules();
 		} catch (err) {
-			notify(`更新失败：${errorText(err)}`, "error");
+			notify(t("schedules.notify.updateFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setBusyId(null);
 		}
@@ -193,34 +196,34 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 		setBusyId(`run-${s.id}`);
 		try {
 			const run = await api.post<ScheduleRun>(`/api/schedules/${s.id}/run`);
-			notify(run.status === "skipped" ? "上一次运行尚未结束，本次已跳过" : `已触发「${s.name}」`, run.status === "skipped" ? "info" : "ok");
+			notify(run.status === "skipped" ? t("schedules.notify.skippedLastRunning") : t("schedules.notify.triggered", { name: s.name }), run.status === "skipped" ? "info" : "ok");
 			setTick((t) => t + 1);
 		} catch (err) {
-			notify(`执行失败：${errorText(err)}`, "error");
+			notify(t("schedules.notify.runFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setBusyId(null);
 		}
 	};
 
 	const remove = async (s: Schedule) => {
-		if (!window.confirm(`删除定时任务「${s.name}」及其运行记录？`)) return;
+		if (!window.confirm(t("schedules.confirm.delete", { name: s.name }))) return;
 		setBusyId(`del-${s.id}`);
 		try {
 			await api.del(`/api/schedules/${s.id}`);
-			notify(`已删除定时任务「${s.name}」`, "info");
+			notify(t("schedules.notify.deleted", { name: s.name }), "info");
 			if (selectedId === s.id) setSelectedId(null);
 			if (form?.id === s.id) setForm(null);
 			await loadSchedules();
 		} catch (err) {
-			notify(`删除失败：${errorText(err)}`, "error");
+			notify(t("schedules.notify.deleteFailed", { detail: errorText(err) }), "error");
 		} finally {
 			setBusyId(null);
 		}
 	};
 
-	const workspaceName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? "（已移除的工作区）";
+	const workspaceName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? t("schedules.workspace.removed");
 	const modelName = (id: string | null) => {
-		if (!id) return "默认模型";
+		if (!id) return t("schedules.model.default");
 		return models.find((m) => m.id === id)?.name ?? id;
 	};
 
@@ -228,30 +231,30 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 		<Modal
 			title={
 				<span className="row" style={{ gap: 6 }}>
-					<Icon name="clock" size={14} /> 定时任务
+					<Icon name="clock" size={14} /> {t("schedules.title")}
 				</span>
 			}
-			meta="按 Cron 计划自动发起对话 · 每次新建对话或复用同一个对话"
+			meta={t("schedules.subtitle")}
 			onClose={onClose}
 			size="lg"
 			flushBody
 			headExtra={
 				<button type="button" className="btn sm primary" style={{ marginLeft: "auto" }} onClick={startCreate}>
-					<Icon name="plus" size={12} /> 新建任务
+					<Icon name="plus" size={12} /> {t("schedules.action.newTask")}
 				</button>
 			}
 		>
 			<div className="sched-layout">
 				<div className="sched-list">
-					{loading && schedules.length === 0 && <div className="sidebar-empty">正在加载定时任务…</div>}
+					{loading && schedules.length === 0 && <div className="sidebar-empty">{t("schedules.loading")}</div>}
 					{loadError && <div className="error-banner">{loadError}</div>}
 					{!loading && !loadError && schedules.length === 0 && (
 						<div className="panel-card">
 							<div className="files-placeholder" style={{ padding: "28px 16px" }}>
 								<Icon name="clock" size={26} />
-								<span>还没有定时任务</span>
+								<span>{t("schedules.empty")}</span>
 								<button type="button" className="btn primary sm" onClick={startCreate}>
-									<Icon name="plus" size={12} /> 创建第一个定时任务
+									<Icon name="plus" size={12} /> {t("schedules.action.createFirst")}
 								</button>
 							</div>
 						</div>
@@ -271,7 +274,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 									<button
 										type="button"
 										className={`switch ${s.enabled ? "on" : ""}`}
-										title={s.enabled ? "点击停用" : "点击启用"}
+										title={s.enabled ? t("schedules.switch.disableTip") : t("schedules.switch.enableTip")}
 										disabled={busyId === `toggle-${s.id}`}
 										onClick={(e) => {
 											e.stopPropagation();
@@ -279,22 +282,22 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 										}}
 									/>
 									<span className="sched-name">{s.name}</span>
-									{meta && <span className={`badge ${meta.cls}`}>{meta.label}</span>}
+									{meta && <span className={`badge ${meta.cls}`}>{t((meta.labelKey) as MessageKey)}</span>}
 								</div>
 								<div className="sched-prompt">{s.prompt}</div>
 								<div className="sched-meta">
 									<span className="badge mono">{s.cron}</span>
 									{s.timezone && <span className="badge">{s.timezone}</span>}
 									<span className="badge">{workspaceName(s.workspaceId)}</span>
-									{s.reuseConversation && <span className="badge blue">同一对话</span>}
+									{s.reuseConversation && <span className="badge blue">{t("schedules.badge.sameConversation")}</span>}
 									<span className="badge">
 										{modelName(s.model)}
-										{s.thinkingLevel ? ` · 思考 ${thinkingLabel(s.thinkingLevel)}` : ""}
+										{s.thinkingLevel ? ` · ${t("schedules.thinkingLabel", { level: thinkingLabel(s.thinkingLevel) })}` : ""}
 									</span>
 								</div>
 								<div className="sched-meta">
-									{s.nextRunAt && s.enabled ? <span>下次运行：{formatDateTime(s.nextRunAt)}</span> : <span>{s.enabled ? "未计划下次运行" : "已停用"}</span>}
-									{s.lastRunAt && <span>上次：{formatRelativeTime(s.lastRunAt)}</span>}
+									{s.nextRunAt && s.enabled ? <span>{t("schedules.nextRun", { time: formatDateTime(s.nextRunAt) })}</span> : <span>{s.enabled ? t("schedules.notScheduled") : t("schedules.disabled")}</span>}
+									{s.lastRunAt && <span>{t("schedules.lastRun", { time: formatRelativeTime(s.lastRunAt) })}</span>}
 								</div>
 								<div className="sched-actions">
 									<button
@@ -306,7 +309,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 											void runNow(s);
 										}}
 									>
-										<Icon name="play" size={12} /> {busyId === `run-${s.id}` ? "触发中…" : "立即执行"}
+										<Icon name="play" size={12} /> {busyId === `run-${s.id}` ? t("schedules.action.triggering") : t("schedules.action.runNow")}
 									</button>
 									<button
 										type="button"
@@ -316,7 +319,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 											startEdit(s);
 										}}
 									>
-										<Icon name="edit" size={12} /> 编辑
+										<Icon name="edit" size={12} /> {t("schedules.action.edit")}
 									</button>
 									<button
 										type="button"
@@ -327,7 +330,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 											void remove(s);
 										}}
 									>
-										<Icon name="trash" size={12} /> 删除
+										<Icon name="trash" size={12} /> {t("common.delete")}
 									</button>
 								</div>
 							</div>
@@ -339,54 +342,54 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 					{form && (
 						<div className="panel-card">
 							<div className="panel-card-head">
-								<Icon name={form.id ? "edit" : "plus"} size={14} /> {form.id ? "编辑定时任务" : "新建定时任务"}
+								<Icon name={form.id ? "edit" : "plus"} size={14} /> {form.id ? t("schedules.form.editTitle") : t("schedules.form.createTitle")}
 								<span className="spacer" />
 								<button type="button" className="btn sm ghost" onClick={() => setForm(null)}>
-									取消
+									{t("common.cancel")}
 								</button>
 							</div>
 							<div className="panel-card-body">
 								<div className="form-grid">
 									<div className="field">
-										<label>任务名称</label>
-										<input className="input" placeholder="例如：每日代码巡检" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+										<label>{t("schedules.form.nameLabel")}</label>
+										<input className="input" placeholder={t("schedules.form.namePlaceholder")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
 									</div>
 									<div className="field">
-										<label>启用</label>
+										<label>{t("schedules.form.enabledLabel")}</label>
 										<label className="checkbox" style={{ height: 30 }}>
 											<input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-											保存后立即按 Cron 计划运行
+											{t("schedules.form.enabledHint")}
 										</label>
 									</div>
 									<div className="field">
-										<label>Cron 表达式（分 时 日 月 周）</label>
+										<label>{t("schedules.form.cronLabel")}</label>
 										<input className="input mono" placeholder="0 9 * * *" value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
 										<div className="cron-presets">
 											{CRON_PRESETS.map((p) => (
 												<button key={p.cron} type="button" className="btn sm" title={p.cron} onClick={() => setForm({ ...form, cron: p.cron })}>
-													{p.label}
+													{t((p.labelKey) as MessageKey)}
 												</button>
 											))}
 										</div>
 									</div>
 									<div className="field">
-										<label>时区（可选，IANA 名称，例如 Asia/Shanghai；留空使用本机时区）</label>
+										<label>{t("schedules.form.timezoneLabel")}</label>
 										<input className="input mono" placeholder="Asia/Shanghai" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
 									</div>
 									<div className="field">
-										<label>工作区</label>
+										<label>{t("schedules.form.workspaceLabel")}</label>
 										<ProjectSelect
 											workspaces={workspaces}
 											value={form.workspaceId}
 											onChange={(id) => setForm({ ...form, workspaceId: id })}
 											direction="down"
 											triggerVariant="field"
-											tip="工作区"
-											placeholder="选择工作区…"
+											tip={t("schedules.form.workspaceLabel")}
+											placeholder={t("schedules.form.workspacePlaceholder")}
 										/>
 									</div>
 									<div className="field">
-										<label>模型与思考强度</label>
+										<label>{t("schedules.form.modelThinkingLabel")}</label>
 										<ModelSelect
 											models={models}
 											value={form.model || null}
@@ -397,13 +400,13 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 											allowThinkingDefault
 											direction="down"
 											triggerVariant="field"
-											title="模型"
-											defaultLabel="默认模型"
-											placeholder="选择模型"
+											title={t("schedules.form.modelLabel")}
+											defaultLabel={t("schedules.model.default")}
+											placeholder={t("schedules.form.modelPlaceholder")}
 										/>
 									</div>
 									<div className="field">
-										<label>错过触发补跑（分钟，0 为不补跑）</label>
+										<label>{t("schedules.form.graceLabel")}</label>
 										<input
 											className="input"
 											type="number"
@@ -414,22 +417,22 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 										/>
 									</div>
 									<div className="field span-2">
-										<label>对话方式</label>
+										<label>{t("schedules.form.conversationModeLabel")}</label>
 										<label className="checkbox" style={{ height: 30 }}>
 											<input
 												type="checkbox"
 												checked={form.reuseConversation}
 												onChange={(e) => setForm({ ...form, reuseConversation: e.target.checked })}
 											/>
-											使用同一个对话运行（每次触发都追加到同一对话；关闭则每次新建对话）
+											{t("schedules.form.reuseHint")}
 										</label>
 									</div>
 									<div className="field span-2">
-										<label>提示词（每次触发时作为用户消息发送）</label>
+										<label>{t("schedules.form.promptLabel")}</label>
 										<textarea
 											className="input"
 											style={{ minHeight: 110 }}
-											placeholder="例如：检查仓库中未提交的改动，总结风险并给出修复建议。"
+											placeholder={t("schedules.form.promptPlaceholder")}
 											value={form.prompt}
 											onChange={(e) => setForm({ ...form, prompt: e.target.value })}
 										/>
@@ -444,10 +447,10 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 								<div className="row">
 									<span className="spacer" />
 									<button type="button" className="btn" onClick={() => setForm(null)}>
-										取消
+										{t("common.cancel")}
 									</button>
 									<button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
-										<Icon name="save" size={13} /> {saving ? "保存中…" : form.id ? "保存修改" : "创建任务"}
+										<Icon name="save" size={13} /> {saving ? t("common.saving") : form.id ? t("schedules.form.saveChanges") : t("schedules.form.createTask")}
 									</button>
 								</div>
 							</div>
@@ -457,30 +460,30 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 					{!form && (
 						<div className="panel-card">
 							<div className="panel-card-head">
-								<Icon name="clock" size={14} /> 运行记录
-								<span className="hint">{selected ? `「${selected.name}」最近 20 次` : "选择一个定时任务查看"}</span>
+								<Icon name="clock" size={14} /> {t("schedules.runs.title")}
+								<span className="hint">{selected ? t("schedules.runs.recentHint", { name: selected.name }) : t("schedules.runs.selectHint")}</span>
 								<span className="spacer" />
-								<button type="button" className="btn sm ghost" title="刷新" onClick={() => setTick((t) => t + 1)}>
+								<button type="button" className="btn sm ghost" title={t("schedules.runs.refreshTitle")} onClick={() => setTick((t) => t + 1)}>
 									<Icon name="refresh" size={12} />
 								</button>
 							</div>
 							<div className="panel-card-body flush">
-								{!selected && <div className="sidebar-empty">在左侧选择一个定时任务，或点击「新建任务」。</div>}
-								{runsLoading && runs.length === 0 && <div className="sidebar-empty">加载中…</div>}
-								{selected && !runsLoading && runs.length === 0 && <div className="sidebar-empty">还没有运行记录，点击「立即执行」试试。</div>}
+								{!selected && <div className="sidebar-empty">{t("schedules.runs.emptySelect")}</div>}
+								{runsLoading && runs.length === 0 && <div className="sidebar-empty">{t("common.loading")}</div>}
+								{selected && !runsLoading && runs.length === 0 && <div className="sidebar-empty">{t("schedules.runs.emptyRuns")}</div>}
 								{runs.map((run) => {
-									const meta = STATUS_META[run.status] ?? { label: run.status, cls: "" };
-									const duration = run.finishedAt ? `${((run.finishedAt - run.startedAt) / 1000).toFixed(1)}s` : "进行中";
+									const meta = STATUS_META[run.status] ? { label: t((STATUS_META[run.status]!.labelKey) as MessageKey), cls: STATUS_META[run.status]!.cls } : { label: run.status, cls: "" };
+									const duration = run.finishedAt ? `${((run.finishedAt - run.startedAt) / 1000).toFixed(1)}s` : t("schedules.runs.inProgress");
 									return (
 										<div className="run-row" key={run.id}>
 											<span className={`badge ${meta.cls}`}>{meta.label}</span>
 											<div className="run-main">
 												<div className="row wrap" style={{ gap: 6 }}>
 													<span className="mono" style={{ fontSize: 11.5 }}>{formatDateTime(run.startedAt)}</span>
-													<span className="faint" style={{ fontSize: 11 }}>耗时 {duration}</span>
+													<span className="faint" style={{ fontSize: 11 }}>{t("schedules.runs.duration", { duration })}</span>
 													{run.conversationId && (
 														<button type="button" className="btn sm" onClick={() => onOpenConversation(run.conversationId!)}>
-															<Icon name="chat" size={11} /> 查看对话
+															<Icon name="chat" size={11} /> {t("schedules.runs.viewConversation")}
 														</button>
 													)}
 												</div>
@@ -496,7 +499,7 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 					{!form && selected && (
 						<div className="panel-card">
 							<div className="panel-card-head">
-								<Icon name="file-text" size={14} /> 任务详情
+								<Icon name="file-text" size={14} /> {t("schedules.detail.title")}
 								<span className="hint">{selected.name}</span>
 							</div>
 							<div className="panel-card-body">
@@ -504,24 +507,24 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 									<span className="k">Cron</span>
 									<span className="v mono">
 										{selected.cron}
-										{selected.timezone ? ` · ${selected.timezone}` : " · 本机时区"}
+										{selected.timezone ? ` · ${selected.timezone}` : ` · ${t("schedules.detail.localTimezone")}`}
 									</span>
 								</div>
 								<div className="kv">
-									<span className="k">工作区</span>
+									<span className="k">{t("schedules.form.workspaceLabel")}</span>
 									<span className="v">{workspaceName(selected.workspaceId)}</span>
 								</div>
 								<div className="kv">
-									<span className="k">模型</span>
+									<span className="k">{t("schedules.form.modelLabel")}</span>
 									<span className="v">
 										{modelName(selected.model)}
-										{selected.thinkingLevel ? ` · 思考 ${thinkingLabel(selected.thinkingLevel)}` : ""}
+										{selected.thinkingLevel ? ` · ${t("schedules.thinkingLabel", { level: thinkingLabel(selected.thinkingLevel) })}` : ""}
 									</span>
 								</div>
 								<div className="kv">
-									<span className="k">对话方式</span>
+									<span className="k">{t("schedules.form.conversationModeLabel")}</span>
 									<span className="v">
-										{selected.reuseConversation ? "复用同一个对话" : "每次新建对话"}
+										{selected.reuseConversation ? t("schedules.detail.reuseConversation") : t("schedules.detail.newConversationEachRun")}
 										{selected.reuseConversation && selected.conversationId && (
 											<button
 												type="button"
@@ -529,13 +532,13 @@ export function SchedulesView({ workspaces, models, activeWorkspaceId, version, 
 												style={{ marginLeft: 8 }}
 												onClick={() => onOpenConversation(selected.conversationId!)}
 											>
-												<Icon name="chat" size={11} /> 查看对话
+												<Icon name="chat" size={11} /> {t("schedules.runs.viewConversation")}
 											</button>
 										)}
 									</span>
 								</div>
 								<div className="kv">
-									<span className="k">提示词</span>
+									<span className="k">{t("schedules.detail.promptLabel")}</span>
 									<span className="v pre">{selected.prompt}</span>
 								</div>
 							</div>

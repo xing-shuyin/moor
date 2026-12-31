@@ -230,3 +230,24 @@ describe("ACP Magpie model settings", () => {
 		}
 	});
 });
+
+describe("SettingsService locale preference", () => {
+	it("defaults to system when missing and persists explicit BCP-47 preferences", async () => {
+		const db = await tempDirWithSettings(undefined);
+		const service = new SettingsService(db);
+		const initial = await service.get();
+		expect(initial.locale).toBe("system");
+		expect(service.getSyncLocale()).toBe("system");
+
+		const zh = await service.update({ locale: "zh-cn" });
+		expect(zh.locale).toBe("zh-CN");
+		expect(service.getSyncLocale()).toBe("zh-CN");
+
+		const ja = await service.update({ locale: "ja" });
+		expect(ja.locale).toBe("ja");
+		expect((await service.get()).locale).toBe("ja");
+
+		const back = await service.update({ locale: "system" });
+		expect(back.locale).toBe("system");
+	});
+});

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "../../i18n";
 import { buildSplitRows } from "./diff-utils";
 
 export interface HunkDiffActions {
@@ -40,18 +41,19 @@ function SplitDiff({ text }: { text: string }) {
 
 /** Unified / split diff renderer shared by the SCM modal, the right git panel and the PR files tab. */
 export function DiffView({ text, emptyText, hunkActions }: DiffViewProps) {
+	const { t } = useI18n();
 	const [mode, setMode] = useState<"unified" | "split">("unified");
 	const canSplit = !hunkActions && text.trim().length > 0;
 	if (!text.trim()) {
-		return <div className="files-placeholder">{emptyText ?? "选择左侧文件查看差异"}</div>;
+		return <div className="files-placeholder">{emptyText ?? t("scm.changes.selectFileToView")}</div>;
 	}
 	const toggle = canSplit ? (
 		<div className="diff-mode-toggle">
 			<button type="button" className={`btn sm ${mode === "unified" ? "primary" : "ghost"}`} onClick={() => setMode("unified")}>
-				统一视图
+				{t("scm.diff.unifiedView")}
 			</button>
 			<button type="button" className={`btn sm ${mode === "split" ? "primary" : "ghost"}`} onClick={() => setMode("split")}>
-				并排对比
+				{t("scm.diff.splitView")}
 			</button>
 		</div>
 	) : null;
@@ -78,16 +80,16 @@ export function DiffView({ text, emptyText, hunkActions }: DiffViewProps) {
 								<span className="diff-hunk-btns">
 									{staged ? (
 										<button type="button" className="btn sm ghost" disabled={disabled} onClick={() => onAction(idx, "unstage")}>
-											取消暂存此块
+											{t("scm.diff.unstageThisHunk")}
 										</button>
 									) : (
 										<button type="button" className="btn sm ghost" disabled={disabled} onClick={() => onAction(idx, "stage")}>
-											暂存此块
+											{t("scm.diff.stageThisHunk")}
 										</button>
 									)}
 									{!staged && (
 										<button type="button" className="btn sm ghost danger-text" disabled={disabled} onClick={() => onAction(idx, "discard")}>
-											丢弃此块
+											{t("scm.diff.discardThisHunk")}
 										</button>
 									)}
 								</span>

@@ -1,3 +1,4 @@
+import { BUILTIN_CATALOGS, formatMessage } from "@app/i18n";
 import type {
 	PipelineAroundHandler,
 	PipelineBailHandler,
@@ -43,6 +44,8 @@ export interface FacadeDeps {
 	readonly telemetry?: import("./platform/telemetry.js").TelemetryService;
 	readonly capabilities?: import("./platform/capabilities.js").CapabilityRegistry;
 	readonly outbox?: import("./platform/outbox.js").OutboxService;
+	readonly locales?: import("./locales.js").PluginLocaleService;
+	readonly getLocalePreference?: () => string;
 }
 
 /** 常用全流程点位参考（未列出的自定义点位名同样允许挂载）。 */
@@ -74,6 +77,38 @@ export function createPluginHostFacade(
 		epoch: instance.epoch,
 		signal: instance.closedSignal,
 		effect: (fn) => instance.effect(fn),
+		i18n: {} as PluginHost["i18n"],
+	};
+
+	const prefLocale = () => deps.getLocalePreference?.() ?? "system";
+	const envBuiltin = () => /^zh/i.test(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "") ? "zh-CN" : "en";
+	host.i18n = {
+		resolve: () => {
+			const pref = prefLocale();
+			return pref !== "system" ? pref : envBuiltin();
+		},
+		localeFor: (req) => {
+			const pref = prefLocale();
+			if (pref !== "system") return pref;
+			const raw = req?.headers?.["accept-language"];
+			const accept = Array.isArray(raw) ? raw.join(",") : typeof raw === "string" ? raw : undefined;
+			if (accept) {
+				const tags = accept.split(",").map((p) => p.trim().split(";")[0]!).filter(Boolean);
+				return tags.some((t) => /^zh(-|_|$)/i.test(t)) ? "zh-CN" : "en";
+			}
+			return envBuiltin();
+		},
+		t: (key, params, locale) => {
+			const loc = locale || host.i18n!.resolve();
+			return syncTranslateBuiltin(loc, key, params);
+		},
+		tAsync: async (key, params, locale) => {
+			const loc = locale || host.i18n!.resolve();
+			if (deps.locales) {
+				return deps.locales.translateForPlugin(manifest.id, key, params as Record<string, unknown> | undefined, loc);
+			}
+			return syncTranslateBuiltin(loc, key, params);
+		},
 	};
 
 	if (perms.has("tools")) {
@@ -455,3 +490,14 @@ function ensureWsBridge(eventBus: EventBus, bus: PipelineBus): void {
 	});
 }
 const wsBusByEvent = new WeakMap<EventBus, PipelineBus>();
+
+function syncTranslateBuiltin(
+	locale: string,
+	key: string,
+	params: Record<string, unknown> | undefined,
+): string {
+	const primary = /^zh/i.test(locale) ? BUILTIN_CATALOGS["zh-CN"] : BUILTIN_CATALOGS.en;
+	const fallback = locale === "zh-CN" ? BUILTIN_CATALOGS.en : BUILTIN_CATALOGS["zh-CN"];
+	const msg = primary[key] ?? fallback[key];
+	return msg ? formatMessage(locale, msg, params) : key;
+}

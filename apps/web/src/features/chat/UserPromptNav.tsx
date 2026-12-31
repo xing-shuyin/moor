@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MessageEntryRef } from "../../quiet";
 import { plainTextOfMessage } from "../../quiet";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 const PINNED_KEY = "moor.chat.stickyLastPrompt";
 
@@ -77,6 +78,7 @@ export function UserPromptNav({
 	loadingEarlier?: boolean;
 	onLoadEarlier?: () => Promise<unknown> | void;
 }) {
+	const { t } = useI18n();
 	const [pinned, setPinned] = useState(loadStickyLastPrompt);
 	const [activeIndex, setActiveIndex] = useState(-1);
 	const [listOpen, setListOpen] = useState(false);
@@ -222,25 +224,25 @@ export function UserPromptNav({
 				type="button"
 				className={`chat-prompt-list-btn${listOpen ? " active" : ""}`}
 				onClick={toggleList}
-				title="展开查看所有用户提问"
+				title={t("chat.promptNav.expandTip")}
 				aria-haspopup="listbox"
 				aria-expanded={listOpen}
 			>
 				<Icon name="list" size={14} />
-				<span className="chat-prompt-list-label">提问{prompts.length > 0 ? ` ${prompts.length}` : ""}</span>
+				<span className="chat-prompt-list-label">{t("chat.promptNav.labelCount", { count: prompts.length > 0 ? ` ${prompts.length}` : "" })}</span>
 				<Icon name="chevron-down" size={11} />
 			</button>
 			{listOpen && (
-				<div className="chat-prompt-menu" role="listbox" aria-label="所有用户提问" ref={listRef}>
+				<div className="chat-prompt-menu" role="listbox" aria-label={t("chat.promptNav.aria")} ref={listRef}>
 					<div className="chat-prompt-menu-head">
-						<span>用户提问{prompts.length > 0 ? ` · ${prompts.length} 条` : ""}</span>
+						<span>{t("chat.promptNav.headerCount", { count: prompts.length > 0 ? t("chat.promptNav.countSuffix", { count: prompts.length }) : "" })}</span>
 						<label className="chat-prompt-pin-toggle">
 							<input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-							吸顶显示上一条提问
+							{t("chat.promptNav.stickyToggle")}
 						</label>
 					</div>
 					{prompts.length === 0 ? (
-						<div className="chat-prompt-empty">当前已加载的消息中还没有用户提问</div>
+						<div className="chat-prompt-empty">{t("chat.promptNav.empty")}</div>
 					) : (
 						[...prompts].reverse().map((item) => (
 							<button
@@ -275,15 +277,15 @@ export function UserPromptNav({
 	}
 
 	return (
-		<div className="chat-sticky-prompt" ref={rootRef} role="region" aria-label="当前用户提问">
+		<div className="chat-sticky-prompt" ref={rootRef} role="region" aria-label={t("chat.promptNav.currentAria")}>
 			<div className="chat-sticky-prompt-main">
 				<button
 					type="button"
 					className="chat-prompt-step"
 					onClick={() => void goPrev()}
 					disabled={!canPrev || Boolean(loadingEarlier)}
-					title={current?.ordinal === 0 && hasEarlier ? "加载更早消息并跳转上一条提问" : "上一条提问"}
-					aria-label="上一条提问"
+					title={current?.ordinal === 0 && hasEarlier ? t("chat.promptNav.prevLoadTitle") : t("chat.promptNav.prevTitle")}
+					aria-label={t("chat.promptNav.prevTitle")}
 				>
 					<Icon name="chevron-up" size={14} />
 				</button>
@@ -292,14 +294,14 @@ export function UserPromptNav({
 						type="button"
 						className="chat-sticky-prompt-body"
 						onClick={() => jump(current)}
-						title={`点击定位到这条提问：\n${current.text}`}
+						title={t("chat.promptNav.jumpTip", { text: current.text })}
 					>
 						<span className="chat-sticky-prompt-badge">#{current.ordinal + 1}</span>
 						<span className="chat-sticky-prompt-text">{current.text}</span>
 					</button>
 				) : (
 					<div className="chat-sticky-prompt-body placeholder">
-						<span className="chat-sticky-prompt-text">暂无用户提问</span>
+						<span className="chat-sticky-prompt-text">{t("chat.promptNav.none")}</span>
 					</div>
 				)}
 				<button
@@ -307,8 +309,8 @@ export function UserPromptNav({
 					className="chat-prompt-step"
 					onClick={() => jump(prompts[(current?.ordinal ?? -1) + 1])}
 					disabled={!canNext}
-					title="下一条提问"
-					aria-label="下一条提问"
+					title={t("chat.promptNav.nextTitle")}
+					aria-label={t("chat.promptNav.nextTitle")}
 				>
 					<Icon name="chevron-down" size={14} />
 				</button>

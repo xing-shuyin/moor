@@ -232,6 +232,18 @@ export interface ToolCallInfo {
 
 export type ToolMiddlewareFn = (call: ToolCallInfo, next: (args?: Record<string, unknown>) => Promise<unknown>) => Promise<unknown> | unknown;
 
+
+export interface ServerPluginI18n {
+	/** 当前解析后的界面 locale（基于 settings.locale + Accept-Language / 系统环境解析） */
+	resolve(): string;
+	/** 从请求 Accept-Language / 显式偏好解析目标 locale */
+	localeFor(req?: { headers?: Record<string, string | string[] | undefined> }): string;
+	/** 同步翻译内置/插件常用键（t(key, params?, locale?)） */
+	t(key: string, params?: Record<string, string | number | boolean | null>, locale?: string): string;
+	/** 异步翻译完整合并目录（插件自身 locales/*.json 优先 + 宿主合并语言包 + 中英内置回退） */
+	tAsync(key: string, params?: Record<string, string | number | boolean | null>, locale?: string): Promise<string>;
+}
+
 export interface PluginHost {
 	readonly manifest: Readonly<PluginManifest>;
 	readonly epoch: number;
@@ -239,6 +251,8 @@ export interface PluginHost {
 	readonly signal: AbortSignal;
 	/** 登记清理函数，插件停用时逆序执行 */
 	effect(dispose: () => void | Promise<void>): void;
+	/** 服务端多语言：外部渠道文案渲染与插件可见文本翻译（同步使用需先预加载目录或用 translate） */
+	readonly i18n: ServerPluginI18n;
 
 	// 按 permissions 条件存在：
 	readonly tools?: {
@@ -451,11 +465,22 @@ export interface PluginHost {
 	};
 }
 
+
+export interface ClientPluginI18n {
+	readonly locale: string;
+	readonly dir: "ltr" | "rtl";
+	t(key: string, params?: Record<string, string | number | boolean | null>): string;
+	rich(key: string, params?: Record<string, string | number | boolean | null>): string[];
+	onChange(cb: (locale: string) => void): DisposeFn;
+}
+
 export interface ClientHost {
 	readonly manifest: Readonly<PluginManifest>;
 	readonly epoch: number;
 	readonly signal: AbortSignal;
 	effect(dispose: () => void | Promise<void>): void;
+	/** 插件自身本地化（无需 i18n 权限）；翻译插件自身 locales/<locale>.json 文案并订阅语言切换 */
+	readonly i18n: ClientPluginI18n;
 	readonly slots?: {
 		mount(m: {
 			slot: PluginSlotName;

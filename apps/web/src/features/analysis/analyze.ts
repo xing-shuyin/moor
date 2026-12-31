@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolResultMessage } from "@app/protocol";
+import { t } from "../../i18n";
 
 /**
  * Conversation analytics derived purely from the persisted transcript (no server round-trip model,
@@ -373,12 +374,12 @@ export function analyzeConversation(messages: readonly ChatMessage[]): Conversat
 			ttftMs = Math.min(durationMs, Math.max(0, timing.ttftMs));
 			const requestStart = message.timestamp - durationMs;
 			if (prevAt !== null) {
-				pushIdle(prevAt, requestStart, turn.segments.length === 0 ? "prep" : "gap", turn.segments.length === 0 ? "准备" : "空档");
+				pushIdle(prevAt, requestStart, turn.segments.length === 0 ? "prep" : "gap", turn.segments.length === 0 ? t("analysis.seg.prep") : t("analysis.seg.gap"));
 			}
 			const start = requestStart;
 			pushSegment(turn, {
 				kind: "ttft",
-				label: "首字延迟",
+				label: t("analysis.seg.ttft"),
 				startAt: start,
 				endAt: start + ttftMs,
 				durationMs: ttftMs,
@@ -389,7 +390,7 @@ export function analyzeConversation(messages: readonly ChatMessage[]): Conversat
 			if (outputMs > 0) {
 				pushSegment(turn, {
 					kind: "output",
-					label: "生成",
+					label: t("analysis.seg.output"),
 					startAt: start + ttftMs,
 					endAt: start + durationMs,
 					durationMs: outputMs,

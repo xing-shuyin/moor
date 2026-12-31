@@ -1,9 +1,11 @@
+import type { MessageKey } from "./../../i18n";
 import type { MagpieModel, ThinkingLevel } from "@app/protocol";
 import { acpAgentFromModel, acpModelSpec } from "@app/protocol";
 import { Dropdown } from "../Dropdown";
 import { Icon } from "../Icon";
 import { shortModelName } from "../../format";
 import { formatQuotaBadgeLabel, quotaTone, quotaTooltip, useMagpieQuotas } from "../../features/magpie/quota";
+import { t } from "../../i18n";
 
 /** Minimal ACP agent shape shown in model selectors (from `/api/acp/agents`). */
 export interface ModelSelectAcpAgent {
@@ -12,18 +14,40 @@ export interface ModelSelectAcpAgent {
 	description?: string;
 }
 
-export const THINKING_OPTIONS: readonly { value: ThinkingLevel; label: string; hint: string }[] = [
-	{ value: "off", label: "关闭", hint: "不进行深度思考" },
-	{ value: "minimal", label: "极简", hint: "最少的思考" },
-	{ value: "low", label: "低", hint: "较少的思考" },
-	{ value: "medium", label: "中", hint: "平衡" },
-	{ value: "high", label: "高", hint: "更多思考" },
-	{ value: "xhigh", label: "极高", hint: "最大思考" },
+interface ThinkingOptionDef { value: ThinkingLevel; labelKey: string; hintKey: string }
+const THINKING_OPTION_DEFS: ThinkingOptionDef[] = [
+	{ value: "off", labelKey: "shell.model.thinking.off.label", hintKey: "shell.model.thinking.off.hint" },
+	{ value: "minimal", labelKey: "shell.model.thinking.minimal.label", hintKey: "shell.model.thinking.minimal.hint" },
+	{ value: "low", labelKey: "shell.model.thinking.low.label", hintKey: "shell.model.thinking.low.hint" },
+	{ value: "medium", labelKey: "shell.model.thinking.medium.label", hintKey: "shell.model.thinking.medium.hint" },
+	{ value: "high", labelKey: "shell.model.thinking.high.label", hintKey: "shell.model.thinking.high.hint" },
+	{ value: "xhigh", labelKey: "shell.model.thinking.xhigh.label", hintKey: "shell.model.thinking.xhigh.hint" },
 ];
 
+function resolveThinkingOptions(): { value: ThinkingLevel; label: string; hint: string }[] {
+	return THINKING_OPTION_DEFS.map((o) => ({ value: o.value, label: t((o.labelKey) as MessageKey), hint: t((o.hintKey) as MessageKey) }));
+}
+
+export const THINKING_OPTIONS: readonly { value: ThinkingLevel; label: string; hint: string }[] = new Proxy(
+	[] as { value: ThinkingLevel; label: string; hint: string }[],
+	{
+		get(_target, prop, receiver) {
+			const list = resolveThinkingOptions();
+			const value = Reflect.get(list, prop, receiver);
+			return typeof value === "function" ? value.bind(list) : value;
+		},
+		ownKeys() {
+			return Reflect.ownKeys(resolveThinkingOptions());
+		},
+		getOwnPropertyDescriptor(_target, prop) {
+			return Object.getOwnPropertyDescriptor(resolveThinkingOptions(), prop) ?? { enumerable: true, configurable: true };
+		},
+	},
+);
+
 export function thinkingLabel(level: ThinkingLevel | null | undefined): string {
-	if (!level) return "默认";
-	return THINKING_OPTIONS.find((opt) => opt.value === level)?.label ?? level;
+	if (!level) return t("shell.model.default");
+	return resolveThinkingOptions().find((opt) => opt.value === level)?.label ?? level;
 }
 
 export interface ModelSelectProps {
@@ -65,18 +89,22 @@ export function ModelSelect({
 	thinking,
 	onThinkingChange,
 	allowDefault = false,
-	defaultLabel = "默认模型",
+	defaultLabel: defaultLabelProp,
 	allowThinkingDefault = false,
-	placeholder = "选择模型",
+	placeholder: placeholderProp,
 	direction = "up",
 	triggerVariant = "chip",
 	disabled,
 	className,
-	title = "模型",
+	title: titleProp,
 	onManageModels,
-	manageLabel = "管理模型供应商…",
+	manageLabel: manageLabelProp,
 	acpAgents,
 }: ModelSelectProps) {
+	const defaultLabel = defaultLabelProp ?? t("shell.model.defaultModel");
+	const placeholder = placeholderProp ?? t("shell.model.selectModel");
+	const title = titleProp ?? t("shell.model.model");
+	const manageLabel = manageLabelProp ?? t("shell.model.manageProviders");
 	const acpAgentId = acpAgentFromModel(value);
 	const acpAgent = acpAgentId ? acpAgents?.find((agent) => agent.id === acpAgentId) : undefined;
 	const { quotas } = useMagpieQuotas();
@@ -118,12 +146,12 @@ export function ModelSelect({
 			{(close) => (
 				<div className="model-menu">
 					<div className="model-menu-head">
-						<div className="dropdown-label">magpie 模型（{models.length}）</div>
+						<div className="dropdown-label">{t("shell.model.magpieModels", { count: models.length })}</div>
 						{/* Explicit close button: on mobile a tap outside lands on the conversation and mis-activates it. */}
 						<button
 							type="button"
 							className="icon-btn sm model-menu-close"
-							aria-label="关闭"
+							aria-label={t("common.close")}
 							onClick={() => close()}
 						>
 							<Icon name="x" size={13} optical />
@@ -136,7 +164,7 @@ export function ModelSelect({
 								className={`dropdown-item${value === null ? " selected" : ""}`}
 								onClick={() => pickModel(null, close)}
 							>
-								<span className="di-main">{defaultLabel}（当前首个可用模型）</span>
+								<span className="di-main">{t("shell.model.defaultCurrentFirst", { label: defaultLabel })}</span>
 								{value === null && (
 									<span className="di-check">
 										<Icon name="check" size={12} />
@@ -153,7 +181,7 @@ export function ModelSelect({
 									onManageModels?.();
 								}}
 							>
-								<span className="di-main">尚未配置模型{onManageModels ? " — 前往模型供应商" : ""}</span>
+								<span className="di-main">{t("shell.model.notConfigured")}{onManageModels ? t("shell.model.goToProviders") : ""}</span>
 							</button>
 						)}
 						{models.map((model) => {
@@ -170,7 +198,7 @@ export function ModelSelect({
 								>
 									<span className="di-main">{model.name}</span>
 									{model.free && (
-										<span className="di-free" title="免费模型" aria-label="免费模型">
+										<span className="di-free" title={t("shell.model.freeModel")} aria-label={t("shell.model.freeModel")}>
 											<Icon name="zap" size={11} />
 										</span>
 									)}
@@ -237,30 +265,30 @@ export function ModelSelect({
 					{onThinkingChange && acpAgentId && (
 						<div className="model-menu-thinking">
 							<div className="dropdown-divider" />
-							<div className="dropdown-label">ACP Agent 的模型与思考强度由 Agent 自身配置管理</div>
+							<div className="dropdown-label">{t("shell.model.acpManaged")}</div>
 						</div>
 					)}
 					{onThinkingChange && !acpAgentId && (
 						<div className="model-menu-thinking">
 							<div className="dropdown-divider" />
 							<div className="dropdown-label">
-								思考强度
-								{current && !current.reasoning ? "（当前模型不支持）" : ""}
+								{t("shell.model.thinkingEffort")}
+								{current && !current.reasoning ? t("shell.model.thinkingUnsupported") : ""}
 							</div>
-							<div className="thinking-chips" role="radiogroup" aria-label="思考强度">
+							<div className="thinking-chips" role="radiogroup" aria-label={t("shell.model.thinkingEffort")}>
 								{allowThinkingDefault && (
 									<button
 										type="button"
 										role="radio"
 										aria-checked={thinking === null || thinking === undefined}
 										className={`thinking-chip${thinking === null || thinking === undefined ? " selected" : ""}`}
-										title="默认（不指定思考强度）"
+										title={t("shell.model.thinkingDefaultTip")}
 										onClick={() => {
 											onThinkingChange(null);
 											close();
 										}}
 									>
-										默认
+										{t("shell.model.default")}
 									</button>
 								)}
 								{THINKING_OPTIONS.map((opt) => (

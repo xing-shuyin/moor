@@ -1,5 +1,6 @@
 import type { PluginInfo } from "@app/protocol";
 import type { ClientRuntime } from "./runtime";
+import { refreshPluginLocales } from "../i18n";
 
 /**
  * 前端插件加载协调器：服务端 GET /api/plugins 快照是唯一真源。
@@ -28,6 +29,7 @@ export class PluginLoader {
 		const seq = ++this.requestSeq;
 		const infos = await this.fetchSnapshot();
 		if (this.stopped || seq !== this.requestSeq) return false;
+		void refreshPluginLocales().catch(() => {});
 		await this.apply(infos);
 		return !this.stopped && seq === this.requestSeq;
 	}
@@ -44,6 +46,7 @@ export class PluginLoader {
 
 	/** 立即快照应用（也暴露给测试同步调用）。 */
 	async apply(infos: PluginInfo[]): Promise<void> {
+		void refreshPluginLocales().catch(() => {});
 		const desired = new Map<string, PluginInfo>();
 		for (const info of infos) {
 			if (info.enabled && info.status === "active" && info.hasClient && info.manifest) {

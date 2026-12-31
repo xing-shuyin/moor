@@ -10,6 +10,7 @@ import type {
 import { api, errorText } from "../api";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
+import { useI18n } from "../i18n";
 
 export interface WorkspaceDialogProps {
 	workspaces: Workspace[];
@@ -51,6 +52,7 @@ interface PickerListing {
 
 /** Private-key path input: auto-drops ~/.ssh candidates on focus and offers a local file picker modal. */
 function SshKeyInput({ value, onChange }: { value: string; onChange: (path: string) => void }) {
+	const { t, locale } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [candidates, setCandidates] = useState<{ name: string; path: string }[] | null>(null);
 	const [sshDir, setSshDir] = useState<string>("");
@@ -135,8 +137,8 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 				<button
 					type="button"
 					className="project-tool-btn ssh-key-toggle"
-					aria-label="本机密钥列表"
-					data-tip="本机密钥列表（~/.ssh）"
+					aria-label={t("settings.workspace.keyList")}
+					data-tip={t("settings.workspace.keyListTip")}
 					data-tip-pos="down"
 					onClick={() => {
 						if (!open) void loadKeys();
@@ -147,14 +149,14 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 				</button>
 				<button type="button" className="btn sm ssh-key-browse-btn" onClick={openPicker}>
 					<Icon name="folder" size={13} />
-					<span>选择文件</span>
+					<span>{t("settings.workspace.selectFile")}</span>
 				</button>
 			</div>
 			{open && (
-				<div className="ssh-key-menu" role="listbox" aria-label="本机密钥列表">
-					{loadingKeys && <div className="ssh-key-menu-empty">正在读取 ~/.ssh…</div>}
+				<div className="ssh-key-menu" role="listbox" aria-label={t("settings.workspace.keyList")}>
+					{loadingKeys && <div className="ssh-key-menu-empty">{t("settings.workspace.readingSsh")}</div>}
 					{!loadingKeys && candidates && candidates.length === 0 && (
-						<div className="ssh-key-menu-empty">未在 ~/.ssh 发现候选密钥，可点击「选择文件」浏览</div>
+						<div className="ssh-key-menu-empty">{t("settings.workspace.noSshKeys")}</div>
 					)}
 					{!loadingKeys &&
 						candidates
@@ -180,14 +182,14 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 			)}
 			{pickerOpen && (
 				<Modal
-					title="选择私钥文件"
+					title={t("settings.workspace.selectKeyFileTitle")}
 					narrow
 					className="ssh-key-picker-modal"
 					onClose={() => setPickerOpen(false)}
 					footer={
 						<div className="modal-actions">
 							<button type="button" className="btn" onClick={() => setPickerOpen(false)}>
-								取消
+								{t("settings.workspace.cancel")}
 							</button>
 						</div>
 					}
@@ -196,8 +198,8 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 						<button
 							type="button"
 							className="project-tool-btn"
-							aria-label="主目录"
-							data-tip="主目录"
+							aria-label={t("settings.workspace.home")}
+							data-tip={t("settings.workspace.home")}
 							data-tip-pos="down"
 							onClick={() => void fetchFiles("")}
 						>
@@ -206,8 +208,8 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 						<button
 							type="button"
 							className="project-tool-btn"
-							aria-label="上一级目录"
-							data-tip="上一级目录"
+							aria-label={t("settings.workspace.upDir")}
+							data-tip={t("settings.workspace.upDir")}
 							data-tip-pos="down"
 							onClick={() => pickerListing?.parent != null && void fetchFiles(pickerListing.parent)}
 							disabled={pickerListing?.parent == null || pickerLoading}
@@ -225,9 +227,9 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 								void fetchFiles(pickerInputPath.trim());
 							}
 						}}
-						placeholder="输入目录路径后按 Enter 跳转"
+						placeholder={t("settings.workspace.pathInputPlaceholder")}
 						spellCheck={false}
-						aria-label="私钥所在目录"
+						aria-label={t("settings.workspace.keyDirAria")}
 					/>
 					{pickerError && (
 						<div className="project-error">
@@ -236,7 +238,7 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 						</div>
 					)}
 					<div className="project-dir-list ssh-key-file-list">
-						{pickerLoading && <div className="project-dir-empty">正在读取目录…</div>}
+						{pickerLoading && <div className="project-dir-empty">{t("settings.workspace.readingDir")}</div>}
 						{!pickerLoading && pickerListing && (
 							<>
 								{pickerListing.parent !== null && (
@@ -271,7 +273,7 @@ function SshKeyInput({ value, onChange }: { value: string; onChange: (path: stri
 									</div>
 								))}
 								{pickerListing.directories.length === 0 && (pickerListing.files ?? []).length === 0 && pickerListing.path !== "" && (
-									<div className="project-dir-empty">此目录为空</div>
+									<div className="project-dir-empty">{t("settings.workspace.emptyDir")}</div>
 								)}
 							</>
 						)}
@@ -306,6 +308,7 @@ interface DirPickerBodyProps {
 
 /** Shared directory picker UI for the local tab and the remote SSH browse step (matches the original app picker). */
 function DirPickerBody(props: DirPickerBodyProps) {
+	const { t, locale } = useI18n();
 	const {
 		pathLine,
 		inputPath,
@@ -338,16 +341,16 @@ function DirPickerBody(props: DirPickerBodyProps) {
 
 			<div className="project-toolbar">
 				{onHome && (
-					<button type="button" className="project-tool-btn" data-tip="主目录" data-tip-pos="down" aria-label="主目录" onClick={onHome} disabled={loading}>
+					<button type="button" className="project-tool-btn" data-tip={t("settings.workspace.home")} data-tip-pos="down" aria-label={t("settings.workspace.home")} onClick={onHome} disabled={loading}>
 						<Icon name="home" size={14} />
 					</button>
 				)}
 				<button
 					type="button"
 					className="project-tool-btn"
-					data-tip="上一级目录"
+					data-tip={t("settings.workspace.upDir")}
 					data-tip-pos="down"
-					aria-label="上一级目录"
+					aria-label={t("settings.workspace.upDir")}
 					onClick={onUp}
 					disabled={listing?.parent === null || listing?.parent === undefined || loading}
 				>
@@ -358,10 +361,10 @@ function DirPickerBody(props: DirPickerBodyProps) {
 				<button
 					type="button"
 					className="project-confirm-btn"
-					data-tip="打开当前目录作为项目"
+					data-tip={t("settings.workspace.openCurrentTip")}
 					data-tip-pos="down"
 					data-tip-align="end"
-					aria-label="打开当前目录"
+					aria-label={t("settings.workspace.openCurrentAria")}
 					onClick={onOpenCurrent}
 					disabled={busy || loading || !inputPath.trim()}
 				>
@@ -379,9 +382,9 @@ function DirPickerBody(props: DirPickerBodyProps) {
 						onInputEnter();
 					}
 				}}
-				placeholder="输入目录路径后按 Enter 跳转"
+				placeholder={t("settings.workspace.pathInputPlaceholder")}
 				spellCheck={false}
-				aria-label="目录路径"
+				aria-label={t("settings.workspace.dirPathAria")}
 			/>
 
 			<div className="project-name-row">
@@ -396,9 +399,9 @@ function DirPickerBody(props: DirPickerBodyProps) {
 							onNameEnter();
 						}
 					}}
-					placeholder={namePlaceholder ?? "项目名称（可选，默认使用目录名）"}
+					placeholder={namePlaceholder ?? t("settings.workspace.namePlaceholderDefault")}
 					spellCheck={false}
-					aria-label="项目名称（可选）"
+					aria-label={t("settings.workspace.nameAriaDefault")}
 				/>
 			</div>
 
@@ -412,8 +415,8 @@ function DirPickerBody(props: DirPickerBodyProps) {
 			{newFolderRow}
 
 			<div className="project-dir-list">
-				{loading && <div className="project-dir-empty">正在读取目录…</div>}
-				{!loading && !listing && !error && <div className="project-dir-empty">暂无目录内容</div>}
+				{loading && <div className="project-dir-empty">{t("settings.workspace.readingDir")}</div>}
+				{!loading && !listing && !error && <div className="project-dir-empty">{t("settings.workspace.noDirContent")}</div>}
 				{!loading && listing && (
 					<>
 						{listing.parent !== null && (
@@ -425,7 +428,7 @@ function DirPickerBody(props: DirPickerBodyProps) {
 							</div>
 						)}
 						{listing.directories.length === 0 && (
-							<div className="project-dir-empty">{listing.path === "" ? "没有可用的磁盘" : "此目录下没有子文件夹"}</div>
+							<div className="project-dir-empty">{listing.path === "" ? t("settings.workspace.noDrives") : t("settings.workspace.noSubfolders")}</div>
 						)}
 						{listing.directories.map((dir) => (
 							<div className="project-dir-row" key={dir.path}>
@@ -442,9 +445,9 @@ function DirPickerBody(props: DirPickerBodyProps) {
 								<button
 									type="button"
 									className="project-row-check"
-									data-tip="打开此文件夹作为项目"
+									data-tip={t("settings.workspace.openFolderTip")}
 									data-tip-align="end"
-									aria-label={`打开 ${dir.name}`}
+									aria-label={t("settings.workspace.openNamedAria", { name: dir.name })}
 									onClick={() => onOpenDir(dir.path)}
 									disabled={busy}
 								>
@@ -466,6 +469,7 @@ function DirPickerBody(props: DirPickerBodyProps) {
  * SSH tab = saved remote connections, credentials form, then a remote folder picker after "连接并探测环境".
  */
 export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onChanged, notify }: WorkspaceDialogProps) {
+	const { t, locale } = useI18n();
 	const [tab, setTab] = useState<"local" | "ssh">("local");
 
 	// ---------- local picker ----------
@@ -541,7 +545,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 	const openLocal = async (pathOverride?: string) => {
 		const target = (pathOverride ?? localPath).trim();
 		if (!target) {
-			setLocalError("请输入本地目录的绝对路径");
+			setLocalError(t("settings.workspace.errLocalPathRequired"));
 			return;
 		}
 		setBusy("local");
@@ -555,7 +559,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 			const ws = await api.post<Workspace>("/api/workspaces", body);
 			await onChanged();
 			onSelect(ws.id);
-			notify(`已打开工作区：${ws.name}`, "ok");
+			notify(t("settings.workspace.openedWorkspace", { name: ws.name }), "ok");
 			onClose();
 		} catch (err) {
 			setLocalError(errorText(err));
@@ -609,10 +613,10 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 
 	const validateSshForm = (): string | null => {
 		if (connectionId) return null;
-		if (!ssh.host.trim()) return "请输入主机地址";
-		if (!ssh.username.trim()) return "请输入用户名";
-		if (ssh.authType === "password" && !ssh.password) return "请输入密码";
-		if (ssh.authType === "privateKey" && !ssh.privateKeyPath.trim()) return "请输入私钥文件路径";
+		if (!ssh.host.trim()) return t("settings.workspace.errHostRequired");
+		if (!ssh.username.trim()) return t("settings.workspace.errUsernameRequired");
+		if (ssh.authType === "password" && !ssh.password) return t("settings.workspace.errPasswordRequired");
+		if (ssh.authType === "privateKey" && !ssh.privateKeyPath.trim()) return t("settings.workspace.errKeyPathRequired");
 		return null;
 	};
 
@@ -729,7 +733,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 		}
 		const remotePath = (pathOverride ?? sshPathInput).trim();
 		if (!remotePath) {
-			setSshError("请输入远端项目目录（POSIX 绝对路径）");
+			setSshError(t("settings.workspace.errRemotePathRequired"));
 			return;
 		}
 		setSshBusy("open");
@@ -747,7 +751,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 			const ws = await api.post<Workspace>("/api/workspaces", body);
 			await onChanged();
 			onSelect(ws.id);
-			notify(`已打开远程 SSH 工作区：${ws.name}`, "ok");
+			notify(t("settings.workspace.openedSshWorkspace", { name: ws.name }), "ok");
 			onClose();
 		} catch (err) {
 			setSshError(errorText(err));
@@ -757,14 +761,14 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 	};
 
 	const removeSavedConnection = async (conn: SshConnectionInfo) => {
-		if (!window.confirm(`移除已保存的远程连接「${conn.name}」？（不会影响已打开的项目和远端文件）`)) return;
+		if (!window.confirm(t("settings.workspace.confirmRemoveConnection", { name: conn.name }))) return;
 		setBusy(`rm-${conn.id}`);
 		setSshError(null);
 		try {
 			await api.del(`/api/workspaces/ssh/connections/${encodeURIComponent(conn.id)}`);
 			await loadConnections();
 			if (connectionId === conn.id) setConnectionId(null);
-			notify(`已移除远程连接：${conn.name}`, "info");
+			notify(t("settings.workspace.removedConnection", { name: conn.name }), "info");
 		} catch (err) {
 			setSshError(errorText(err));
 		} finally {
@@ -785,7 +789,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 						className={`project-tab${tab === "local" ? " active" : ""}`}
 						onClick={() => setTab("local")}
 					>
-						<Icon name="monitor" size={14} /> 本地目录
+						<Icon name="monitor" size={14} /> {t("settings.workspace.tabLocal")}
 					</button>
 					<button
 						type="button"
@@ -794,7 +798,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 						className={`project-tab${tab === "ssh" ? " active" : ""}`}
 						onClick={() => setTab("ssh")}
 					>
-						<Icon name="globe" size={14} /> 远程 (SSH)
+						<Icon name="globe" size={14} /> {t("settings.workspace.tabSsh")}
 					</button>
 				</div>
 			}
@@ -803,7 +807,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 			<div className="project-dialog-body">
 				{tab === "local" && (
 					<DirPickerBody
-						pathLine={localListing ? (localListing.path ? toDisplayPath(localListing.path) : "此电脑") : toDisplayPath(localPath)}
+						pathLine={localListing ? (localListing.path ? toDisplayPath(localListing.path) : t("settings.workspace.thisComputer")) : toDisplayPath(localPath)}
 						inputPath={localPath}
 						onInputPathChange={setLocalPath}
 						onInputEnter={() => void fetchLocalDirs(localPath.trim() || undefined)}
@@ -825,9 +829,9 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 									<button
 										type="button"
 										className={`project-tool-btn${bookmarksOpen ? " active" : ""}`}
-										data-tip="已保存的本地目录与磁盘"
+										data-tip={t("settings.workspace.savedDirsTip")}
 										data-tip-pos="down"
-										aria-label="已保存的本地目录与磁盘"
+										aria-label={t("settings.workspace.savedDirsTip")}
 										onClick={() => setBookmarksOpen((v) => !v)}
 									>
 										<Icon name="bookmark" size={14} />
@@ -836,8 +840,8 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 										<>
 											<div className="project-popover-backdrop" onClick={() => setBookmarksOpen(false)} />
 											<div className="project-popover">
-												<div className="project-popover-label">已保存的本地目录</div>
-												{localWorkspaces.length === 0 && <div className="project-popover-empty">暂无已保存的本地目录</div>}
+												<div className="project-popover-label">{t("settings.workspace.savedLocalDirs")}</div>
+												{localWorkspaces.length === 0 && <div className="project-popover-empty">{t("settings.workspace.noSavedLocalDirs")}</div>}
 												{localWorkspaces.map((ws) => (
 													<button
 														key={ws.id}
@@ -854,7 +858,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 												))}
 												{localListing?.roots && localListing.roots.length > 1 && (
 													<>
-														<div className="project-popover-label">磁盘</div>
+														<div className="project-popover-label">{t("settings.workspace.drives")}</div>
 														<div className="project-popover-drives">
 															{localListing.roots.map((root) => (
 																<button
@@ -879,9 +883,9 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 								<button
 									type="button"
 									className={`project-tool-btn${newFolderOpen ? " active" : ""}`}
-									data-tip="新建文件夹"
+									data-tip={t("settings.workspace.newFolder")}
 									data-tip-pos="down"
-									aria-label="新建文件夹"
+									aria-label={t("settings.workspace.newFolder")}
 									disabled={!localListing || localListing.path === ""}
 									onClick={() => {
 										setNewFolderOpen((v) => !v);
@@ -900,7 +904,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 									<input
 										ref={newFolderInputRef}
 										className="input mono project-newfolder-input"
-										placeholder="新文件夹名称"
+										placeholder={t("settings.workspace.newFolderPlaceholder")}
 										value={newFolderName}
 										onChange={(e) => setNewFolderName(e.target.value)}
 										onKeyDown={(e) => {
@@ -915,10 +919,10 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 										}}
 									/>
 									<button type="button" className="btn sm primary" disabled={busy === "mkdir" || !newFolderName.trim()} onClick={() => void createFolder()}>
-										{busy === "mkdir" ? "创建中…" : "创建"}
+										{busy === "mkdir" ? t("settings.workspace.creating") : t("settings.workspace.create")}
 									</button>
 									<button type="button" className="btn sm" onClick={() => setNewFolderOpen(false)}>
-										取消
+										{t("settings.workspace.cancel")}
 									</button>
 								</div>
 							) : null
@@ -929,9 +933,9 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 				{tab === "ssh" && sshPhase === "form" && (
 					<div className="project-ssh-form">
 						<div className="project-section-label">
-							<Icon name="server" size={13} /> 已保存的远程连接
+							<Icon name="server" size={13} /> {t("settings.workspace.savedRemotes")}
 						</div>
-						{connections.length === 0 && <div className="project-saved-empty">还没有已保存的远程连接</div>}
+						{connections.length === 0 && <div className="project-saved-empty">{t("settings.workspace.noSavedRemotes")}</div>}
 						{connections.length > 0 && (
 							<div className="project-saved-list">
 								{connections.map((conn) => {
@@ -943,7 +947,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 											className={`project-saved-card${connecting ? " busy" : ""}`}
 											role="button"
 											tabIndex={0}
-											data-tip="点击连接并选择远程文件夹（连接配置不含目录）"
+											data-tip={t("settings.workspace.savedConnTip")}
 											data-tip-pos="down"
 											onClick={() => {
 												if (!sshBusy) void openSavedConnection(conn);
@@ -962,15 +966,15 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 												<div className="project-saved-title">{label}</div>
 												<div className="project-saved-sub mono">
 													{conn.username}@{conn.host}:{conn.port}
-													{connecting ? " · 正在连接并读取目录…" : ""}
+													{connecting ? t("settings.workspace.connectingAndReading") : ""}
 												</div>
 											</div>
 											<button
 												type="button"
 												className="icon-btn sm project-saved-del"
-												data-tip="移除已保存的连接（不影响已打开的项目）"
+												data-tip={t("settings.workspace.removeSavedTip")}
 												data-tip-align="end"
-												aria-label="移除已保存的连接"
+												aria-label={t("settings.workspace.removeSavedAria")}
 												disabled={busy === `rm-${conn.id}`}
 												onClick={(e) => {
 													e.stopPropagation();
@@ -996,14 +1000,14 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 							<div className="project-conn-hint">
 								<Icon name="link" size={12} />
 								<span>
-									使用已保存的连接「{connections.find((c) => c.id === connectionId)?.name || sshName || connectionId}」，密码留空将沿用已保存的凭据。
+									{t("settings.workspace.usingSavedConn", { name: connections.find((c) => c.id === connectionId)?.name || sshName || connectionId })}
 								</span>
 							</div>
 						)}
 
 						<div className="project-form-row">
 							<label className="project-label" htmlFor="ssh-host">
-								主机地址
+								{t("settings.workspace.hostLabel")}
 							</label>
 							<input
 								id="ssh-host"
@@ -1014,7 +1018,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 								onChange={(e) => updateSsh({ host: e.target.value })}
 							/>
 							<label className="project-label project-label-inline" htmlFor="ssh-port">
-								端口:
+								{t("settings.workspace.portLabel")}
 							</label>
 							<input
 								id="ssh-port"
@@ -1028,7 +1032,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 
 						<div className="project-form-row">
 							<label className="project-label" htmlFor="ssh-user">
-								用户名
+								{t("settings.workspace.usernameLabel")}
 							</label>
 							<input
 								id="ssh-user"
@@ -1042,7 +1046,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 
 						<div className="project-form-row">
 							<label className="project-label" htmlFor="ssh-auth">
-								认证方式
+								{t("settings.workspace.authTypeLabel")}
 							</label>
 							<select
 								id="ssh-auth"
@@ -1050,15 +1054,15 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 								value={ssh.authType}
 								onChange={(e) => updateSsh({ authType: e.target.value as "password" | "privateKey" })}
 							>
-								<option value="password">密码</option>
-								<option value="privateKey">私钥文件</option>
+								<option value="password">{t("settings.workspace.authPassword")}</option>
+								<option value="privateKey">{t("settings.workspace.authPrivateKey")}</option>
 							</select>
 						</div>
 
 						{ssh.authType === "password" ? (
 							<div className="project-form-row">
 								<label className="project-label" htmlFor="ssh-pass">
-									密码
+									{t("settings.workspace.passwordLabel")}
 								</label>
 								<input
 									id="ssh-pass"
@@ -1074,19 +1078,19 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 							<>
 								<div className="project-form-row">
 									<label className="project-label" htmlFor="ssh-key">
-										私钥文件
+										{t("settings.workspace.privateKeyLabel")}
 									</label>
 									<SshKeyInput value={ssh.privateKeyPath} onChange={(privateKeyPath) => updateSsh({ privateKeyPath })} />
 								</div>
 								<div className="project-form-row">
 									<label className="project-label" htmlFor="ssh-keypass">
-										私钥口令
+										{t("settings.workspace.passphraseLabel")}
 									</label>
 									<input
 										id="ssh-keypass"
 										className="input project-grow"
 										type="password"
-										placeholder="可选"
+										placeholder={t("settings.workspace.optional")}
 										autoComplete="off"
 										value={ssh.passphrase}
 										onChange={(e) => updateSsh({ passphrase: e.target.value })}
@@ -1097,17 +1101,17 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 
 						<label
 							className="project-remember"
-							data-tip="勾选后保存不含目录的连接配置到「已保存的远程连接」，下次可直接用它选择远程文件夹"
+							data-tip={t("settings.workspace.rememberTip")}
 							data-tip-pos="down"
 						>
 							<input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-							<span>记住此连接</span>
+							<span>{t("settings.workspace.rememberLabel")}</span>
 						</label>
 
 						<div className="project-form-row">
 							<label className="project-label project-label-stack" htmlFor="ssh-name">
-								<span>配置名称</span>
-								<span className="project-label-sub">(可选)</span>
+								<span>{t("settings.workspace.configName")}</span>
+								<span className="project-label-sub">{t("settings.workspace.optionalParens")}</span>
 							</label>
 							<input
 								id="ssh-name"
@@ -1126,7 +1130,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 						</div>
 
 						<button type="button" className="project-primary-btn" disabled={sshBusy === "probe"} onClick={() => void probeSsh()}>
-							{sshBusy === "probe" ? "正在连接并探测环境…" : "连接并探测环境"}
+							{sshBusy === "probe" ? t("settings.workspace.probing") : t("settings.workspace.probeButton")}
 						</button>
 					</div>
 				)}
@@ -1146,7 +1150,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 									setSshError(null);
 								}}
 							>
-								<Icon name="chevron-left" size={12} /> 修改连接
+								<Icon name="chevron-left" size={12} /> {t("settings.workspace.editConnection")}
 							</button>
 						</div>
 						<DirPickerBody
@@ -1160,7 +1164,7 @@ export function WorkspaceDialog({ workspaces, activeId, onClose, onSelect, onCha
 								setSshProjectNameEdited(true);
 							}}
 							onNameEnter={() => void openSsh()}
-							namePlaceholder="项目名称（默认使用所选文件夹的名称）"
+							namePlaceholder={t("settings.workspace.sshNamePlaceholder")}
 							listing={sshListing}
 							loading={sshBrowsing}
 							error={sshError}

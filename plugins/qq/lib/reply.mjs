@@ -1,5 +1,6 @@
 import { uploadQqMedia, sendQqMediaMessage, mediaScopePath } from "./media.mjs";
 import { chunkMarkdownText, safeSliceIndex } from "./markdown-chunks.mjs";
+import { createQqTranslator } from "./i18n.mjs";
 
 export function classifyQqDeliveryError(err) {
 	const status = Number(err?.status || 0);
@@ -74,8 +75,9 @@ export class QqSender {
 		}
 	}
 
-	async sendText(target, text, { maxChars = 3800, maxChunks = 6 } = {}) {
-		const chunks = chunkMarkdownText(text, { maxChars, maxChunks });
+	async sendText(target, text, { maxChars = 3800, maxChunks = 6, locale } = {}) {
+		const tr = createQqTranslator(locale || (this.locale ? this.locale() : "zh-CN"));
+		const chunks = chunkMarkdownText(text, { maxChars, maxChunks, omittedSuffix: tr.t("qq.truncated") });
 		const results = [];
 		for (const chunk of chunks) {
 			const msgSeq = this.nextMsgSeq(target);

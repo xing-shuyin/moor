@@ -3,6 +3,7 @@ import type { FileEntry, FsSearchResult } from "@app/protocol";
 import { api, errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
+import { t } from "../../i18n";
 
 export interface DocPickerProps {
 	workspaceId: string;
@@ -115,7 +116,7 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 
 	const parts = dir ? dir.split("/") : [];
 	const crumbs: { label: string; path: string }[] = [
-		{ label: "根目录", path: "" },
+		{ label: t("auto.docPicker.root"), path: "" },
 		...parts.map((name, i) => ({ label: name, path: parts.slice(0, i + 1).join("/") })),
 	];
 
@@ -159,7 +160,7 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 		<Modal
 			title={
 				<span className="row" style={{ gap: 6 }}>
-					<Icon name="file-text" size={14} /> 选择参考文档
+					<Icon name="file-text" size={14} /> {t("auto.docPicker.title")}
 				</span>
 			}
 			meta={workspaceName}
@@ -174,20 +175,20 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 						<Icon name="search" size={13} />
 						<input
 							className="input"
-							placeholder="在当前工作区递归搜索文件名…"
+							placeholder={t("auto.docPicker.searchPlaceholder")}
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
 						/>
 						{query ? (
 							<button type="button" className="btn sm ghost" onClick={() => setQuery("")}>
-								清除
+								{t("auto.docPicker.clear")}
 							</button>
 						) : null}
 					</div>
 					{browsing ? (
 						<div className="docpicker-crumbs">
-							<button type="button" className="btn sm ghost" disabled={!dir} onClick={goUp} title="上一级">
-								<Icon name="chevron-left" size={12} /> 上一级
+							<button type="button" className="btn sm ghost" disabled={!dir} onClick={goUp} title={t("auto.docPicker.up")}>
+								<Icon name="chevron-left" size={12} /> {t("auto.docPicker.up")}
 							</button>
 							{crumbs.map((crumb, i) => (
 								<span key={crumb.path} className="docpicker-crumb">
@@ -205,21 +206,23 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 					) : (
 						<div className="docpicker-crumbs">
 							<span className="muted auto-small">
-								搜索「{trimmedQuery}」{searching ? "中…" : ` · ${searchRows.length} 个结果（点击文件夹进入目录，点击文件勾选）`}
+								{searching
+									? t("auto.docPicker.searchingResult", { query: trimmedQuery })
+									: t("auto.docPicker.searchResults", { query: trimmedQuery, count: searchRows.length })}
 							</span>
 						</div>
 					)}
 				</div>
 
 				<div className="docpicker-list">
-					{browsing && loading && listRows.length === 0 ? <div className="sidebar-empty">正在读取目录…</div> : null}
+					{browsing && loading && listRows.length === 0 ? <div className="sidebar-empty">{t("auto.docPicker.readingDir")}</div> : null}
 					{browsing && error ? <div className="error-banner">{error}</div> : null}
 					{!browsing && searchError ? <div className="error-banner">{searchError}</div> : null}
-					{!browsing && !searchError && searching && !searchResults ? <div className="sidebar-empty">正在搜索…</div> : null}
+					{!browsing && !searchError && searching && !searchResults ? <div className="sidebar-empty">{t("auto.docPicker.searching")}</div> : null}
 					{!browsing && !searchError && !searching && listRows.length === 0 ? (
-						<div className="sidebar-empty">没有匹配的文件或文件夹</div>
+						<div className="sidebar-empty">{t("auto.docPicker.noMatch")}</div>
 					) : null}
-					{browsing && !loading && !error && listRows.length === 0 ? <div className="sidebar-empty">这个目录是空的</div> : null}
+					{browsing && !loading && !error && listRows.length === 0 ? <div className="sidebar-empty">{t("auto.docPicker.emptyDir")}</div> : null}
 					{listRows.map((row) =>
 						row.kind === "dir" ? (
 							<button
@@ -256,14 +259,14 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 
 				<div className="docpicker-foot">
 					<div className="docpicker-selected">
-						<span className="muted auto-small">已选 {selected.length} 个：</span>
+						<span className="muted auto-small">{t("auto.docPicker.selectedCount", { count: selected.length })}</span>
 						{selected.length === 0 ? (
-							<span className="muted auto-small">点击文件即可勾选；切换目录或搜索后继续勾选，多次选择会累加</span>
+							<span className="muted auto-small">{t("auto.docPicker.selectedHint")}</span>
 						) : (
 							selected.map((path) => (
 								<span key={path} className="docpicker-chip" title={path}>
 									{path}
-									<button type="button" aria-label={`移除 ${path}`} onClick={() => toggle(path)}>
+									<button type="button" aria-label={t("auto.create.removeDoc", { path })} onClick={() => toggle(path)}>
 										<Icon name="x" size={10} />
 									</button>
 								</span>
@@ -272,10 +275,10 @@ export function DocPicker({ workspaceId, workspaceName, initial, onCancel, onCon
 					</div>
 					<div className="row docpicker-actions">
 						<button type="button" className="btn sm ghost" onClick={onCancel}>
-							取消
+							{t("auto.common.cancel")}
 						</button>
 						<button type="button" className="btn sm primary" onClick={() => onConfirm(selected)}>
-							<Icon name="check" size={12} /> 确定（{selected.length}）
+							<Icon name="check" size={12} /> {t("auto.docPicker.confirmCount", { count: selected.length })}
 						</button>
 					</div>
 				</div>

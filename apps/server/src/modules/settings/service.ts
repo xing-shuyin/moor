@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import {
 	normalizeAutoSettings,
+	normalizeLocaleSetting,
 	normalizeNotificationSettings,
 	normalizeQuestionPopupMode,
 	normalizeShortcutSettings,
@@ -71,6 +72,8 @@ export interface StoredSettings {
 	notifications: NotificationSettings;
 	/** 待决问卷/审批的显示方式：所属对话内（默认）或全局弹窗。 */
 	questionPopup: QuestionPopupMode;
+	/** 界面语言：system（默认）或 BCP-47 标签 */
+	locale: string;
 	/** ACP 模型下拉中 Magpie 模型的展示方式（默认 native）。 */
 	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcut bindings (defaults applied when missing). */
@@ -121,6 +124,7 @@ function defaults(): StoredSettings {
 		sounds: normalizeSoundSettings(undefined),
 		notifications: normalizeNotificationSettings(undefined),
 		questionPopup: normalizeQuestionPopupMode(undefined),
+		locale: "system",
 		acpMagpie: { ...DEFAULT_ACP_MAGPIE_SETTINGS },
 		shortcuts: normalizeShortcutSettings(undefined),
 		auto: normalizeAutoSettings(undefined),
@@ -181,6 +185,12 @@ export class SettingsService {
 			.run(JSON.stringify(value), Date.now());
 	}
 
+	private cachedLocale = "system";
+	/** 同步读取最近一次 get/update 得到的 locale（供插件语言解析用） */
+	getSyncLocale(): string {
+		return this.cachedLocale;
+	}
+
 	async get(): Promise<StoredSettings> {
 		const raw = this.readRaw();
 		const d = defaults();
@@ -204,6 +214,7 @@ export class SettingsService {
 			promptProfiles = [...promptProfiles, migrated];
 			activePromptProfileId = migrated.id;
 		}
+		this.cachedLocale = normalizeLocaleSetting(raw.locale, "system");
 		return {
 			accessToken: typeof raw.accessToken === "string" && raw.accessToken.length > 0 ? raw.accessToken : null,
 			promptProfiles,
@@ -244,6 +255,7 @@ export class SettingsService {
 			sounds: normalizeSoundSettings(raw.sounds),
 			notifications: normalizeNotificationSettings(raw.notifications),
 			questionPopup: normalizeQuestionPopupMode(raw.questionPopup),
+			locale: normalizeLocaleSetting(raw.locale, "system"),
 		acpMagpie: normalizeAcpMagpieSettings(raw.acpMagpie ?? DEFAULT_ACP_MAGPIE_SETTINGS),
 			shortcuts: normalizeShortcutSettings(raw.shortcuts),
 			auto: normalizeAutoSettings(raw.auto),
@@ -294,6 +306,7 @@ export class SettingsService {
 			sounds: current.sounds,
 			notifications: current.notifications,
 			questionPopup: current.questionPopup,
+			locale: patch.locale !== undefined ? normalizeLocaleSetting(patch.locale, current.locale) : current.locale,
 			acpMagpie: current.acpMagpie,
 			shortcuts: current.shortcuts,
 			auto: current.auto,
@@ -395,6 +408,7 @@ export class SettingsService {
 				}),
 			);
 		}
+		this.cachedLocale = next.locale ?? "system";
 		this.writeRaw(next);
 		return next;
 	}

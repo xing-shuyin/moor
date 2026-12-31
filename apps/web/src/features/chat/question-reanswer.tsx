@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import type { InteractionView, QuestionAnswers, QuestionItem } from "@app/protocol";
 import { Icon } from "../../components/Icon";
 import { QuestionCard } from "./QuestionCard";
+import { useI18n } from "../../i18n";
 
 /**
  * 重答问卷（`question` 工具调用）的宿主能力：由 ChatView 提供，深层问卷卡片读它发起请求。
@@ -29,6 +30,7 @@ export function QuestionReanswerControl({
 	questions: QuestionItem[];
 	answers: QuestionAnswers | null;
 }) {
+	const { t } = useI18n();
 	const api = useContext(ChatQuestionReanswerContext);
 	const [editing, setEditing] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
@@ -41,13 +43,13 @@ export function QuestionReanswerControl({
 				type="button"
 				className="qa-reanswer"
 				disabled={api.disabled}
-				title="重新回答这份问卷：替换这次回答，并从这一题开始重新生成后面的内容"
+				title={t("chat.reanswer.tip")}
 				onClick={(event) => {
 					event.stopPropagation();
 					setEditing(true);
 				}}
 			>
-				<Icon name="edit" size={11} /> 重答问卷
+				<Icon name="edit" size={11} /> {t("chat.reanswer.label")}
 			</button>
 		);
 	}

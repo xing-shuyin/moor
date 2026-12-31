@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import "@xterm/xterm/css/xterm.css";
-import type { TerminalServerMessage } from "@app/protocol";
+import type { Workspace } from "@app/protocol";
 import { api, errorText } from "../../api";
-import { socket } from "../../ws";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
+import { RichMessage } from "../../i18n/RichMessage";
+import { t as i18nT, useI18n } from "../../i18n";
+import { terminalRuntime, type LocalTerminalMeta } from "./terminal-runtime";
+import { TerminalSessionView } from "./TerminalSessionView";
 
 interface Props {
 	workspace: { id: string } | undefined;
 	visible: boolean;
 	theme: string;
+	/** All known workspaces, used to label cross-project sessions and pick new terminal cwd. */
+	workspaces?: Workspace[];
 }
 
 interface CommandItem {
@@ -39,14 +41,6 @@ interface AgentCliItem {
 	resolvedPath: string;
 }
 
-function readTermBackground(el: HTMLElement | null): string {
-	if (el) {
-		const bgColor = getComputedStyle(el).backgroundColor;
-		if (bgColor && bgColor !== "rgba(0, 0, 0, 0)" && bgColor !== "transparent") return bgColor;
-	}
-	return "#15171c";
-}
-
 interface RestartStatus {
 	phase: "idle" | "building" | "restarting" | "restarted" | "error";
 	step: string;
@@ -58,173 +52,28 @@ interface RestartStatus {
 	sea?: boolean;
 }
 
-interface TabItem {
-	id: string;
-	title: string;
-	command?: string;
-	cwd?: string;
-	commandKey?: string;
-	/** Bumped to re-spawn the xterm session (restart after exit). */
-	runSeq: number;
-	/** Bumped to send SIGINT to the running session without respawning. */
-	interruptSeq: number;
-	exited: boolean;
+function useTerminalStore() {
+	return useSyncExternalStore(terminalRuntime.subscribe, terminalRuntime.getSnapshot);
 }
 
-function sendRaw(payload: unknown): void {
-	socket.sendRaw(payload);
-}
-
-function TerminalPane({
-	workspaceId,
+/**
+ * Shared terminal surface used by BOTH the right-sidebar tab and the independent
+ * floating workbench. Never clears tabs on workspace change; switching projects
+ * only affects new terminals and optional project filter.
+ */
+function TerminalSurface({
+	workspace,
+	workspaces = [],
 	theme,
-	active,
 	visible,
-	tab,
-	onExit,
-}: {
-	workspaceId: string;
-	theme: string;
-	active: boolean;
-	visible: boolean;
-	tab: TabItem;
-	onExit: () => void;
-}) {
-	const hostRef = useRef<HTMLDivElement | null>(null);
-	const termRef = useRef<Terminal | null>(null);
-	const fitRef = useRef<FitAddon | null>(null);
-	const readyRef = useRef(false);
-	const idRef = useRef<string | null>(null);
-	const onExitRef = useRef(onExit);
-	onExitRef.current = onExit;
-
-	useEffect(() => {
-		const el = hostRef.current;
-		if (!el) return;
-		const terminalId = `web-${Math.random().toString(36).slice(2, 10)}-${tab.runSeq}`;
-		idRef.current = terminalId;
-		readyRef.current = false;
-		const early: string[] = [];
-
-		const term = new Terminal({
-			cursorBlink: true,
-			fontSize: 12,
-			convertEol: true,
-			fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-			theme: theme === "light"
-				? { background: readTermBackground(el), foreground: "#1f2328", cursor: "#1f2328" }
-				: { background: readTermBackground(el), foreground: "#d4d4d4", cursor: "#d4d4d4" },
-		});
-		const fit = new FitAddon();
-		term.loadAddon(fit);
-		term.open(el);
-		termRef.current = term;
-		fitRef.current = fit;
-		try {
-			fit.fit();
-		} catch {}
-
-		const off = socket.onTerminal((msg: TerminalServerMessage) => {
-			if (msg.terminalId !== terminalId) return;
-			if (msg.type === "ready") {
-				readyRef.current = true;
-				if (early.length > 0) {
-					const pending = early.splice(0).join("");
-					sendRaw({ type: "terminal_input", terminalId, data: pending });
-				}
-			} else if (msg.type === "data" && msg.data) {
-				term.write(msg.data);
-			} else if (msg.type === "exit") {
-				term.write(`\r\n\x1b[90m[进程已退出: ${msg.exitCode ?? 0}]\x1b[0m\r\n`);
-				readyRef.current = false;
-				onExitRef.current();
-			} else if (msg.type === "error") {
-				term.write(`\r\n\x1b[31m[错误] ${msg.message ?? "未知错误"}\x1b[0m\r\n`);
-			}
-		});
-
-		sendRaw({
-			type: "terminal_open",
-			terminalId,
-			workspaceId,
-			cols: term.cols,
-			rows: term.rows,
-			...(tab.cwd ? { cwd: tab.cwd } : {}),
-			...(tab.command ? { command: tab.command } : {}),
-		});
-
-		const disposable = term.onData((data) => {
-			if (readyRef.current) sendRaw({ type: "terminal_input", terminalId, data });
-			else if (early.length < 200) early.push(data);
-		});
-		const ro = new ResizeObserver(() => {
-			try {
-				fit.fit();
-				sendRaw({ type: "terminal_resize", terminalId, cols: term.cols, rows: term.rows });
-			} catch {}
-		});
-		ro.observe(el);
-
-		return () => {
-			ro.disconnect();
-			disposable.dispose();
-			off();
-			sendRaw({ type: "terminal_close", terminalId });
-			term.dispose();
-			termRef.current = null;
-			fitRef.current = null;
-			idRef.current = null;
-		};
-		// theme intentionally omitted: keep running sessions alive across theme switches.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [workspaceId, tab.runSeq]);
-
-	useEffect(() => {
-		if (!active || !visible) return;
-		const t = window.setTimeout(() => {
-			try {
-				fitRef.current?.fit();
-				const term = termRef.current;
-				const id = idRef.current;
-				if (term && id) sendRaw({ type: "terminal_resize", terminalId: id, cols: term.cols, rows: term.rows });
-				term?.focus();
-			} catch {}
-		}, 30);
-		return () => window.clearTimeout(t);
-	}, [active, visible]);
-
-	useEffect(() => {
-		const term = termRef.current;
-		const el = hostRef.current;
-		if (!term || !el) return;
-		const bg = readTermBackground(el);
-		term.options.theme = {
-			...term.options.theme,
-			background: bg,
-			foreground: theme === "light" ? "#1f2328" : "#d4d4d4",
-			cursor: theme === "light" ? "#1f2328" : "#d4d4d4",
-		};
-	}, [theme]);
-
-	// Send Ctrl+C when the user clicks stop on a command tab.
-	const prevInterrupt = useRef(tab.interruptSeq);
-	useEffect(() => {
-		if (prevInterrupt.current === tab.interruptSeq) return;
-		prevInterrupt.current = tab.interruptSeq;
-		if (idRef.current) sendRaw({ type: "terminal_input", terminalId: idRef.current, data: "\x03" });
-	}, [tab.interruptSeq]);
-
-	return <div className="terminal-pane" ref={hostRef} style={{ display: active ? undefined : "none" }} />;
-}
-
-function commandKeyOf(item: CommandItem): string {
-	return `${item.cwd ?? ""}::${item.command}`;
-}
-
-export function TerminalPanel({ workspace, visible, theme }: Props) {
+	standalone,
+}: Props & { standalone?: boolean }) {
 	const workspaceId = workspace?.id ?? null;
-	const [tabs, setTabs] = useState<TabItem[]>([]);
-	const [activeId, setActiveId] = useState<string | null>(null);
+	const { t: tr, locale } = useI18n();
+	void locale;
+	const store = useTerminalStore();
+	const [projectFilter, setProjectFilter] = useState<"all" | "current">("all");
+	const [newInCurrent, setNewInCurrent] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [filter, setFilter] = useState("");
 	const [customCommands, setCustomCommands] = useState<CommandItem[]>([]);
@@ -248,22 +97,18 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	const [confirmRestart, setConfirmRestart] = useState(false);
 	const [newServerPid, setNewServerPid] = useState<number | null>(null);
 
-	const syncStripFade = useCallback(() => {
-		const el = stripRef.current;
-		if (!el) return;
-		const left = el.scrollLeft > 1;
-		const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-		setStripFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-	}, []);
+	const targetWorkspaceId = workspaceId || (store.terminals.find((x) => x.id === store.activeId)?.workspaceId ?? null) || null;
 
-	const loadCommands = useCallback(async () => {
-		if (!workspaceId) return;
+	const loadCommands = useCallback(async (targetId: string | null) => {
+		if (!targetId) {
+			setCustomCommands([]);
+			setDetectedCommands([]);
+			return;
+		}
 		setLoadingCmds(true);
 		setCmdError(null);
 		try {
-			const res = await api.get<CommandsResponse>(
-				`/api/workspaces/${encodeURIComponent(workspaceId)}/terminal-commands`,
-			);
+			const res = await api.get<CommandsResponse>(`/api/workspaces/${encodeURIComponent(targetId)}/terminal-commands`);
 			setCustomCommands(res.custom ?? []);
 			setDetectedCommands(res.detected ?? []);
 		} catch (err) {
@@ -271,20 +116,20 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		} finally {
 			setLoadingCmds(false);
 		}
-	}, [workspaceId]);
+	}, []);
 
 	useEffect(() => {
-		setTabs([]);
-		setActiveId(null);
-		setCustomCommands([]);
-		setDetectedCommands([]);
-		setMenuOpen(false);
-		setActionError(null);
-	}, [workspaceId]);
+		terminalRuntime.start();
+	}, []);
+
+	// Load project commands for the active terminal's project (or current workspace).
+	const activeTerm = store.terminals.find((x) => x.id === store.activeId);
+	const commandsWorkspaceId = (projectFilter === "current" || newInCurrent) ? workspaceId : (activeTerm?.workspaceId || targetWorkspaceId);
 
 	useEffect(() => {
-		if (workspaceId && visible) void loadCommands();
-	}, [workspaceId, visible, loadCommands]);
+		if (visible) void loadCommands(commandsWorkspaceId ?? null);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [commandsWorkspaceId, visible]);
 
 	const loadAgentClis = useCallback(async () => {
 		setLoadingAgents(true);
@@ -304,7 +149,11 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	}, [loadAgentClis]);
 
 	useEffect(() => {
-		if (menuOpen) void loadAgentClis();
+		if (menuOpen) {
+			void loadAgentClis();
+			void loadCommands(commandsWorkspaceId ?? null);
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [menuOpen, loadAgentClis]);
 
 	const saveAgentArgs = async () => {
@@ -327,7 +176,6 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 
 	useEffect(() => {
 		if (!menuOpen) return;
-		void loadCommands();
 		const positionMenu = () => {
 			const anchor = menuRef.current?.getBoundingClientRect();
 			const panel = menuPanelRef.current;
@@ -338,7 +186,6 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 			const vh = window.innerHeight;
 			const width = Math.min(340, Math.max(200, vw - pad * 2));
 			panel.style.width = `${Math.round(width)}px`;
-			// Prefer right-aligning with the button; clamp into the visual viewport on both sides.
 			const vv = window.visualViewport;
 			const viewLeft = vv ? vv.offsetLeft : 0;
 			const viewTop = vv ? vv.offsetTop : 0;
@@ -390,9 +237,16 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 			document.removeEventListener("keydown", onKey);
 			ro?.disconnect();
 		};
-	}, [menuOpen, loadCommands]);
+	}, [menuOpen]);
 
-	// 标签条宽度/标签增删变化时刷新两端淡出遮罩
+	const syncStripFade = useCallback(() => {
+		const el = stripRef.current;
+		if (!el) return;
+		const left = el.scrollLeft > 1;
+		const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+		setStripFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+	}, []);
+
 	useEffect(() => {
 		const el = stripRef.current;
 		if (!el) return;
@@ -402,7 +256,6 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		return () => ro.disconnect();
 	}, [syncStripFade]);
 
-	// 标签条放不下时，把纵向滚轮转成横向滚动
 	useEffect(() => {
 		const el = stripRef.current;
 		if (!el) return;
@@ -416,18 +269,23 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		return () => el.removeEventListener("wheel", onWheel);
 	}, []);
 
-	// 切换/新增标签时把活动标签滚进可视区域
+	const filteredTabs = projectFilter === "current" && workspaceId
+		? store.terminals.filter((t) => t.workspaceId === workspaceId)
+		: store.terminals;
+
+	const activeTab = filteredTabs.find((t) => t.id === store.activeId) ?? filteredTabs[filteredTabs.length - 1] ?? null;
+
 	useEffect(() => {
 		const strip = stripRef.current;
-		if (!strip || !activeId) return;
-		const el = strip.querySelector<HTMLElement>(`[data-tab-id="${activeId}"]`);
+		if (!strip || !activeTab) return;
+		const el = strip.querySelector<HTMLElement>(`[data-tab-id="${activeTab.id}"]`);
 		if (!el) return;
 		const sr = strip.getBoundingClientRect();
 		const er = el.getBoundingClientRect();
 		if (er.left < sr.left) strip.scrollLeft -= sr.left - er.left + 8;
 		else if (er.right > sr.right) strip.scrollLeft += er.right - sr.right + 8;
 		syncStripFade();
-	}, [activeId, tabs, syncStripFade]);
+	}, [activeTab?.id, filteredTabs.length, syncStripFade]);
 
 	// Poll restart progress while building; after handoff poll /api/health until a new pid answers.
 	useEffect(() => {
@@ -443,10 +301,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					const st = await api.get<RestartStatus>("/api/system/restart-status");
 					if (!cancelled) {
 						setRestartStatus(st);
-						if (st.phase === "restarting") {
-							// Give the detached restart script time to end the old process before polling health.
-							await new Promise((r) => setTimeout(r, 5000));
-						}
+						if (st.phase === "restarting") await new Promise((r) => setTimeout(r, 5000));
 					}
 				} else {
 					const res = await fetch("/api/health", { cache: "no-store" });
@@ -454,14 +309,12 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 						const health = (await res.json()) as { ok?: boolean; pid?: number };
 						if (!cancelled && health.ok && typeof health.pid === "number" && health.pid !== restartStatus.oldPid) {
 							setNewServerPid(health.pid);
-							setRestartStatus({ ...restartStatus, phase: "restarted", step: "服务已重启完成", finishedAt: Date.now() });
+							setRestartStatus({ ...restartStatus, phase: "restarted", step: i18nT("terminal.restart.stepRestarted"), finishedAt: Date.now() });
 							return;
 						}
 					}
 				}
-			} catch {
-				// Connection drops are expected while the old server is stopping.
-			}
+			} catch {}
 			if (!cancelled) timer = window.setTimeout(() => void tick(), restartStatus.phase === "building" ? 1000 : 2000);
 		};
 		timer = window.setTimeout(() => void tick(), 800);
@@ -490,59 +343,25 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		}
 	};
 
-	if (!workspaceId) return <div className="empty-hint">选择项目后可用终端</div>;
+	const workspaceName = useCallback((id: string) => workspaces.find((w) => w.id === id)?.name || id, [workspaces]);
+
+	const newTargetWorkspace = () => {
+		if (newInCurrent && workspaceId) return workspaceId;
+		return activeTab?.workspaceId || workspaceId || null;
+	};
 
 	const addShellTab = () => {
-		const id = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-		setTabs((prev) => [
-			...prev,
-			{ id, title: `终端 ${prev.filter((t) => !t.command).length + 1}`, runSeq: 0, interruptSeq: 0, exited: false },
-		]);
-		setActiveId(id);
+		const wsId = newTargetWorkspace();
+		if (!wsId) return;
+		terminalRuntime.addShell(wsId);
 	};
 
 	const runCommand = (item: CommandItem) => {
-		const commandKey = commandKeyOf(item);
-		const existing = tabs.find((t) => t.commandKey === commandKey);
-		if (existing) {
-			setActiveId(existing.id);
-			setTabs((prev) =>
-				prev.map((t) => (t.id === existing.id ? { ...t, runSeq: t.runSeq + 1, exited: false } : t)),
-			);
-			setMenuOpen(false);
-			return;
-		}
-		const id = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-		const shortTitle = item.name.length > 22 ? `${item.name.slice(0, 21)}…` : item.name;
-		setTabs((prev) => [
-			...prev,
-			{
-				id,
-				title: shortTitle,
-				command: item.command,
-				cwd: item.cwd,
-				commandKey,
-				runSeq: 0,
-				interruptSeq: 0,
-				exited: false,
-			},
-		]);
-		setActiveId(id);
+		const wsId = activeTab?.workspaceId && projectFilter === "all" && !newInCurrent ? (item.source === "agent-cli" && workspaceId ? workspaceId : activeTab.workspaceId) : (workspaceId || activeTab?.workspaceId);
+		const targetWs = workspaceId && (!activeTab || newInCurrent || item.source === "agent-cli") ? workspaceId : (wsId || workspaceId);
+		if (!targetWs) return;
+		terminalRuntime.runCommand(targetWs, item);
 		setMenuOpen(false);
-	};
-
-	const interruptTab = (tab: TabItem) => {
-		setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, interruptSeq: t.interruptSeq + 1 } : t)));
-	};
-
-	const rerunTab = (tab: TabItem) => {
-		setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, runSeq: t.runSeq + 1, exited: false } : t)));
-	};
-
-	const closeTab = (id: string) => {
-		const rest = tabs.filter((t) => t.id !== id);
-		setTabs(rest);
-		if (activeId === id) setActiveId(rest[rest.length - 1]?.id ?? null);
 	};
 
 	const openEditEditor = (item: CommandItem) => {
@@ -555,7 +374,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 		const name = editor.name.trim();
 		const command = editor.command.trim();
 		if (!name || !command) {
-			setActionError("请填写命令名称和命令内容");
+			setActionError(tr("terminal.validation.missingFields"));
 			return;
 		}
 		setSavingEditor(true);
@@ -596,52 +415,73 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 	return (
 		<div className="terminal-dock" style={{ display: visible ? undefined : "none" }}>
 			<div className="terminal-tabs">
-				<span className="terminal-title" title="终端">终端</span>
+				<span className="terminal-title" title={tr("terminal.panel.title")}>{tr("terminal.panel.title")}</span>
+				{workspaceId && (
+					<button
+						type="button"
+						className={`terminal-filter-btn ${projectFilter === "current" ? "active" : ""}`}
+						title={projectFilter === "current" ? tr("terminal.filter.allTip") : tr("terminal.filter.currentTip")}
+						onClick={() => setProjectFilter((v) => (v === "all" ? "current" : "all"))}
+					>
+						{projectFilter === "current" ? tr("terminal.filter.current") : tr("terminal.filter.all")}
+					</button>
+				)}
 				<div
 					className={`terminal-tab-strip${stripFade.left ? " fade-left" : ""}${stripFade.right ? " fade-right" : ""}`}
 					ref={stripRef}
 					onScroll={syncStripFade}
 				>
-					{tabs.map((t) => (
-						<span key={t.id} data-tab-id={t.id} className={`terminal-tab ${t.id === activeId ? "active" : ""}`}>
+					{filteredTabs.map((t: LocalTerminalMeta) => (
+						<span key={t.id} data-tab-id={t.id} className={`terminal-tab ${activeTab?.id === t.id ? "active" : ""}`} title={workspaceName(t.workspaceId)}>
 							<button
 								type="button"
 								className="terminal-tab-label"
-								title={t.command ? `${t.command}${t.cwd ? `（目录: ${t.cwd}）` : ""}` : t.title}
-								onClick={() => setActiveId(t.id)}
+								title={t.command ? tr("terminal.tab.titleWithCwd", { command: t.command, cwd: workspaceName(t.workspaceId) }) : workspaceName(t.workspaceId)}
+								onClick={() => terminalRuntime.setActive(t.id)}
 							>
 								{t.command && <Icon name="zap" size={10} style={{ marginRight: 4, verticalAlign: "-1px" }} />}
 								{t.title}
-								{t.exited && <span className="terminal-exited-dot">·已退出</span>}
+								{t.exited && <span className="terminal-exited-dot">{tr("terminal.tab.exited")}</span>}
 							</button>
 							{t.command && !t.exited && (
-								<button type="button" className="terminal-tab-action" title="发送 Ctrl+C 中断" onClick={() => interruptTab(t)}>
+								<button type="button" className="terminal-tab-action" title={tr("terminal.tab.interrupt")} onClick={() => terminalRuntime.interrupt(t.id)}>
 									<Icon name="stop" size={9} />
 								</button>
 							)}
 							{t.command && t.exited && (
-								<button type="button" className="terminal-tab-action" title="重新运行" onClick={() => rerunTab(t)}>
+								<button type="button" className="terminal-tab-action" title={tr("terminal.tab.rerun")} onClick={() => terminalRuntime.rerun(t.id)}>
 									<Icon name="refresh" size={10} />
 								</button>
 							)}
-							<button type="button" className="terminal-tab-close" title="关闭" onClick={() => closeTab(t.id)}>
+							<button type="button" className="terminal-tab-close" title={tr("terminal.tab.closeConfirmTip")} onClick={() => terminalRuntime.close(t.id)}>
 								<Icon name="x" size={11} />
 							</button>
 						</span>
 					))}
 				</div>
-				<button type="button" className="icon-btn sm" data-tip="新建终端" onClick={addShellTab}>
+				<button type="button" className="icon-btn sm" data-tip={tr("terminal.tab.newTerminalTip")} onClick={addShellTab}>
 					<Icon name="plus" size={13} />
 				</button>
+				{!standalone && (
+					<button
+						type="button"
+						className="icon-btn sm"
+						data-tip={tr("terminal.workbench.openTip")}
+						aria-label={tr("terminal.workbench.open")}
+						onClick={() => terminalRuntime.setDockMode("floating")}
+					>
+						<Icon name="maximize" size={12} />
+					</button>
+				)}
 				<div className="terminal-cmd-anchor" ref={menuRef}>
 					<button
 						type="button"
 						className={`terminal-cmd-btn ${menuOpen ? "active" : ""}`}
 						onClick={() => setMenuOpen((v) => !v)}
-						title="运行自定义或项目命令"
+						title={tr("terminal.menu.runCommandsTip")}
 					>
 						<Icon name="zap" size={11} />
-						<span>命令</span>
+						<span>{tr("terminal.menu.commands")}</span>
 						<Icon name="chevron-down" size={11} />
 					</button>
 					{menuOpen &&
@@ -654,15 +494,15 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									autoFocus
 									value={filter}
 									onChange={(e) => setFilter(e.target.value)}
-									placeholder="搜索命令..."
+									placeholder={tr("terminal.menu.searchPlaceholder")}
 								/>
-								<button type="button" className="icon-btn sm" title="刷新命令" onClick={() => { void loadCommands(); void loadAgentClis(); }}>
+								<button type="button" className="icon-btn sm" title={tr("terminal.menu.refreshCommands")} onClick={() => { void loadCommands(commandsWorkspaceId ?? null); void loadAgentClis(); }}>
 									<Icon name="refresh" size={12} />
 								</button>
 							</div>
 							{cmdError && <div className="terminal-cmd-error">{cmdError}</div>}
-							<div className="terminal-cmd-list">
-								{( !q || "重启全局服务 重新编译 最新代码 restart rebuild".includes(q) ) && (
+<div className="terminal-cmd-list">
+								{( !q || `${tr("terminal.restart.globalService")} ${tr("terminal.restart.menuLineBuild")} ${tr("terminal.restart.menuLineSea")} restart rebuild`.toLowerCase().includes(q) ) && (
 									<div className="terminal-cmd-item terminal-cmd-system">
 										<button
 											type="button"
@@ -672,28 +512,28 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												setConfirmRestart(true);
 												setRestartModalOpen(true);
 											}}
-											title={seaMode ? "重启 Moor 后台服务（安装版不执行编译）" : "先执行 typecheck 与前端构建，编译通过后再重启全局服务"}
+											title={seaMode ? tr("terminal.restart.menuTipSea") : tr("terminal.restart.menuTipBuild")}
 										>
-											<span className="terminal-cmd-name">重启全局服务</span>
-											<span className="terminal-cmd-line">{seaMode ? "重启 Moor 全局服务并刷新页面" : "重新编译最新代码后重启 Moor 全局服务"}</span>
+											<span className="terminal-cmd-name">{tr("terminal.restart.globalService")}</span>
+											<span className="terminal-cmd-line">{seaMode ? tr("terminal.restart.menuLineSea") : tr("terminal.restart.menuLineBuild")}</span>
 										</button>
 										<Icon name="refresh" size={12} />
 									</div>
 								)}
 								<div className="terminal-cmd-section-head">
-									<span>自定义命令</span>
+									<span>{tr("terminal.menu.customCommands")}</span>
 									<button
 										type="button"
 										className="terminal-cmd-mini-btn"
 										onClick={() => setEditor({ index: null, name: "", command: "", cwd: "" })}
 									>
 										<Icon name="plus" size={11} />
-										<span>新建</span>
+										<span>{tr("terminal.common.new")}</span>
 									</button>
 								</div>
 								{filteredCustom.length === 0 ? (
 									<div className="terminal-cmd-empty">
-										{customCommands.length === 0 ? "暂无自定义命令，点击下方「新建」添加常用命令" : "无匹配自定义命令"}
+										{customCommands.length === 0 ? tr("terminal.menu.emptyCustom") : tr("terminal.menu.noMatchCustom")}
 									</div>
 								) : (
 									filteredCustom.map((item) => (
@@ -702,7 +542,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												type="button"
 												className="terminal-cmd-item-main"
 												onClick={() => runCommand(item)}
-												title={`运行 ${item.command}${item.cwd ? `（目录: ${item.cwd}）` : ""}`}
+												title={item.cwd ? tr("terminal.menu.runCommandCwd", { command: item.command, cwd: item.cwd }) : tr("terminal.menu.runCommand", { command: item.command })}
 											>
 												<span className="terminal-cmd-name">{item.name}</span>
 												<span className="terminal-cmd-line code">
@@ -710,13 +550,13 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 													{item.command}
 												</span>
 											</button>
-											<button type="button" className="icon-btn sm" title="编辑" onClick={() => openEditEditor(item)}>
+											<button type="button" className="icon-btn sm" title={tr("terminal.common.edit")} onClick={() => openEditEditor(item)}>
 												<Icon name="edit" size={11} />
 											</button>
 											<button
 												type="button"
 												className="icon-btn sm danger"
-												title="删除"
+												title={tr("terminal.common.delete")}
 												onClick={() => void deleteCustom(item)}
 											>
 												<Icon name="trash" size={11} />
@@ -726,12 +566,12 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 								)}
 
 								<div className="terminal-cmd-section-head">
-									<span>本地 Agent CLI{agentClis.length > 0 ? ` (${agentClis.length})` : ""}</span>
-									{loadingAgents && <span className="terminal-cmd-hint">检测中…</span>}
+									<span>{tr("terminal.menu.localAgentCli")}{agentClis.length > 0 ? ` (${agentClis.length})` : ""}</span>
+									{loadingAgents && <span className="terminal-cmd-hint">{tr("terminal.menu.detecting")}</span>}
 								</div>
 								{filteredAgents.length === 0 ? (
 									<div className="terminal-cmd-empty">
-										{loadingAgents ? "正在检测本地已安装的 Agent CLI…" : agentClis.length === 0 ? "未在 PATH 中检测到本地 Agent CLI" : "无匹配 Agent CLI"}
+										{loadingAgents ? tr("terminal.menu.detectingAgents") : agentClis.length === 0 ? tr("terminal.menu.noAgentsInPath") : tr("terminal.menu.noMatchAgents")}
 									</div>
 								) : (
 									filteredAgents.map((item) => (
@@ -740,7 +580,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												type="button"
 												className="terminal-cmd-item-main"
 												onClick={() => runCommand({ name: item.name, command: item.command, source: "agent-cli" } as CommandItem)}
-												title={`运行 ${item.command}\n路径: ${item.resolvedPath}`}
+												title={tr("terminal.menu.agentRunTitle", { command: item.command, path: item.resolvedPath })}
 											>
 												<span className="terminal-cmd-name">{item.name}</span>
 												<span className="terminal-cmd-line code">{item.command}</span>
@@ -748,7 +588,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 											<button
 												type="button"
 												className="icon-btn sm"
-												title="编辑启动参数"
+												title={tr("terminal.menu.editLaunchArgs")}
 												onClick={() => {
 													setActionError(null);
 													setAgentArgsEditor({ bin: item.bin, name: item.name, args: item.args, defaultArgs: item.defaultArgs, resolvedPath: item.resolvedPath });
@@ -761,14 +601,14 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 								)}
 
 								<div className="terminal-cmd-section-head">
-									<span>项目命令{detectedCommands.length > 0 ? ` (${detectedCommands.length})` : ""}</span>
-									{loadingCmds && <span className="terminal-cmd-hint">加载中…</span>}
+									<span>{tr("terminal.menu.projectCommands")}{detectedCommands.length > 0 ? ` (${detectedCommands.length})` : ""}</span>
+									{loadingCmds && <span className="terminal-cmd-hint">{tr("terminal.menu.loading")}</span>}
 								</div>
 								{filteredDetected.length === 0 ? (
 									<div className="terminal-cmd-empty">
 										{detectedCommands.length === 0
-											? "未识别到 package.json scripts、Makefile 等项目命令"
-											: "无匹配项目命令"}
+											? tr("terminal.menu.noDetectedCommands")
+											: tr("terminal.menu.noMatchProject")}
 									</div>
 								) : (
 									filteredDetected.map((item) => (
@@ -777,7 +617,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 												type="button"
 												className="terminal-cmd-item-main"
 												onClick={() => runCommand(item)}
-												title={`运行 ${item.command}`}
+												title={tr("terminal.menu.runCommand", { command: item.command })}
 											>
 												<span className="terminal-cmd-name">{item.name}</span>
 												<span className="terminal-cmd-line code">{item.command}</span>
@@ -787,23 +627,24 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									))
 								)}
 							</div>
+							
 							</div>,
 							document.body,
 						)}
 				</div>
-				{tabs.length > 0 && (
-					<span className="terminal-ctx" title="每个标签页独立运行">
-						{tabs.length} 个会话
+				{filteredTabs.length > 0 && (
+					<span className="terminal-ctx" title={tr("terminal.ctx.perTabTip")}>
+						{tr("terminal.ctx.sessionCount", { count: filteredTabs.length })}
 					</span>
 				)}
 			</div>
 			<div className="terminal-body">
-				{tabs.length === 0 && (
+				{!activeTab && (
 					<div className="terminal-welcome">
-						<div>打开一个终端会话，或从上方「命令」菜单运行项目脚本</div>
+						<div>{workspaceId || targetWorkspaceId ? tr("terminal.welcome.hint") : tr("terminal.empty.selectProject")}</div>
 						<div className="terminal-welcome-actions">
-							<button type="button" className="btn sm primary" onClick={addShellTab}>
-								新建终端
+							<button type="button" className="btn sm primary" disabled={!newTargetWorkspace()} onClick={addShellTab}>
+								{tr("terminal.welcome.newTerminal")}
 							</button>
 							<button
 								type="button"
@@ -813,7 +654,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 									setFilter("");
 								}}
 							>
-								浏览命令
+								{tr("terminal.welcome.browseCommands")}
 							</button>
 						</div>
 						{detectedCommands.length > 0 && (
@@ -827,30 +668,26 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 						)}
 					</div>
 				)}
-				{tabs.map((t) => (
-					<TerminalPane
-						key={`${t.id}-${t.runSeq}`}
-						workspaceId={workspaceId}
+				{activeTab && (
+					<TerminalSessionView
+						terminalId={activeTab.id}
 						theme={theme}
-						active={t.id === activeId}
 						visible={visible}
-						tab={t}
-						onExit={() => setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, exited: true } : x)))}
 					/>
-				))}
+				)}
 			</div>
 			{editor && (
 				<Modal
 					narrow
-					title={editor.index === null ? "新建自定义命令" : "编辑自定义命令"}
+					title={editor.index === null ? tr("terminal.editor.newTitle") : tr("terminal.editor.editTitle")}
 					onClose={() => setEditor(null)}
 					footer={
 						<>
 							<button type="button" className="btn" onClick={() => setEditor(null)}>
-								取消
+								{tr("terminal.common.cancel")}
 							</button>
 							<button type="button" className="btn primary" disabled={savingEditor} onClick={() => void saveEditor()}>
-								{savingEditor ? "保存中…" : "保存"}
+								{savingEditor ? tr("terminal.common.saving") : tr("terminal.common.save")}
 							</button>
 						</>
 					}
@@ -858,33 +695,33 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					<div className="terminal-cmd-form">
 						{actionError && <div className="terminal-cmd-error">{actionError}</div>}
 						<div className="field">
-							<label>名称</label>
+							<label>{tr("terminal.editor.nameLabel")}</label>
 							<input
 								className="input"
 								value={editor.name}
 								onChange={(e) => setEditor({ ...editor, name: e.target.value })}
-								placeholder="例如：dev"
+								placeholder={tr("terminal.editor.namePlaceholder")}
 								autoFocus
 							/>
 						</div>
 						<div className="field">
-							<label>命令</label>
+							<label>{tr("terminal.editor.commandLabel")}</label>
 							<textarea
 								className="input code"
 								rows={3}
 								value={editor.command}
 								onChange={(e) => setEditor({ ...editor, command: e.target.value })}
-								placeholder="例如：npm run dev 或 cd apps/web && pnpm dev"
+								placeholder={tr("terminal.editor.commandPlaceholder")}
 							/>
-							<div className="terminal-cmd-tip">支持 ${"${pwd}"} 占位符（运行时的绝对工作目录）</div>
+							<div className="terminal-cmd-tip">{tr("terminal.editor.pwdTip", { placeholder: "${pwd}" })}</div>
 						</div>
 						<div className="field">
-							<label>工作目录（可选）</label>
+							<label>{tr("terminal.editor.cwdLabel")}</label>
 							<input
 								className="input code"
 								value={editor.cwd}
 								onChange={(e) => setEditor({ ...editor, cwd: e.target.value })}
-								placeholder="留空为项目根目录；也可填相对子目录，如 apps/web"
+								placeholder={tr("terminal.editor.cwdPlaceholder")}
 							/>
 						</div>
 					</div>
@@ -893,15 +730,15 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 			{agentArgsEditor && (
 				<Modal
 					narrow
-					title={`编辑参数 · ${agentArgsEditor.name}`}
+					title={tr("terminal.agentArgs.title", { name: agentArgsEditor.name })}
 					onClose={() => setAgentArgsEditor(null)}
 					footer={
 						<>
 							<button type="button" className="btn" onClick={() => setAgentArgsEditor(null)}>
-								取消
+								{tr("terminal.common.cancel")}
 							</button>
 							<button type="button" className="btn primary" disabled={savingAgentArgs} onClick={() => void saveAgentArgs()}>
-								{savingAgentArgs ? "保存中…" : "保存"}
+								{savingAgentArgs ? tr("terminal.common.saving") : tr("terminal.common.save")}
 							</button>
 						</>
 					}
@@ -909,17 +746,17 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 					<div className="terminal-cmd-form">
 						{actionError && <div className="terminal-cmd-error">{actionError}</div>}
 						<div className="field">
-							<label>启动命令</label>
+							<label>{tr("terminal.agentArgs.binLabel")}</label>
 							<input className="input code" value={agentArgsEditor.bin} readOnly />
-							<div className="terminal-cmd-tip">路径：{agentArgsEditor.resolvedPath}</div>
+							<div className="terminal-cmd-tip">{tr("terminal.agentArgs.pathLabel", { path: agentArgsEditor.resolvedPath })}</div>
 						</div>
 						<div className="field">
-							<label>启动参数（可选）</label>
+							<label>{tr("terminal.agentArgs.argsLabel")}</label>
 							<input
 								className="input code"
 								value={agentArgsEditor.args}
 								onChange={(e) => setAgentArgsEditor({ ...agentArgsEditor, args: e.target.value })}
-								placeholder="例如：--model opus 或 --dangerously-skip-permissions"
+								placeholder={tr("terminal.agentArgs.argsPlaceholder")}
 								autoFocus
 								onKeyDown={(e) => {
 									if (e.key === "Enter") {
@@ -929,7 +766,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 								}}
 							/>
 							<div className="terminal-cmd-tip">
-								运行预览：{[agentArgsEditor.bin, agentArgsEditor.args.trim()].filter(Boolean).join(" ")}
+								{tr("terminal.agentArgs.preview", { command: [agentArgsEditor.bin, agentArgsEditor.args.trim()].filter(Boolean).join(" ") })}
 							</div>
 						</div>
 						{agentArgsEditor.args !== agentArgsEditor.defaultArgs && (
@@ -938,7 +775,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 								className="terminal-cmd-mini-btn"
 								onClick={() => setAgentArgsEditor({ ...agentArgsEditor, args: agentArgsEditor.defaultArgs })}
 							>
-								恢复默认参数
+								{tr("terminal.agentArgs.resetDefault")}
 							</button>
 						)}
 					</div>
@@ -947,7 +784,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 			{restartModalOpen && (confirmRestart || restartStatus) && (
 				<Modal
 					narrow
-					title={confirmRestart ? "重启全局服务" : "全局服务重启"}
+					title={confirmRestart ? tr("terminal.restart.globalService") : tr("terminal.restart.modalTitleStatus")}
 					onClose={() => {
 						// Allow dismissing once build failed or service already restarted.
 						if (restartStatus?.phase === "building") return;
@@ -958,17 +795,17 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 						confirmRestart ? (
 							<>
 								<button type="button" className="btn" onClick={() => { setConfirmRestart(false); setRestartModalOpen(false); }}>
-									取消
+									{tr("terminal.common.cancel")}
 								</button>
 								<button type="button" className="btn primary" onClick={() => void startRestart()}>
-									{seaMode ? "立即重启" : "编译并重启"}
+									{seaMode ? tr("terminal.restart.restartNow") : tr("terminal.restart.buildAndRestart")}
 								</button>
 							</>
 						) : (
 							<>
 								{restartStatus?.phase === "error" && (
 									<button type="button" className="btn" onClick={() => void startRestart()}>
-										重试编译并重启
+										{tr("terminal.restart.retryBuildAndRestart")}
 									</button>
 								)}
 								<button
@@ -980,7 +817,7 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 										setRestartModalOpen(false);
 									}}
 								>
-									{restartStatus?.phase === "restarted" ? "立即刷新页面" : "关闭"}
+									{restartStatus?.phase === "restarted" ? tr("terminal.restart.reloadNow") : tr("terminal.common.close")}
 								</button>
 							</>
 						)
@@ -990,10 +827,9 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 						{confirmRestart && !restartStatus && (
 							<div style={{ fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.7 }}>
 								{seaMode ? (
-									<>将重启 Moor 全局服务（安装版使用预编译二进制，<b>不会执行代码编译</b>）。重启期间连接会短暂中断，完成后页面自动刷新。若需升级版本，请先运行安装脚本更新后再重启。</>
+									<RichMessage id="terminal.restart.confirmSea" tags={{ b: (chunks) => <b>{chunks}</b> }} />
 								) : (
-									<>将先执行类型检查与前端编译（npm run typecheck、npm run build），<b>编译成功后</b>才会重启 MoorServer 全局服务。
-									编译期间当前服务保持可用；编译失败则不会重启。重启完成后页面会自动刷新。</>
+									<RichMessage id="terminal.restart.confirmBuild" tags={{ b: (chunks) => <b>{chunks}</b> }} />
 								)}
 							</div>
 						)}
@@ -1001,18 +837,18 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 							<>
 								<div className="terminal-restart-status">
 									{restartStatus.phase === "building" && (
-										<span>正在编译最新代码…（当前服务未中断）{restartStatus.step}</span>
+										<span>{tr("terminal.restart.buildingNow", { step: restartStatus.step })}</span>
 									)}
 									{restartStatus.phase === "restarting" && (
-										<span>{restartStatus.sea ? "正在重启 Moor 全局服务，请稍候…" : "编译已通过，正在重启全局服务，请稍候…"}</span>
+										<span>{restartStatus.sea ? tr("terminal.restart.restartingSea") : tr("terminal.restart.restartingBuild")}</span>
 									)}
 									{restartStatus.phase === "restarted" && (
 										<span>
-											重启成功{newServerPid ? `（新进程 PID: ${newServerPid}）` : ""}，1.8 秒后自动刷新页面…
+											{newServerPid ? tr("terminal.restart.restartedPid", { pid: newServerPid }) : tr("terminal.restart.restartedNoPid")}
 										</span>
 									)}
 									{restartStatus.phase === "error" && (
-										<span className="terminal-cmd-error">重启已取消：{restartStatus.error}</span>
+										<span className="terminal-cmd-error">{tr("terminal.restart.cancelledError", { error: restartStatus.error ?? "" })}</span>
 									)}
 								</div>
 								{restartStatus.output && (
@@ -1024,5 +860,166 @@ export function TerminalPanel({ workspace, visible, theme }: Props) {
 				</Modal>
 			)}
 		</div>
+	);
+}
+
+export function TerminalPanel(props: Props) {
+	const mode = useSyncExternalStore(terminalRuntime.subscribeDock, terminalRuntime.getDockMode);
+	// While the standalone workbench is visible, IT owns the xterm DOM host; sidebar shows a live-status card.
+	// Closing the workbench returns the DOM host right back here with zero process interruption.
+	if (mode !== "closed") {
+		return (
+			<div className="terminal-dock terminal-dock-detached" style={{ display: props.visible ? undefined : "none" }}>
+				<div className="terminal-detached-card">
+					<Icon name="terminal" size={22} />
+					<p className="terminal-detached-msg"><DetachedMsg /></p>
+					<div className="terminal-welcome-actions">
+						<button type="button" className="btn sm primary" onClick={() => terminalRuntime.setDockMode("closed")}>
+							<DetachedLabel />
+						</button>
+						<button type="button" className="btn sm" onClick={() => terminalRuntime.setDockMode("floating")}>
+							<DetachedFloatLabel />
+						</button>
+					</div>
+				</div>
+			</div>
+		);
+	}
+	return <TerminalSurface {...props} />;
+}
+
+function DetachedMsg() {
+	const { t } = useI18n();
+	return <>{t("terminal.workbench.detachedMsg")}</>;
+}
+function DetachedLabel() {
+	const { t } = useI18n();
+	return <>{t("terminal.workbench.dockBack")}</>;
+}
+function DetachedFloatLabel() {
+	const { t } = useI18n();
+	return <>{t("terminal.workbench.showFloating")}</>;
+}
+
+const WORKBENCH_POS_KEY = "moor.terminalWorkbench.pos";
+
+export function TerminalWorkbench({
+	theme,
+	workspaces,
+	currentWorkspaceId,
+}: {
+	theme: string;
+	workspaces: Workspace[];
+	currentWorkspaceId?: string;
+}) {
+	const { t } = useI18n();
+	const mode = useSyncExternalStore(terminalRuntime.subscribeDock, terminalRuntime.getDockMode);
+	const store = useTerminalStore();
+	const [pos, setPos] = useState<{ x: number; y: number; w: number; h: number }>(() => {
+		try {
+			const raw = JSON.parse(localStorage.getItem(WORKBENCH_POS_KEY) || "null") as { x: number; y: number; w: number; h: number } | null;
+			if (raw && typeof raw.w === "number") return raw;
+		} catch {}
+		return { x: Math.max(24, window.innerWidth - 940), y: Math.max(48, window.innerHeight - 540), w: 880, h: 500 };
+	});
+	const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+	const resizeRef = useRef<{ startX: number; startY: number; origW: number; origH: number } | null>(null);
+
+	useEffect(() => {
+		terminalRuntime.start();
+	}, []);
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(WORKBENCH_POS_KEY, JSON.stringify(pos));
+		} catch {}
+	}, [pos]);
+
+	useEffect(() => {
+		if (mode === "closed") return;
+		const move = (e: MouseEvent) => {
+			if (dragRef.current) {
+				const d = dragRef.current;
+				setPos((p) => ({ ...p, x: Math.min(window.innerWidth - 120, Math.max(-p.w + 160, d.origX + e.clientX - d.startX)), y: Math.min(window.innerHeight - 40, Math.max(0, d.origY + e.clientY - d.startY)) }));
+			} else if (resizeRef.current) {
+				const r = resizeRef.current;
+				setPos((p) => ({ ...p, w: Math.min(window.innerWidth - 16, Math.max(420, r.origW + e.clientX - r.startX)), h: Math.min(window.innerHeight - 16, Math.max(240, r.origH + e.clientY - r.startY)) }));
+			}
+		};
+		const up = () => {
+			dragRef.current = null;
+			resizeRef.current = null;
+			document.body.style.userSelect = "";
+		};
+		window.addEventListener("mousemove", move);
+		window.addEventListener("mouseup", up);
+		return () => {
+			window.removeEventListener("mousemove", move);
+			window.removeEventListener("mouseup", up);
+		};
+	}, [mode]);
+
+
+	if (mode === "closed") return null;
+
+
+
+	// Floating collapsed pill: render via a tiny helper component below instead.
+	return createPortal(
+		<div
+			className={`terminal-workbench terminal-workbench-${mode}`}
+			style={
+				mode === "maximized"
+					? undefined
+					: {
+							left: Math.min(window.innerWidth - 200, pos.x),
+							top: Math.min(window.innerHeight - 60, pos.y),
+							width: Math.min(window.innerWidth - 16, pos.w),
+							height: Math.min(window.innerHeight - 16, pos.h),
+						}
+			}
+		>
+			<div
+				className="terminal-workbench-bar"
+				onMouseDown={(e) => {
+					if (mode !== "floating") return;
+					if ((e.target as HTMLElement).closest("button")) return;
+					dragRef.current = { startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y };
+					document.body.style.userSelect = "none";
+				}}
+			>
+				<Icon name="terminal" size={14} />
+				<strong>{t("terminal.workbench.title")}</strong>
+				<span className="terminal-workbench-sub">{t("terminal.workbench.subtitle", { count: store.terminals.length })}</span>
+				<span className="spacer" />
+				{mode === "floating" ? (
+					<button type="button" className="icon-btn sm" title={t("terminal.workbench.maximize")} onClick={() => terminalRuntime.setDockMode("maximized")}>
+						<Icon name="maximize" size={13} />
+					</button>
+				) : (
+					<button type="button" className="icon-btn sm" title={t("terminal.workbench.restore")} onClick={() => terminalRuntime.setDockMode("floating")}>
+						<Icon name="minimize" size={13} />
+					</button>
+				)}
+				<button type="button" className="icon-btn sm" title={t("terminal.workbench.dockBack")} onClick={() => terminalRuntime.setDockMode("closed")}>
+					<Icon name="x" size={14} />
+				</button>
+			</div>
+			<div className="terminal-workbench-body">
+				<TerminalSurface workspace={currentWorkspaceId ? { id: currentWorkspaceId } : undefined} workspaces={workspaces} theme={theme} visible standalone />
+			</div>
+			{mode === "floating" && (
+				<div
+					className="terminal-workbench-resize"
+					onMouseDown={(e) => {
+						e.preventDefault();
+						e.stopPropagation();
+						resizeRef.current = { startX: e.clientX, startY: e.clientY, origW: pos.w, origH: pos.h };
+						document.body.style.userSelect = "none";
+					}}
+				/>
+			)}
+		</div>,
+		document.body,
 	);
 }

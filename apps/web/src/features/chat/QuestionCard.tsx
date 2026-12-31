@@ -2,6 +2,7 @@ import { storageKey } from "../../app-identity";
 import { useEffect, useState } from "react";
 import type { InteractionView, QuestionAnswers, QuestionItem } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 export interface ApprovalCardProps {
 	interaction: InteractionView;
@@ -14,21 +15,22 @@ export interface ApprovalCardProps {
  * Rendered above the composer like the question card; the tool call stays suspended until answered.
  */
 export function ApprovalCard({ interaction, submitting, onDecide }: ApprovalCardProps) {
+	const { t } = useI18n();
 	const approval = interaction.approval;
 	if (!approval) return null;
 	return (
-		<div className="question-card approval-card" role="alertdialog" aria-label="需要审批">
+		<div className="question-card approval-card" role="alertdialog" aria-label={t("chat.approval.ariaLabel")}>
 			<div className="question-card-head approval-head">
 				<Icon name="help" size={14} />
-				<span className="question-card-title">需要你的审批</span>
+				<span className="question-card-title">{t("chat.approval.title")}</span>
 				<span className="badge amber mono">{approval.tool}</span>
-				<span className="question-card-count">危险操作</span>
+				<span className="question-card-count">{t("chat.approval.dangerTag")}</span>
 				<span className="spacer" />
 				<button
 					type="button"
 					className="icon-btn sm"
-					data-tip="拒绝"
-					aria-label="拒绝"
+					data-tip={t("chat.approval.deny")}
+					aria-label={t("chat.approval.deny")}
 					disabled={submitting}
 					onClick={() => onDecide(false)}
 				>
@@ -41,17 +43,17 @@ export function ApprovalCard({ interaction, submitting, onDecide }: ApprovalCard
 				</div>
 				<pre className="approval-command">{approval.command}</pre>
 				<div className="hint">
-					该命令可能删除数据或影响系统。批准后只执行这一次；拒绝时模型会收到拒绝原因并继续。
+					{t("chat.approval.hint")}
 				</div>
 			</div>
 			<div className="question-card-actions">
-				<span className="hint">来自 {approval.tool} 工具调用</span>
+				<span className="hint">{t("chat.approval.fromTool", { tool: approval.tool })}</span>
 				<span className="spacer" />
 				<button type="button" className="btn sm" disabled={submitting} onClick={() => onDecide(false)}>
-					<Icon name="x" size={11} /> 拒绝
+					<Icon name="x" size={11} /> {t("chat.approval.deny")}
 				</button>
 				<button type="button" className="btn sm primary" disabled={submitting} onClick={() => onDecide(true)}>
-					<Icon name={submitting ? "spinner" : "check"} size={11} className={submitting ? "spin" : undefined} /> 批准并执行
+					<Icon name={submitting ? "spinner" : "check"} size={11} className={submitting ? "spin" : undefined} /> {t("chat.approval.approveAndRun")}
 				</button>
 			</div>
 		</div>
@@ -112,6 +114,7 @@ function readAutoSubmitLast(): boolean {
  * The question carries only its text and its option labels — no header tag, no per-option description.
  */
 export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initialAnswers, embedded }: QuestionCardProps) {
+	const { t } = useI18n();
 	const questions = interaction.questions;
 	const total = questions.length;
 	const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>(() => draftsFromAnswers(questions, initialAnswers));
@@ -221,7 +224,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 	const goNext = () => {
 		if (!q || submitting) return;
 		if (!answered(q, draft)) {
-			setError("请选择一个选项或填写回答，或点击「跳过」。");
+			setError(t("chat.question.validationRequired"));
 			return;
 		}
 		if (currentStep < total - 1) {
@@ -273,7 +276,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 	const customActive = allowCustom && draft.custom.trim().length > 0;
 
 	return (
-		<div className={`q-dialog${collapsedView ? " collapsed" : ""}${embedded ? " embedded" : ""}`} role="dialog" aria-label="提问">
+		<div className={`q-dialog${collapsedView ? " collapsed" : ""}${embedded ? " embedded" : ""}`} role="dialog" aria-label={t("chat.question.ariaLabel")}>
 			<div className="q-head">
 				<div className="q-head-main">
 					<span className="q-head-icon" aria-hidden="true">
@@ -295,8 +298,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 								type="button"
 								className="q-step-arrow"
 								disabled={currentStep === 0}
-								aria-label="上一题"
-								data-tip="上一题"
+								aria-label={t("chat.question.prev")}
+								data-tip={t("chat.question.prev")}
 								onClick={() => {
 									setStep(currentStep - 1);
 									setError(null);
@@ -311,8 +314,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 								type="button"
 								className="q-step-arrow"
 								disabled={last}
-								aria-label="下一题"
-								data-tip="下一题"
+								aria-label={t("chat.question.nextQuestion")}
+								data-tip={t("chat.question.nextQuestion")}
 								onClick={() => {
 									setStep(currentStep + 1);
 									setError(null);
@@ -327,8 +330,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 							<button
 								type="button"
 								className="q-icon-btn"
-								aria-label={collapsedView ? "展开提问" : "收起提问"}
-								data-tip={collapsedView ? "展开" : "收起"}
+								aria-label={collapsedView ? t("chat.question.expandQuestion") : t("chat.question.collapseQuestion")}
+								data-tip={collapsedView ? t("chat.common.expand") : t("chat.common.collapse")}
 								data-tip-align="end"
 								onClick={() => setCollapsed((value) => !value)}
 							>
@@ -337,8 +340,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 							<button
 								type="button"
 								className="q-icon-btn"
-								aria-label="取消提问"
-								data-tip="取消"
+								aria-label={t("chat.question.cancelQuestion")}
+								data-tip={t("chat.common.cancel")}
 								data-tip-align="end"
 								disabled={submitting}
 								onClick={onSkip}
@@ -354,7 +357,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 				<>
 					{isMulti && (
 						<div className="q-meta-row">
-							<span className="q-header-tag subtle">可多选</span>
+							<span className="q-header-tag subtle">{t("chat.question.multiSelect")}</span>
 						</div>
 					)}
 
@@ -372,7 +375,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 										onClick={() => chooseOption(q, opt.label)}
 									>
 										{index < 9 && (
-											<span className="q-key" title={`快捷键 ${index + 1}`}>
+											<span className="q-key" title={t("chat.question.shortcut", { num: index + 1 })}>
 												{index + 1}
 											</span>
 										)}
@@ -392,8 +395,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 									{options.length < 9 && <span className="q-key">{options.length + 1}</span>}
 									<input
 										className="q-other-input"
-										placeholder={options.length > 0 ? "其他（输入自定义回答）" : "输入回答…"}
-										aria-label="其他回答"
+										placeholder={options.length > 0 ? t("chat.question.otherPlaceholder") : t("chat.question.inputPlaceholder")}
+										aria-label={t("chat.question.otherAriaLabel")}
 										value={draft.custom}
 										disabled={submitting}
 										onChange={(e) => changeCustom(q, e.target.value)}
@@ -416,14 +419,14 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 
 					<div className="q-foot">
 						<button type="button" className="q-foot-cancel" disabled={submitting} onClick={onSkip}>
-							取消
+							{t("chat.common.cancel")}
 						</button>
-						<label className="q-auto-submit" title="勾选后，在最后一题点选选项会直接提交全部回答">
+						<label className="q-auto-submit" title={t("chat.question.autoSubmitTip")}>
 							<input type="checkbox" checked={autoSubmitLast} onChange={(e) => toggleAutoSubmit(e.target.checked)} />
-							<span>最后一题点选后自动提交</span>
+							<span>{t("chat.question.autoSubmitLabel")}</span>
 						</label>
 						<button type="button" className="q-foot-skip" disabled={submitting} onClick={skipQuestion}>
-							跳过
+							{t("chat.question.skip")}
 						</button>
 						<button
 							type="button"
@@ -431,7 +434,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 							disabled={submitting || !answered(q, draft)}
 							onClick={goNext}
 						>
-							<span>{submitting ? "提交中…" : last ? "提交" : "下一步"}</span>
+							<span>{submitting ? t("chat.question.submitting") : last ? t("chat.common.submit") : t("chat.question.nextStep")}</span>
 							{submitting ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="arrow-right" size={12} />}
 						</button>
 					</div>

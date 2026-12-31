@@ -1,5 +1,7 @@
+import type { MessageKey } from "./i18n";
 import { storageKey } from "./app-identity";
 import type { QuietSettings, QuietStyle } from "./quiet";
+import { t } from "./i18n";
 
 /**
  * Chat display mode (three ways to render a turn):
@@ -61,15 +63,37 @@ export function toQuietSettings(display: DisplaySettings): QuietSettings {
 	return { enabled: display.mode === "quiet", style: display.quietStyle };
 }
 
-export const DISPLAY_OPTIONS: { id: string; mode: ChatMode; quietStyle?: QuietStyle; label: string; hint: string }[] = [
-	{ id: "normal", mode: "normal", label: "普通", hint: "思考、工具调用与结果以完整卡片显示在对话流中" },
-	{ id: "capsule", mode: "capsule", label: "极简", hint: "思考与工具调用收成紧凑胶囊，点击展开详情" },
-	{ id: "quiet-fold", mode: "quiet", quietStyle: "fold", label: "安静折叠", hint: "每轮只保留最终回复，过程收进一行可点击的折叠行" },
-	{ id: "quiet-zero", mode: "quiet", quietStyle: "zero", label: "安静", hint: "每轮只保留最终回复，过程完全隐藏（悬停露出入口）" },
+interface DisplayOptionDef { id: string; mode: ChatMode; quietStyle?: QuietStyle; labelKey: string; hintKey: string }
+const DISPLAY_OPTION_DEFS: DisplayOptionDef[] = [
+	{ id: "normal", mode: "normal", labelKey: "display.normal.label", hintKey: "display.normal.hint" },
+	{ id: "capsule", mode: "capsule", labelKey: "display.capsule.label", hintKey: "display.capsule.hint" },
+	{ id: "quiet-fold", mode: "quiet", quietStyle: "fold", labelKey: "display.quietFold.label", hintKey: "display.quietFold.hint" },
+	{ id: "quiet-zero", mode: "quiet", quietStyle: "zero", labelKey: "display.quietZero.label", hintKey: "display.quietZero.hint" },
 ];
 
+export function displayOptions(): { id: string; mode: ChatMode; quietStyle?: QuietStyle; label: string; hint: string }[] {
+	return DISPLAY_OPTION_DEFS.map(({ labelKey, hintKey, ...rest }) => ({ ...rest, label: t((labelKey) as MessageKey), hint: t((hintKey) as MessageKey) }));
+}
+
+export const DISPLAY_OPTIONS: { id: string; mode: ChatMode; quietStyle?: QuietStyle; label: string; hint: string }[] = new Proxy(
+	[] as { id: string; mode: ChatMode; quietStyle?: QuietStyle; label: string; hint: string }[],
+	{
+		get(_target, prop, receiver) {
+			const list = displayOptions();
+			const value = Reflect.get(list, prop, receiver);
+			return typeof value === "function" ? value.bind(list) : value;
+		},
+		ownKeys() {
+			return Reflect.ownKeys(displayOptions());
+		},
+		getOwnPropertyDescriptor(_target, prop) {
+			return Object.getOwnPropertyDescriptor(displayOptions(), prop) ?? { enumerable: true, configurable: true };
+		},
+	},
+);
+
 export function displayLabel(settings: DisplaySettings): string {
-	if (settings.mode === "normal") return "普通";
-	if (settings.mode === "capsule") return "极简";
-	return settings.quietStyle === "zero" ? "安静" : "安静折叠";
+	if (settings.mode === "normal") return t("display.normal.label");
+	if (settings.mode === "capsule") return t("display.capsule.label");
+	return settings.quietStyle === "zero" ? t("display.quietZero.label") : t("display.quietFold.label");
 }

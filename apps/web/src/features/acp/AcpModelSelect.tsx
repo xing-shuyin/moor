@@ -1,3 +1,4 @@
+import type { MessageKey } from "./../../i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
 	AcpAgentCapabilities,
@@ -7,6 +8,7 @@ import type {
 } from "@app/protocol";
 import type { AcpChatConfigOption } from "./types";
 import { Icon } from "../../components/Icon";
+import { hasMessage, useI18n } from "../../i18n";
 
 interface MagpieModelEntry {
 	id: string;
@@ -45,7 +47,6 @@ interface MagpieModeConfig {
 }
 
 const DEFAULT_MODE_CONFIG: MagpieModeConfig = { mode: "native", models: [] };
-const NATIVE_MODEL_FALLBACK_LABEL = "官方模型";
 
 let cachedCapabilities: AcpAgentCapabilities[] | null = null;
 let inflightCapabilities: Promise<AcpAgentCapabilities[]> | null = null;
@@ -68,6 +69,7 @@ export function fetchAcpCapabilities(force = false): Promise<AcpAgentCapabilitie
 }
 
 export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetMagpieModel }: AcpModelSelectProps) {
+	const { t, locale } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [magpieSetting, setMagpieSetting] = useState<MagpieModeConfig>(DEFAULT_MODE_CONFIG);
 	const [agentCapabilities, setAgentCapabilities] = useState<AcpAgentCapabilities | null>(null);
@@ -165,7 +167,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 	// show that clearly instead of pretending the native model is active.
 	const currentValue = modelOpt && typeof modelOpt.currentValue === "string" ? modelOpt.currentValue : chat.model;
 	const magpieCurrentLabel =
-		effectiveMode === "override" ? NATIVE_MODEL_FALLBACK_LABEL : labelOf(magpieSetting.models[0] || magpie?.currentModel || "");
+		effectiveMode === "override" ? t("acp.model.official") : labelOf(magpieSetting.models[0] || magpie?.currentModel || "");
 	const currentLabel = useMemo(() => {
 		if (currentValue && officialValues.includes(currentValue)) {
 			if (effectiveMode === "override" && magpieCurrentLabel) return magpieCurrentLabel;
@@ -173,9 +175,9 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 		}
 		if (currentValue) return labelOf(currentValue);
 		if (magpie?.currentModel) return labelOf(magpie.currentModel);
-		return "模型";
+		return t("acp.model.fallback");
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [currentValue, effectiveMode, officialValues, magpie?.currentModel, magpie?.models]);
+	}, [currentValue, effectiveMode, officialValues, magpie?.currentModel, magpie?.models, locale]);
 
 	const canHotSwitchModel = useCallback(
 		(value: string) => {
@@ -195,14 +197,12 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 			}
 			const needsRestart = !canHotSwitchModel(modelId);
 			if (needsRestart) {
-				const ok = window.confirm(
-					`${chat.agent} 当前不支持在运行中的会话直接切换到 Magpie 模型「${modelId}」。\n\n是否写入 Magpie 配置并重启 ACP 会话以应用？（重启会新建 ACP 会话，当前对话上下文不会自动带入新会话）`,
-				);
+				const ok = window.confirm(t("acp.model.confirmSwitch", { agent: chat.agent, modelId }));
 				if (!ok) return;
 			}
 			onSetMagpieModel(modelId);
 		},
-		[agentCapabilities, canHotSwitchModel, chat.agent, onSetMagpieModel],
+		[agentCapabilities, canHotSwitchModel, chat.agent, onSetMagpieModel, t],
 	);
 
 	const items = useMemo<SelectableModelItem[]>(() => {
@@ -213,7 +213,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 			for (const value of officialValues) {
 				list.push({
 					key: `native:${value}`,
-					group: "原生模型",
+					group: t("acp.model.nativeGroup"),
 					label: labelOf(value),
 					current: value === currentValue && effectiveMode !== "override",
 					onSelect: () => {
@@ -240,7 +240,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 		for (const id of extraCustomModels) {
 			list.push({
 				key: `custom:${id}`,
-				group: "自选模型",
+				group: t("acp.model.customGroup"),
 				label: labelOf(id),
 				current: false,
 				onSelect: () => selectMagpieModel(id),
@@ -248,7 +248,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 		}
 		return list;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [effectiveMode, officialValues, currentValue, visibleMagpieGroups, extraCustomModels, magpieCurrentLabel, modelOpt, selectMagpieModel, onSetConfig, canOfferMagpie]);
+	}, [effectiveMode, officialValues, currentValue, visibleMagpieGroups, extraCustomModels, magpieCurrentLabel, modelOpt, selectMagpieModel, onSetConfig, canOfferMagpie, t]);
 
 	const grouped = useMemo(() => {
 		const map = new Map<string, SelectableModelItem[]>();
@@ -268,7 +268,15 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 				type="button"
 				className="acpv-badge"
 				disabled={busy || saving || items.length === 0}
-				title={!canOfferMagpie && agentCapabilities ? agentCapabilities.magpie.note : "切换模型"}
+				title={
+					!canOfferMagpie && agentCapabilities
+						? (() => {
+								const noteCode = agentCapabilities.magpie.noteCode;
+								const key = noteCode ? `acp.note.${noteCode}` : "";
+								return key && hasMessage(key) ? t((key) as MessageKey, { agentName: agentCapabilities.agentName }) : agentCapabilities.magpie.note;
+							})()
+						: t("acp.model.switchTitle")
+				}
 				onClick={() => {
 					if (!open) {
 						refreshSetting();
@@ -278,7 +286,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 				}}
 				style={{ cursor: busy || saving || items.length === 0 ? "default" : "pointer", opacity: busy || saving ? 0.7 : 1 }}
 			>
-				<span>{saving ? "切换中…" : currentLabel}</span>
+				<span>{saving ? t("acp.model.switching") : currentLabel}</span>
 				<span style={{ opacity: 0.7 }}>▾</span>
 			</button>
 			{open && (
@@ -306,7 +314,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 					>
 						{!canOfferMagpie && agentCapabilities && (
 							<div style={{ padding: "6px 10px", fontSize: 11, opacity: 0.72, borderBottom: "1px solid var(--border, #333)", marginBottom: 4 }}>
-								{agentCapabilities.magpie.supported === false ? "仅支持原生模型（不支持切换 Magpie 模型）" : "仅支持原生模型"}
+								{agentCapabilities.magpie.supported === false ? t("acp.model.nativeOnlyNoMagpie") : t("acp.model.nativeOnly")}
 							</div>
 						)}
 						{grouped.map(([group, groupItems]) => (
@@ -341,7 +349,7 @@ export function AcpModelSelect({ chat, magpie, busy, saving, onSetConfig, onSetM
 										<span style={{ width: 12, opacity: 0.85 }}>{item.current ? "✓" : ""}</span>
 										<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</span>
 										{item.free && (
-											<span title="免费模型" aria-label="免费模型" style={{ color: "var(--green)", display: "inline-flex", flexShrink: 0 }}>
+											<span title={t("acp.model.freeTitle")} aria-label={t("acp.model.freeTitle")} style={{ color: "var(--green)", display: "inline-flex", flexShrink: 0 }}>
 												<Icon name="zap" size={11} />
 											</span>
 										)}

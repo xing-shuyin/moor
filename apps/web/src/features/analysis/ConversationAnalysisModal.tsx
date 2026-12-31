@@ -4,6 +4,7 @@ import { api, errorText } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { formatDuration } from "../../format";
+import { t, useI18n } from "../../i18n";
 import { formatCompactTokens } from "../chat/session-stats";
 import { AnalysisChart } from "./AnalysisChart";
 import {
@@ -21,21 +22,25 @@ const TOOL_COLOR_SLOTS = 8;
 
 export type MetricId = "cost" | "cache" | "speed" | "ttft" | "context";
 
-const METRIC_TABS: readonly { id: MetricId; label: string; hint: string }[] = [
-	{ id: "cost", label: "花费额度", hint: "按模型步累计的花费（usage.costTotal 累计）" },
-	{ id: "cache", label: "缓存命中率", hint: "每步 cacheRead / 提示 token（input + cacheRead + cacheWrite）" },
-	{ id: "speed", label: "响应速度", hint: "每步输出速度（token/s），流式跨度过短时按整步时长计" },
-	{ id: "ttft", label: "首次响应时间", hint: "每步首字延迟（请求开始 → 第一个 token）" },
-	{ id: "context", label: "上下文占用", hint: "每步模型看到的上下文 token（提示 + 输出）" },
-];
+const METRIC_TAB_IDS: readonly MetricId[] = ["cost", "cache", "speed", "ttft", "context"];
 
-const SEGMENT_LABELS: Record<SegmentKind, string> = {
-	prep: "准备",
-	ttft: "首字延迟",
-	output: "生成",
-	tool: "工具",
-	gap: "空档",
-};
+function metricTabs(): Array<{ id: MetricId; label: string; hint: string }> {
+	return METRIC_TAB_IDS.map((id) => ({
+		id,
+		label: t(`analysis.metric.${id}.label`),
+		hint: t(`analysis.metric.${id}.hint`),
+	}));
+}
+
+function segmentLabels(): Record<SegmentKind, string> {
+	return {
+		prep: t("analysis.seg.prep"),
+		ttft: t("analysis.seg.ttft"),
+		output: t("analysis.seg.output"),
+		tool: t("analysis.seg.tool"),
+		gap: t("analysis.seg.gap"),
+	};
+}
 
 /** `$0` / `$0.0042` / `$1.25`. */
 function formatCost(value: number): string {
@@ -57,11 +62,13 @@ function formatSpeed(speed: number | null): string {
 
 /** Segment tooltip: what ran, how long, and any tokens/errors attached to it. */
 function segmentTip(segment: TimelineSegment): string {
-	const parts = [`${segment.kind === "tool" ? segment.label : SEGMENT_LABELS[segment.kind]} · 约 ${formatDuration(segment.durationMs) || "0ms"}`];
-	if (segment.toolName) parts.push(segment.parallel ? "并行批次" : "顺序执行");
+	const labels = segmentLabels();
+	const kindLabel = segment.kind === "tool" ? segment.label : labels[segment.kind];
+	const parts = [t("analysis.tip.approxDuration", { kind: kindLabel, duration: formatDuration(segment.durationMs) || "0ms" })];
+	if (segment.toolName) parts.push(segment.parallel ? t("analysis.tip.parallel") : t("analysis.tip.sequential"));
 	if (segment.tokens) parts.push(`${segment.tokens} tokens`);
-	if (segment.stepIndex) parts.push(`第 ${segment.stepIndex} 步`);
-	if (segment.isError) parts.push("失败");
+	if (segment.stepIndex) parts.push(t("analysis.tip.step", { step: segment.stepIndex }));
+	if (segment.isError) parts.push(t("analysis.tip.failed"));
 	return parts.join(" · ");
 }
 
@@ -118,11 +125,13 @@ function TimelineRow({
 	return (
 		<div className="analysis-turn">
 			<div className="analysis-turn-head">
-				<span className="analysis-turn-idx">轮 {turn.index}</span>
+				<span className="analysis-turn-idx">{t("analysis.turn.label", { index: turn.index })}</span>
 				<span className="analysis-turn-meta">
-					{turn.steps} 步
-					{turn.toolCalls > 0 ? ` · ${turn.toolCalls} 工具` : ""}
-					{turn.costUSD > 0 ? ` · ${formatCost(turn.costUSD)}` : ""}
+	{t("analysis.turn.meta", {
+						steps: turn.steps,
+						tools: turn.toolCalls > 0 ? t("analysis.turn.metaTools", { count: turn.toolCalls }) : "",
+						cost: turn.costUSD > 0 ? ` · ${formatCost(turn.costUSD)}` : "",
+					})}
 				</span>
 				<span className="analysis-turn-dur">{formatDuration(turn.durationMs) || "0ms"}</span>
 			</div>
@@ -131,9 +140,9 @@ function TimelineRow({
 					{turn.prompt}
 				</div>
 			)}
-			<div className="analysis-bar" role="list" aria-label={`第 ${turn.index} 轮时间分段`}>
+			<div className="analysis-bar" role="list" aria-label={t("analysis.turn.aria", { index: turn.index })}>
 				{turn.segments.length === 0 ? (
-					<span className="analysis-bar-empty">无计时数据</span>
+					<span className="analysis-bar-empty">{t("analysis.turn.noTiming")}</span>
 				) : (
 					turn.segments.map((segment, index) => {
 						const slot = segment.toolName ? toolSlots.get(segment.toolName) : undefined;
@@ -180,9 +189,9 @@ function buildToolOption(analysis: ConversationAnalysis): Record<string, unknown
 				if (!stat) return "";
 				return [
 					`<b>${stat.name}</b>`,
-					`墙钟耗时：${formatDuration(stat.totalMs) || "0ms"}（占工具时间 ${formatPercent(stat.share)}）`,
-					`调用：${stat.calls} 次 · 平均 ${formatDuration(stat.avgMs) || "0ms"} · 最长 ${formatDuration(stat.maxMs) || "0ms"}`,
-					stat.errors > 0 ? `失败：${stat.errors} 次` : "",
+					t("analysis.toolTip.wall", { duration: formatDuration(stat.totalMs) || "0ms", share: formatPercent(stat.share) }),
+					t("analysis.toolTip.calls", { calls: stat.calls, avg: formatDuration(stat.avgMs) || "0ms", max: formatDuration(stat.maxMs) || "0ms" }),
+					stat.errors > 0 ? t("analysis.toolTip.errors", { count: stat.errors }) : "",
 				]
 					.filter(Boolean)
 					.join("<br/>");
@@ -212,10 +221,10 @@ function buildToolOption(analysis: ConversationAnalysis): Record<string, unknown
 
 function buildBreakdownOption(analysis: ConversationAnalysis): Record<string, unknown> | null {
 	const data = [
-		{ name: "首字延迟", value: Math.round(analysis.segments.filter((s) => s.kind === "ttft").reduce((sum, s) => sum + s.barMs, 0)) },
-		{ name: "生成输出", value: Math.round(analysis.segments.filter((s) => s.kind === "output").reduce((sum, s) => sum + s.barMs, 0)) },
-		{ name: "工具执行", value: Math.round(analysis.toolMs) },
-		{ name: "空档等待", value: Math.round(analysis.idleMs) },
+		{ name: t("analysis.seg.ttft"), value: Math.round(analysis.segments.filter((s) => s.kind === "ttft").reduce((sum, s) => sum + s.barMs, 0)) },
+		{ name: t("analysis.breakdown.output"), value: Math.round(analysis.segments.filter((s) => s.kind === "output").reduce((sum, s) => sum + s.barMs, 0)) },
+		{ name: t("analysis.breakdown.tool"), value: Math.round(analysis.toolMs) },
+		{ name: t("analysis.breakdown.gap"), value: Math.round(analysis.idleMs) },
 	].filter((item) => item.value > 0);
 	if (data.length === 0) return null;
 	return {
@@ -293,7 +302,7 @@ interface MetricDataset {
 
 /** Metrics that actually have data, in tab order regardless of click order. */
 function metricDatasets(analysis: ConversationAnalysis, ids: readonly MetricId[]): MetricDataset[] {
-	return METRIC_TABS.filter((tab) => ids.includes(tab.id))
+	return metricTabs().filter((tab) => ids.includes(tab.id))
 		.map((tab) => ({
 			id: tab.id,
 			label: tab.label,
@@ -355,16 +364,16 @@ export function buildMetricOption(analysis: ConversationAnalysis, ids: readonly 
 			if (!metric) return "";
 			const shown = new Set(datasets.map((dataset) => dataset.id));
 			const lines = [
-				`<b>第 ${metric.index} 步</b>（轮 ${metric.turnIndex}）`,
+				`<b>${t("analysis.tip.step", { step: metric.index })}</b>${t("analysis.metricTip.turnWrap", { turn: metric.turnIndex })}`,
 				...datasets.map((dataset) => `${dataset.label}：${formatMetric(dataset.id, metricValue(metric, dataset.id))}`),
-				metric.durationMs !== null ? `步时长：${formatDuration(metric.durationMs) || "0ms"}` : "",
+				metric.durationMs !== null ? t("analysis.metricTip.stepDuration", { duration: formatDuration(metric.durationMs) || "0ms" }) : "",
 				// details of metrics that are not already listed above
-				!shown.has("ttft") && metric.ttftMs !== null ? `首字：${formatDuration(metric.ttftMs) || "0ms"}` : "",
-				!shown.has("speed") && metric.tokensPerSec !== null ? `速度：${formatSpeed(metric.tokensPerSec)}` : "",
-				!shown.has("cache") && metric.cacheHitRate !== null ? `缓存：${Math.round(metric.cacheHitRate * 100)}%` : "",
-				!shown.has("context") && metric.contextTokens !== null ? `上下文：${formatCompactTokens(metric.contextTokens)} tokens` : "",
+				!shown.has("ttft") && metric.ttftMs !== null ? t("analysis.metricTip.ttft", { duration: formatDuration(metric.ttftMs) || "0ms" }) : "",
+				!shown.has("speed") && metric.tokensPerSec !== null ? t("analysis.metricTip.speed", { speed: formatSpeed(metric.tokensPerSec) }) : "",
+				!shown.has("cache") && metric.cacheHitRate !== null ? t("analysis.metricTip.cache", { rate: Math.round(metric.cacheHitRate * 100) }) : "",
+				!shown.has("context") && metric.contextTokens !== null ? t("analysis.metricTip.context", { tokens: formatCompactTokens(metric.contextTokens) }) : "",
 				!shown.has("cost") && metric.costUSD > 0
-					? `本步花费：${formatCost(metric.costUSD)} · 累计 ${formatCost(metric.cumulativeCostUSD)}`
+					? t("analysis.metricTip.cost", { cost: formatCost(metric.costUSD), total: formatCost(metric.cumulativeCostUSD) })
 					: "",
 			];
 			return lines.filter(Boolean).join("<br/>");
@@ -446,6 +455,8 @@ export interface ConversationAnalysisModalProps {
  * context occupancy). All numbers are derived from the persisted transcript on the client.
  */
 export function ConversationAnalysisModal({ conversationId, conversationTitle, onClose }: ConversationAnalysisModalProps) {
+	const { t, locale } = useI18n();
+	const tabs = useMemo(() => metricTabs(), [locale]);
 	const [state, setState] = useState<LoadState>({ status: "loading" });
 	/** Metric timelines to overlay; at least one stays on so the chart never goes blank. */
 	const [metrics, setMetrics] = useState<MetricId[]>(["cost"]);
@@ -492,10 +503,10 @@ export function ConversationAnalysisModal({ conversationId, conversationTitle, o
 	}, [analysis.tools]);
 
 	const scale = useMemo(() => Math.max(1, ...analysis.turns.map((turn) => turn.durationMs)), [analysis.turns]);
-	const toolOption = useMemo(() => buildToolOption(analysis), [analysis]);
-	const breakdownOption = useMemo(() => buildBreakdownOption(analysis), [analysis]);
-	const metricOption = useMemo(() => buildMetricOption(analysis, metrics), [analysis, metrics]);
-	const metricRows = useMemo(() => metricDatasets(analysis, metrics).length, [analysis, metrics]);
+	const toolOption = useMemo(() => buildToolOption(analysis), [analysis, locale]);
+	const breakdownOption = useMemo(() => buildBreakdownOption(analysis), [analysis, locale]);
+	const metricOption = useMemo(() => buildMetricOption(analysis, metrics), [analysis, metrics, locale]);
+	const metricRows = useMemo(() => metricDatasets(analysis, metrics).length, [analysis, metrics, locale]);
 	/** True when the chart shows nothing but a cost curve that has no priced steps behind it. */
 	const costWithoutPrices = metrics.length === 1 && metrics[0] === "cost" && analysis.pricedSteps === 0;
 
@@ -503,104 +514,122 @@ export function ConversationAnalysisModal({ conversationId, conversationTitle, o
 
 	return (
 		<Modal
-			title="对话分析"
-			meta={conversationTitle ? `${conversationTitle} · ${analysis.turns.length} 轮 / ${analysis.steps} 步` : `${analysis.turns.length} 轮 / ${analysis.steps} 步`}
+			title={t("analysis.modal.title")}
+			meta={conversationTitle ? `${conversationTitle} · ${t("analysis.modal.meta", { turns: analysis.turns.length, steps: analysis.steps })}` : t("analysis.modal.meta", { turns: analysis.turns.length, steps: analysis.steps })}
 			onClose={onClose}
 			size="xl"
 		>
 			<div className="analysis-body">
 				{state.status === "loading" && (
 					<div className="analysis-state">
-						<Icon name="spinner" size={14} className="spin" /> 正在读取对话转录并计算…
+						<Icon name="spinner" size={14} className="spin" /> {t("analysis.modal.loading")}
 					</div>
 				)}
 				{state.status === "error" && (
 					<div className="analysis-state err" role="alert">
-						<Icon name="alert" size={14} /> 分析失败：{state.message}
+											<Icon name="alert" size={14} /> {t("analysis.modal.errorPrefix", { message: state.message })}
 						<button type="button" className="btn sm" onClick={() => load()}>
-							重试
+							{t("analysis.modal.retry")}
 						</button>
 					</div>
 				)}
 				{state.status === "ready" && analysis.turns.length === 0 && (
-					<div className="analysis-state">这个对话还没有可分析的消息。</div>
+					<div className="analysis-state">{t("analysis.modal.empty")}</div>
 				)}
 				{state.status === "ready" && analysis.turns.length > 0 && (
 					<>
 						<div className="analysis-cards">
 							<StatCard
 								icon="clock"
-								label="总耗时"
+								label={t("analysis.card.total.label")}
 								value={formatDuration(analysis.totalMs) || "0ms"}
-								hint={`分段合计（模型 ${formatDuration(analysis.modelMs) || "0ms"} + 工具 ${formatDuration(analysis.toolMs) || "0ms"} + 空档 ${formatDuration(analysis.idleMs) || "0ms"}）；墙钟跨度 ${formatDuration(analysis.wallMs) || "0ms"}`}
+								hint={t("analysis.card.total.hint", {
+									model: formatDuration(analysis.modelMs) || "0ms",
+									tool: formatDuration(analysis.toolMs) || "0ms",
+									idle: formatDuration(analysis.idleMs) || "0ms",
+									wall: formatDuration(analysis.wallMs) || "0ms",
+								})}
 							/>
 							<StatCard
 								icon="cpu"
-								label="模型耗时"
+								label={t("analysis.card.model.label")}
 								value={formatDuration(analysis.modelMs) || "0ms"}
-								hint={`${analysis.steps} 个模型步${analysis.hasTiming ? "" : "（历史消息没有计时数据）"}`}
+								hint={t("analysis.card.model.hint", {
+									steps: analysis.steps,
+									noTiming: analysis.hasTiming ? "" : t("analysis.card.model.noTiming"),
+								})}
 							/>
 							<StatCard
 								icon="tool"
-								label="工具耗时"
+								label={t("analysis.card.tool.label")}
 								value={formatDuration(analysis.toolMs) || "0ms"}
-								hint={`${analysis.toolCalls} 次工具调用${analysis.toolErrors > 0 ? `，${analysis.toolErrors} 次失败` : ""}（按时间戳差分估算）`}
+								hint={t("analysis.card.tool.hint", {
+									calls: analysis.toolCalls,
+									errors: analysis.toolErrors > 0 ? t("analysis.card.tool.errors", { count: analysis.toolErrors }) : "",
+								})}
 							/>
 							<StatCard
 								icon="database"
-								label="缓存命中率"
+								label={t("analysis.card.cache.label")}
 								value={formatPercent(analysis.cacheHitRate)}
-								hint={`缓存读取 ${formatCompactTokens(analysis.cacheReadTokens)} / 提示 ${formatCompactTokens(analysis.promptTokens)} tokens`}
+								hint={t("analysis.card.cache.hint", {
+									read: formatCompactTokens(analysis.cacheReadTokens),
+									prompt: formatCompactTokens(analysis.promptTokens),
+								})}
 							/>
 							<StatCard
 								icon="timer"
-								label="平均首字"
+								label={t("analysis.card.ttft.label")}
 								value={analysis.avgTtftMs === null ? "--" : formatDuration(analysis.avgTtftMs) || "0ms"}
 								hint={
 									fastestStep?.ttftMs != null
-										? `最快第 ${fastestStep.index} 步 ${formatDuration(fastestStep.ttftMs) || "0ms"}`
-										: "没有首字计时数据"
+										? t("analysis.card.ttft.best", { index: fastestStep.index, duration: formatDuration(fastestStep.ttftMs) || "0ms" })
+										: t("analysis.card.ttft.empty")
 								}
 							/>
 							<StatCard
 								icon="zap"
-								label="平均速度"
+								label={t("analysis.card.speed.label")}
 								value={formatSpeed(analysis.avgTokensPerSec)}
-								hint={`输出 ${formatCompactTokens(analysis.outputTokens)} tokens`}
+								hint={t("analysis.card.speed.hint", { tokens: formatCompactTokens(analysis.outputTokens) })}
 							/>
 							<StatCard
 								icon="layers"
-								label="上下文峰值"
+								label={t("analysis.card.context.label")}
 								value={analysis.peakContextTokens === null ? "--" : formatCompactTokens(analysis.peakContextTokens)}
-								hint="单步最大的 提示 + 输出 token 数"
+								hint={t("analysis.card.context.hint")}
 							/>
 							<StatCard
 								icon="chart"
-								label="总花费"
+								label={t("analysis.card.cost.label")}
 								value={formatCost(analysis.costUSD)}
-								hint={`输入 ${formatCompactTokens(analysis.inputTokens)} · 缓存写 ${formatCompactTokens(analysis.cacheWriteTokens)} · 输出 ${formatCompactTokens(analysis.outputTokens)} tokens`}
+								hint={t("analysis.card.cost.hint", {
+									input: formatCompactTokens(analysis.inputTokens),
+									cacheWrite: formatCompactTokens(analysis.cacheWriteTokens),
+									output: formatCompactTokens(analysis.outputTokens),
+								})}
 							/>
 						</div>
 
 						<section className="analysis-section">
 							<header className="analysis-section-head">
-								<h4>时间分段（每轮一柱）</h4>
+								<h4>{t("analysis.section.timeline")}</h4>
 								<span className="analysis-hint">
-									墙钟缩放：最长一轮 = {formatDuration(scale) || "0ms"}；点击分段查看详情
+									{t("analysis.section.scaleHint", { scale: formatDuration(scale) || "0ms" })}
 								</span>
 							</header>
 							<div className="analysis-legend">
 								<span className="analysis-legend-item">
-									<i className="analysis-swatch kind-ttft" /> 首字延迟
+									<i className="analysis-swatch kind-ttft" /> {t("analysis.seg.ttft")}
 								</span>
 								<span className="analysis-legend-item">
-									<i className="analysis-swatch kind-output" /> 生成输出
+									<i className="analysis-swatch kind-output" /> {t("analysis.breakdown.output")}
 								</span>
 								<span className="analysis-legend-item">
-									<i className="analysis-swatch kind-tool tool-c0" /> 工具执行
+									<i className="analysis-swatch kind-tool tool-c0" /> {t("analysis.breakdown.tool")}
 								</span>
 								<span className="analysis-legend-item">
-									<i className="analysis-swatch kind-gap" /> 准备 / 空档
+									<i className="analysis-swatch kind-gap" /> {t("analysis.legend.idle")}
 								</span>
 							</div>
 							<div className="analysis-timeline">
@@ -618,44 +647,44 @@ export function ConversationAnalysisModal({ conversationId, conversationTitle, o
 							{selected && (
 								<div className="analysis-selected">
 									<span className="analysis-selected-label">
-										{selected.kind === "tool" ? selected.toolName : SEGMENT_LABELS[selected.kind]}
+										{selected.kind === "tool" ? selected.toolName : segmentLabels()[selected.kind]}
 									</span>
-									<span>约 {formatDuration(selected.durationMs) || "0ms"}</span>
-									{selected.stepIndex !== undefined && <span>第 {selected.stepIndex} 步</span>}
+									<span>{t("analysis.selected.approx", { duration: formatDuration(selected.durationMs) || "0ms" })}</span>
+									{selected.stepIndex !== undefined && <span>{t("analysis.tip.step", { step: selected.stepIndex })}</span>}
 									{selected.tokens !== undefined && <span>{selected.tokens} tokens</span>}
-									{selected.parallel && <span>并行批次（柱宽按调用数均分）</span>}
-									{selected.isError && <span className="err">失败</span>}
+									{selected.parallel && <span>{t("analysis.selected.parallelNote")}</span>}
+									{selected.isError && <span className="err">{t("analysis.tip.failed")}</span>}
 								</div>
 							)}
 						</section>
 
 						<section className="analysis-section">
 							<header className="analysis-section-head">
-								<h4>工具统计</h4>
+								<h4>{t("analysis.section.tools")}</h4>
 								<span className="analysis-hint">
 									{analysis.tools.length > 0
-										? `${analysis.tools.length} 种工具 · ${analysis.toolCalls} 次调用`
-										: "这个对话还没有工具调用"}
+										? t("analysis.section.toolsSummary", { types: analysis.tools.length, calls: analysis.toolCalls })
+										: t("analysis.section.toolsNone")}
 								</span>
 							</header>
 							<div className="analysis-chart-grid">
 								<div className="analysis-chart-card">
-									<div className="analysis-chart-title">各类型工具耗时（墙钟）</div>
-									{toolOption ? <AnalysisChart option={toolOption} height={Math.max(180, analysis.tools.length * 26 + 40)} /> : <div className="analysis-empty">暂无工具调用</div>}
+									<div className="analysis-chart-title">{t("analysis.section.toolBarTitle")}</div>
+									{toolOption ? <AnalysisChart option={toolOption} height={Math.max(180, analysis.tools.length * 26 + 40)} /> : <div className="analysis-empty">{t("analysis.section.emptyTools")}</div>}
 								</div>
 								<div className="analysis-chart-card">
-									<div className="analysis-chart-title">耗时构成</div>
-									{breakdownOption ? <AnalysisChart option={breakdownOption} height={260} /> : <div className="analysis-empty">暂无计时数据</div>}
+									<div className="analysis-chart-title">{t("analysis.section.breakdownTitle")}</div>
+									{breakdownOption ? <AnalysisChart option={breakdownOption} height={260} /> : <div className="analysis-empty">{t("analysis.section.emptyTiming")}</div>}
 								</div>
 							</div>
 						</section>
 
 						<section className="analysis-section">
 							<header className="analysis-section-head">
-								<h4>指标时间线</h4>
-								<span className="analysis-hint">可多选叠加对比</span>
-								<div className="analysis-tabs" role="group" aria-label="指标时间线（可多选叠加）">
-									{METRIC_TABS.map((tab) => {
+								<h4>{t("analysis.section.metrics")}</h4>
+								<span className="analysis-hint">{t("analysis.section.metricsHint")}</span>
+								<div className="analysis-tabs" role="group" aria-label={t("analysis.section.metricsAria")}>
+									{tabs.map((tab) => {
 										const on = metrics.includes(tab.id);
 										return (
 											<button
@@ -674,12 +703,12 @@ export function ConversationAnalysisModal({ conversationId, conversationTitle, o
 							</header>
 							{costWithoutPrices ? (
 								<div className="analysis-empty">
-									这些消息没有记录花费：升级前的历史消息不含每步花费，模型未公布价格时也算不出来。
+									{t("analysis.section.noCostRecorded")}
 								</div>
 							) : metricOption ? (
 								<AnalysisChart option={metricOption} height={metricChartHeight(metricRows)} />
 							) : (
-								<div className="analysis-empty">这一步指标还没有数据（历史消息没有计时 / 用量）。</div>
+								<div className="analysis-empty">{t("analysis.section.noMetricData")}</div>
 							)}
 						</section>
 					</>

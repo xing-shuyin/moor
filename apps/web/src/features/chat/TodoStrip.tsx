@@ -1,12 +1,14 @@
 import { useState } from "react";
 import type { TodoItem } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { useI18n } from "../../i18n";
 
 /**
  * Conversation task checklist maintained by the `todo_write` tool; shown above the composer.
  * The close button clears the stored checklist (DELETE /api/conversations/:id/todos), not just hides it.
  */
 export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onClear?: () => Promise<void> | void }) {
+	const { t } = useI18n();
 	const [collapsed, setCollapsed] = useState(true);
 	const [clearing, setClearing] = useState(false);
 	const [clearError, setClearError] = useState(false);
@@ -32,13 +34,13 @@ export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onCl
 	};
 
 	return (
-		<div className="todo-strip" role="status" aria-label="任务清单">
+		<div className="todo-strip" role="status" aria-label={t("chat.todo.listAria")}>
 			<div className="todo-strip-head">
 				<button
 					type="button"
 					className="todo-strip-toggle"
 					aria-expanded={!collapsed}
-					data-tip={collapsed ? "展开任务清单" : "收起任务清单"}
+					data-tip={collapsed ? t("chat.todo.expand") : t("chat.todo.collapse")}
 					onClick={() => setCollapsed((c) => !c)}
 				>
 					<span className="todo-strip-count">{pct}%</span>
@@ -48,7 +50,7 @@ export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onCl
 				</button>
 				{clearError && (
 					<span className="todo-strip-error" role="alert">
-						清空失败
+						{t("chat.todo.clearFailed")}
 					</span>
 				)}
 				<button
@@ -56,8 +58,8 @@ export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onCl
 					className="todo-strip-close"
 					onClick={() => void clear()}
 					disabled={clearing || !onClear}
-					data-tip={clearing ? "正在清空…" : "清空任务清单并关闭"}
-					aria-label="清空任务清单并关闭"
+					data-tip={clearing ? t("chat.todo.clearing") : t("chat.todo.clearAria")}
+					aria-label={t("chat.todo.clearAria")}
 				>
 					<Icon name={clearing ? "spinner" : "x"} size={12} className={clearing ? "spin" : undefined} />
 				</button>
@@ -74,8 +76,8 @@ export function TodoStrip({ todos, onClear }: { todos: readonly TodoItem[]; onCl
 								) : null}
 							</span>
 							<span className="todo-text">{todo.content}</span>
-							{todo.priority === "high" && <span className="badge amber">高</span>}
-							{todo.priority === "low" && <span className="badge">低</span>}
+							{todo.priority === "high" && <span className="badge amber">{t("chat.todo.highPriority")}</span>}
+							{todo.priority === "low" && <span className="badge">{t("chat.todo.lowPriority")}</span>}
 						</div>
 					))}
 				</div>

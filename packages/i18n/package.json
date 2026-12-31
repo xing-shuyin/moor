@@ -1,0 +1,33 @@
+{
+	"name": "@app/i18n",
+	"version": "0.1.0",
+	"description": "Framework-agnostic ICU MessageFormat core, built-in zh-CN/en catalogs, locale pack validation and merging.",
+	"type": "module",
+	"license": "MIT",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		},
+		"./merge": {
+			"types": "./src/merge.ts",
+			"default": "./src/merge.ts"
+		},
+		"./locales/zh-CN": {
+			"types": "./src/locales/zh-CN.ts",
+			"default": "./src/locales/zh-CN.ts"
+		},
+		"./locales/en": {
+			"types": "./src/locales/en.ts",
+			"default": "./src/locales/en.ts"
+		},
+		"./locales/pseudo": {
+			"types": "./src/locales/pseudo.ts",
+			"default": "./src/locales/pseudo.ts"
+		}
+	},
+	"dependencies": {
+		"@formatjs/icu-messageformat-parser": "^3.5.24",
+		"intl-messageformat": "^11.1.0"
+	}
+}

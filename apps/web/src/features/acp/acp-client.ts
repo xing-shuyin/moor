@@ -8,6 +8,8 @@ export const ACP_CHAT_LIST_URL = "/api/acp/chats?limit=100";
 export const ACP_AGENTS_URL = "/api/acp/agents";
 export const ACP_CHANGED_EVENT = "app-acp-changed";
 
+import { t } from "../../i18n";
+
 export function acpTaskDetailUrl(taskId: string): string {
 	return `/api/acp/tasks/${encodeURIComponent(taskId)}`;
 }
@@ -59,18 +61,18 @@ export function isAcpAbortError(error: unknown): boolean {
 
 export function acpErrorText(error: unknown): string {
 	if (error instanceof Error) {
-		let text = error.message?.trim() || error.name || "未知错误";
+		let text = error.message?.trim() || error.name || t("acp.common.unknownError");
 		const code = (error as { code?: unknown }).code;
 		if ((typeof code === "string" || typeof code === "number") && String(code).trim() && !text.includes(String(code))) text += `（${String(code)}）`;
 		const cause = (error as { cause?: unknown }).cause;
 		if (cause) {
 			const detail = cause instanceof Error ? cause.message?.trim() || cause.name : typeof cause === "string" ? cause.trim() : "";
-			if (detail && !text.includes(detail)) text += `（原因：${detail}）`;
+			if (detail && !text.includes(detail)) text += t("acp.error.cause", { detail });
 		}
 		return text;
 	}
-	if (typeof error === "string") return error.trim() || "未知错误";
-	if (error === undefined || error === null) return "未知错误";
+	if (typeof error === "string") return error.trim() || t("acp.common.unknownError");
+	if (error === undefined || error === null) return t("acp.common.unknownError");
 	return String(error);
 }
 
@@ -89,7 +91,7 @@ async function requestAcpJson<T>(method: "GET" | "POST", url: string, body: unkn
 		});
 	} catch (error) {
 		if (isAcpAbortError(error)) throw error;
-		throw new Error(`无法连接到 App 服务：${acpErrorText(error)}`);
+		throw new Error(t("acp.error.cannotConnect", { detail: acpErrorText(error) }));
 	}
 	const text = await response.text();
 	let payload: unknown = null;
