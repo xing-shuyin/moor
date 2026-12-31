@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /**
  * Versioned schema migrations. Each entry upgrades from version (index) to version (index + 1).
@@ -730,6 +730,13 @@ CREATE TABLE IF NOT EXISTS omni_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_omni_audit_plugin ON omni_audit(plugin_id, id DESC);
 `);
+	},
+	(db) => {
+		// v15: per-conversation thinking effort remembered alongside model.
+		const cols = db.prepare("PRAGMA table_info(conversations)").all() as Array<{ name: string }>;
+		if (!cols.some((c) => c.name === "thinking_level")) {
+			db.exec("ALTER TABLE conversations ADD COLUMN thinking_level TEXT");
+		}
 	},
 ];
 

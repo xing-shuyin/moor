@@ -48,6 +48,7 @@ describe("WebSocket event delivery scopes", () => {
 		expect(Object.keys(SERVER_EVENT_SCOPE).sort()).toEqual([
 			"auto",
 			"chat",
+			"conversations",
 			"interaction",
 			"links",
 			"magpie",

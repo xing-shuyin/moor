@@ -14,6 +14,7 @@ import {
 } from "@app/engine";
 import type {
 	ChatMessage,
+	ThinkingLevel,
 	CompactionMark,
 	Conversation,
 	ConversationDetail,
@@ -396,6 +397,7 @@ export interface ForkConversationMeta {
 	readonly title: string;
 	readonly workspaceId: string;
 	readonly model: string | null;
+	readonly thinkingLevel?: ThinkingLevel | null;
 	readonly permission: ConversationPermission;
 	readonly extraSystemPrompt?: string;
 	readonly createdAt: number;
@@ -862,10 +864,10 @@ export class TranscriptRepository {
 			});
 			this.db
 				.prepare(
-					`INSERT INTO conversations(id, title, workspace_id, model, permission, created_at, updated_at, forked_from)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					`INSERT INTO conversations(id, title, workspace_id, model, thinking_level, permission, created_at, updated_at, forked_from)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				)
-				.run(meta.id, meta.title, meta.workspaceId, meta.model, meta.permission, meta.createdAt, meta.updatedAt, meta.forkedFrom);
+				.run(meta.id, meta.title, meta.workspaceId, meta.model, meta.thinkingLevel ?? null, meta.permission, meta.createdAt, meta.updatedAt, meta.forkedFrom);
 			this.copyBranch(sourceId, meta.id, meta.sourceLeafId ?? null);
 			this.refreshConversationDerived(meta.id);
 			const row = this.getConversationRow(meta.id)!;
@@ -1202,6 +1204,7 @@ export function rowToConversation(row: Record<string, unknown>): Conversation {
 		kind,
 		...(agent ? { agent } : {}),
 		model: (row.model as string | null) ?? null,
+		thinkingLevel: typeof row.thinking_level === "string" && row.thinking_level ? (row.thinking_level as ThinkingLevel) : null,
 		permission: (row.permission as ConversationPermission | null) ?? "workspace",
 		...(typeof row.extra_system_prompt === "string" && row.extra_system_prompt ? { extraSystemPrompt: row.extra_system_prompt } : {}),
 		createdAt: Number(row.created_at ?? 0),

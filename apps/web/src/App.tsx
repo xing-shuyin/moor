@@ -33,6 +33,7 @@ import { classifyShortcutTarget, getShortcutSettings, loadShortcutSettings, matc
 import { collectRunningConversationTargets, pickRunningSwitchTarget, type RunningSwitchDirection } from "./running-conversations";
 import { loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from "./display";
 import { ChatView } from "./features/chat/ChatView";
+import { readRecentModelIds, recordRecentModelId } from "./components/selectors";
 import { GlobalQuestionPopup } from "./features/chat/GlobalQuestionPopup";
 import { getQuestionPopupMode, loadQuestionPopupMode, onQuestionPopupModeChange } from "./question-popup";
 import { SubagentConversation } from "./features/chat/SubagentConversation";
@@ -132,8 +133,14 @@ export function App() {
 	const workspaceLimitsRef = useRef<Map<string, number>>(new Map());
 	const loadingMoreRef = useRef<Set<string>>(new Set());
 	const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-	const [activeModel, setActiveModel] = useState<string | null>(() => localStorage.getItem(storageKey("model")));
-	const [thinking, setThinkingState] = useState<ThinkingLevel>(readStoredThinking);
+	// Draft preferences for a not-yet-created conversation; persisted conversations keep their own model/thinkingLevel.
+	const [recentModels, setRecentModels] = useState<string[]>(() => readRecentModelIds());
+	const [draftModel, setDraftModel] = useState<string | null>(() => localStorage.getItem(storageKey("model")));
+	const [draftThinking, setDraftThinkingState] = useState<ThinkingLevel>(readStoredThinking);
+	const [livePrefs, setLivePrefs] = useState<Record<string, { model: string | null; thinkingLevel: ThinkingLevel | null; at: number }>>({});
+	const [detailPrefs, setDetailPrefs] = useState<Record<string, { model: string | null; thinkingLevel: ThinkingLevel | null; at: number }>>({});
+	const [optimisticPrefs, setOptimisticPrefs] = useState<Record<string, Partial<{ model: string | null; thinkingLevel: ThinkingLevel | null }>>>({});
+	const prefPatchSeqRef = useRef(new Map<string, number>());
 	const [display, setDisplay] = useState<DisplaySettings>(loadDisplaySettings);
 	/** Pending question/approval display mode (server setting, mirrored by ./question-popup). */
 	const [questionPopupMode, setQuestionPopupMode] = useState<QuestionPopupMode>(getQuestionPopupMode);
@@ -325,15 +332,88 @@ export function App() {
 		return () => window.clearTimeout(timer);
 	}, [toast]);
 
-	const setThinking = useCallback((level: ThinkingLevel) => {
-		setThinkingState(level);
-		localStorage.setItem(storageKey("thinking"), level);
+	// True when the main column shows an existing engine conversation (not a draft, ACP chat, subagent or ACP task).
+	const activeMainConversationId = !activeConversationId || viewedAcp || viewedSubagentId || activeConversationKind === "acp"
+		? null
+		: activeConversationId;
+	const activeMainConversationIdRef = useRef<string | null>(activeMainConversationId);
+	activeMainConversationIdRef.current = activeMainConversationId;
+
+	const applyOptimisticPref = useCallback((id: string, patch: Partial<{ model: string | null; thinkingLevel: ThinkingLevel | null }>) => {
+		setOptimisticPrefs((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
 	}, []);
 
+	const persistConversationPref = useCallback(async (
+		id: string,
+		body: { model?: string | null; thinkingLevel?: ThinkingLevel | null },
+		optimistic: Partial<{ model: string | null; thinkingLevel: ThinkingLevel | null }>,
+		previous: { model: string | null; thinkingLevel: ThinkingLevel | null },
+	) => {
+		const seq = (prefPatchSeqRef.current.get(id) ?? 0) + 1;
+		prefPatchSeqRef.current.set(id, seq);
+		applyOptimisticPref(id, optimistic);
+		try {
+			const updated = await api.patch<Conversation>(`/api/conversations/${id}`, body);
+			// WS broadcast already carries this write; keeping optimistic until then avoids a flash back.
+			setLivePrefs((prev) => ({ ...prev, [id]: { model: updated.model ?? null, thinkingLevel: updated.thinkingLevel ?? null, at: Date.now() } }));
+			setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, model: updated.model ?? null, thinkingLevel: updated.thinkingLevel ?? null } : c)));
+		} catch (err) {
+			if (prefPatchSeqRef.current.get(id) !== seq) return;
+			setOptimisticPrefs((prev) => {
+				const next = { ...prev[id] };
+				for (const key of Object.keys(optimistic)) {
+					if (next[key as keyof typeof next] === optimistic[key as keyof typeof optimistic]) {
+						(next as Record<string, unknown>)[key] = previous[key as keyof typeof previous];
+					}
+				}
+				return { ...prev, [id]: next };
+			});
+			notify(t("chat.modelSaveFailed", { error: errorText(err) }), "error");
+		} finally {
+			if (prefPatchSeqRef.current.get(id) === seq) {
+				setOptimisticPrefs((prev) => {
+					const entry = { ...prev[id] };
+					for (const key of Object.keys(optimistic)) delete entry[key as keyof typeof entry];
+					const next = { ...prev };
+					if (Object.keys(entry).length > 0) next[id] = entry;
+					else delete next[id];
+					return next;
+				});
+			}
+		}
+	}, [applyOptimisticPref, notify, t]);
+
+	const setThinking = useCallback((level: ThinkingLevel) => {
+		const convId = activeMainConversationIdRef.current;
+		if (!convId) {
+			setDraftThinkingState(level);
+			localStorage.setItem(storageKey("thinking"), level);
+			return;
+		}
+		const summary = conversationsRef.current.find((c) => c.id === convId);
+		const prev = {
+			model: summary?.model ?? livePrefs[convId]?.model ?? null,
+			thinkingLevel: summary?.thinkingLevel ?? livePrefs[convId]?.thinkingLevel ?? level,
+		};
+		void persistConversationPref(convId, { thinkingLevel: level }, { thinkingLevel: level }, prev);
+	}, [persistConversationPref, livePrefs]);
+
 	const setModel = useCallback((id: string) => {
-		setActiveModel(id);
-		localStorage.setItem(storageKey("model"), id);
-	}, []);
+		if (!id) return;
+		setRecentModels(recordRecentModelId(id));
+		const convId = activeMainConversationIdRef.current;
+		if (!convId) {
+			setDraftModel(id);
+			localStorage.setItem(storageKey("model"), id);
+			return;
+		}
+		const summary = conversationsRef.current.find((c) => c.id === convId);
+		const prev = {
+			model: summary?.model ?? livePrefs[convId]?.model ?? id,
+			thinkingLevel: summary?.thinkingLevel ?? livePrefs[convId]?.thinkingLevel ?? null,
+		};
+		void persistConversationPref(convId, { model: id }, { model: id }, prev);
+	}, [persistConversationPref, livePrefs]);
 
 	const applyDisplay = useCallback((next: DisplaySettings) => {
 		saveDisplaySettings(next);
@@ -762,17 +842,19 @@ export function App() {
 		if (!ws) throw new Error(t("shell.noWorkspaceOpen"));
 		const conv = await api.post<Conversation>("/api/conversations", {
 			workspaceId: ws.id,
-			model: activeModel,
+			model: draftModel,
+			thinkingLevel: draftThinking,
 			...(permission ? { permission } : {}),
 		});
 			socket.subscribe(conv.id);
 		setActiveConversationKind("main");
 		setViewedAcp(null);
 		setActiveConversationId(conv.id);
+		setLivePrefs((prev) => ({ ...prev, [conv.id]: { model: conv.model ?? null, thinkingLevel: conv.thinkingLevel ?? null, at: Date.now() } }));
 		localStorage.setItem(storageKey("conversation"), conv.id);
 		void refreshConversations();
 		return conv;
-	}, [locale, activeWorkspaces, activeWorkspaceId, activeModel, refreshConversations]);
+	}, [locale, activeWorkspaces, activeWorkspaceId, draftModel, draftThinking, refreshConversations]);
 
 	const renameConversation = useCallback(
 		async (id: string, title: string) => {
@@ -1275,6 +1357,11 @@ export function App() {
 						);
 					}
 				}
+			} else if (event.channel === "conversations" && event.type === "updated") {
+				const model = event.model ?? null;
+				const thinkingLevel = event.thinkingLevel ?? null;
+				setLivePrefs((prev) => ({ ...prev, [event.conversationId]: { model, thinkingLevel, at: Date.now() } }));
+				setConversations((prev) => prev.map((c) => (c.id === event.conversationId ? { ...c, model, thinkingLevel } : c)));
 			} else if (event.channel === "magpie") {
 				void refreshMagpie();
 			} else if (event.channel === "links") {
@@ -1315,17 +1402,36 @@ export function App() {
 		return () => window.clearInterval(timer);
 	}, [refreshMagpie]);
 
-	// Keep the selected model valid against magpie's catalog.
+	// Drafts without an explicit choice default to the first available model; saved conversations keep their own model.
 	useEffect(() => {
-		const list = magpie?.models ?? [];
-		if (list.length === 0) return;
-		setActiveModel((prev) => {
-			if (prev && list.some((m) => m.id === prev)) return prev;
-			const next = list[0]!.id;
-			localStorage.setItem(storageKey("model"), next);
-			return next;
-		});
+		const first = magpie?.models?.[0]?.id;
+		if (!first) return;
+		setDraftModel((prev) => prev ?? first);
 	}, [magpie]);
+
+	const handleConversationMetaLoaded = useCallback((id: string, meta: { model: string | null; thinkingLevel?: ThinkingLevel | null }) => {
+		setDetailPrefs((prev) => {
+			const cur = prev[id];
+			const next = { model: meta.model ?? null, thinkingLevel: meta.thinkingLevel ?? null };
+			if (cur && cur.model === next.model && cur.thinkingLevel === next.thinkingLevel) return prev;
+			return { ...prev, [id]: { ...next, at: Date.now() } };
+		});
+	}, []);
+
+	const activeSummary = activeConversationId ? conversations.find((c) => c.id === activeConversationId) : undefined;
+	const activeLive = activeConversationId ? livePrefs[activeConversationId] : undefined;
+	const activeDetail = activeConversationId ? detailPrefs[activeConversationId] : undefined;
+	const activeOptimistic = activeConversationId ? optimisticPrefs[activeConversationId] : undefined;
+	// Freshest server-observed value wins (WS / PATCH response vs latest detail fetch vs summary list).
+	const preferLive = Boolean(activeLive && (!activeDetail || activeLive.at >= activeDetail.at));
+	const baseModel = preferLive ? activeLive!.model : (activeDetail ? activeDetail.model : (activeSummary?.model ?? activeLive?.model ?? null));
+	const baseThinking = preferLive ? activeLive!.thinkingLevel : (activeDetail ? activeDetail.thinkingLevel : (activeSummary?.thinkingLevel ?? activeLive?.thinkingLevel ?? null));
+	const activeModel: string | null = activeMainConversationId
+		? (activeOptimistic && "model" in activeOptimistic ? (activeOptimistic.model ?? null) : baseModel)
+		: (draftModel ?? magpie?.models?.[0]?.id ?? null);
+	const thinking: ThinkingLevel = activeMainConversationId
+		? (activeOptimistic && "thinkingLevel" in activeOptimistic ? activeOptimistic.thinkingLevel : baseThinking) ?? draftThinking
+		: draftThinking;
 
 	const activeWorkspace = activeWorkspaces.find((w) => w.id === activeWorkspaceId);
 
@@ -1499,6 +1605,8 @@ export function App() {
 								onModelChange={setModel}
 								thinking={thinking}
 								onThinkingChange={setThinking}
+								recentModels={recentModels}
+								onConversationMetaLoaded={handleConversationMetaLoaded}
 								display={display}
 								magpie={magpie}
 								onOpenMagpie={() => openSettings("magpie")}

@@ -109,7 +109,9 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const github = new GitHubService(workspaces);
 	const terminals = new TerminalService(workspaces);
 	const bgTasks = new BgTaskService(workspaces);
-	const conversations = new ConversationsService(database, workspaces);
+	const conversations = new ConversationsService(database, workspaces, undefined, (conversation) => {
+		events.publish({ channel: "conversations", type: "updated", conversationId: conversation.id, model: conversation.model ?? null, thinkingLevel: conversation.thinkingLevel ?? null });
+	});
 	const acpStore = new SqliteAcpChatStore(database);
 	const acpHome = resolve(config.dataDir, "acp");
 	// Import legacy chats.json before AcpComponent (re)loads chats so shared `conversations` is complete.

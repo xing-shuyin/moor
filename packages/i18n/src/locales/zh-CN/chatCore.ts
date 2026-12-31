@@ -122,6 +122,7 @@ export const chatCoreZhCN = {
 	"chat.copy.clipboardDenied": "浏览器拒绝了剪贴板写入",
 	"chat.noModels": "还没有可用模型，请先在「模型供应商」中添加 magpie 提供商",
 	"chat.openWorkspaceFirst": "请先打开一个工作区",
+	"chat.modelSaveFailed": "保存模型偏好失败：{error}",
 	"chat.sendFailed": "发送失败：{error}",
 	"chat.withdrawn": "已撤回到输入框，图片与引用已保留",
 	"chat.withdrawFailed": "撤回失败：{error}",

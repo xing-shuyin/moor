@@ -196,3 +196,36 @@ describe("ConversationsService extraSystemPrompt", () => {
 		expect((await service.require(created.id)).extraSystemPrompt).toBeUndefined();
 	});
 });
+
+
+describe("ConversationsService per-conversation model & thinkingLevel memory", () => {
+	it("persists model and thinkingLevel independently and keeps updatedAt unchanged on preference switch", async () => {
+		const changed: string[] = [];
+		const dir = await mkdtemp(join(tmpdir(), "app-conv-model-"));
+		await writeFile(join(dir, "conversations.json"), JSON.stringify([baseConv]), "utf8");
+		const { db } = openAppDatabase(dir);
+		const workspaces = { getRecord: async (id: string) => ({ id }) } as unknown as WorkspaceService;
+		const service = new ConversationsService(db, workspaces, undefined, (c) => changed.push(`${c.model}:${c.thinkingLevel}`));
+
+		const updated = await service.update(baseConv.id, { model: "prov/b", thinkingLevel: "high" });
+		expect(updated.model).toBe("prov/b");
+		expect(updated.thinkingLevel).toBe("high");
+		expect(updated.updatedAt).toBe(10);
+		expect(changed).toEqual(["prov/b:high"]);
+
+		// Reload from a fresh service instance over the same SQLite file (restart safety).
+		const { db: db2 } = openAppDatabase(dir);
+		const reopened = new ConversationsService(db2, workspaces);
+		const reloaded = await reopened.require(baseConv.id);
+		expect(reloaded.model).toBe("prov/b");
+		expect(reloaded.thinkingLevel).toBe("high");
+
+		// A second conversation changing model does not touch this one.
+		const other = await reopened.create({ workspaceId: "ws_test", model: "prov/c", thinkingLevel: "low" } as any);
+		await reopened.update(other.id, { model: "prov/d", thinkingLevel: "off" });
+		const again = await reopened.require(baseConv.id);
+		expect(again.model).toBe("prov/b");
+		expect(again.thinkingLevel).toBe("high");
+		db2.close();
+	});
+});

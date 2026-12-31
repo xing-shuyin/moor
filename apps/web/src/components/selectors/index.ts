@@ -13,3 +13,4 @@ export {
 	type ModelSelectProps,
 	type ModelSelectAcpAgent,
 } from "./ModelSelect";
+export { recordRecentModelId, readRecentModelIds } from "./model-recents";

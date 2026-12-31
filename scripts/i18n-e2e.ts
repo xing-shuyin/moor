@@ -89,9 +89,9 @@ try {
 					if (lang) lang.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 				})()`);
 			});
-			await page.waitFor(`!!document.querySelector('.language-options input[value="en"]')`, 10_000, "language radio en rendered");
-			await page.click({ selector: '.language-options input[value="en"]' }).catch(async () => {
-				await page.evaluate(`document.querySelector('.language-options input[value="en"]')?.click()`);
+			await page.waitFor(`!!document.querySelector('.language-studio [data-locale="en"]')`, 10_000, "language radio en rendered");
+			await page.click({ selector: '.language-studio [data-locale="en"]' }).catch(async () => {
+				await page.evaluate(`document.querySelector('.language-studio [data-locale="en"]')?.click()`);
 			});
 			await page.waitFor(`document.documentElement.lang === "en"`, 10_000, "html lang=en after UI click");
 			check.check("UI language switch hot-applies English without reload", true);
@@ -114,10 +114,10 @@ try {
 					if (lang) lang.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 				})()`);
 			});
-			await page.waitFor(`Array.from(document.querySelectorAll('label.language-option')).some(el => el.textContent && el.textContent.includes('日本語'))`, 20_000, "Japanese label appears in locale list");
+			await page.waitFor(`Array.from(document.querySelectorAll('.lang-option-card.pack')).some(el => el.textContent && el.textContent.includes('日本語'))`, 20_000, "Japanese label appears in locale list");
 			check.check("Japanese pack appears in settings language selector", true);
-			await page.click({ selector: 'label.language-option input[value="ja"]' }).catch(async () => {
-				await page.evaluate(`document.querySelector('label.language-option input[value="ja"]')?.click()`);
+			await page.click({ selector: '.language-studio [data-locale="ja"]' }).catch(async () => {
+				await page.evaluate(`document.querySelector('.language-studio [data-locale="ja"]')?.click()`);
 			});
 			await page.waitFor(`document.documentElement.lang === "ja"`, 20_000, "html lang=ja after selecting pack");
 			const commonSaveText = await page.evaluate<string>(`document.body.innerText`);

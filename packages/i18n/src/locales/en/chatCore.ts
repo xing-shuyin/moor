@@ -124,6 +124,7 @@ export const chatCoreEn = {
 	"chat.copy.clipboardDenied": "The browser denied clipboard access",
 	"chat.noModels": "No models available yet. Add a magpie provider under “Model Providers” first.",
 	"chat.openWorkspaceFirst": "Open a workspace first",
+	"chat.modelSaveFailed": "Failed to save model preference: {error}",
 	"chat.sendFailed": "Failed to send: {error}",
 	"chat.withdrawn": "Withdrawn back to the input box; images and references are preserved",
 	"chat.withdrawFailed": "Failed to withdraw: {error}",

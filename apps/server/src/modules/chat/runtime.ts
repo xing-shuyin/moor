@@ -898,13 +898,19 @@ export class ChatRuntime {
 		const attachmentContent = await this.deps.attachments.buildUserContent(conversation.workspaceId, text, model);
 		const titlePatch =
 			!options.preserveTitle && conversation.title === DEFAULT_TITLE ? { title: titleFromPrompt(text) } : {};
-		await this.deps.conversations.touch(conversationId, { ...titlePatch, model: model.id, permission });
+		const thinkingLevel = input.thinkingLevel ?? conversation.thinkingLevel ?? undefined;
+		await this.deps.conversations.touch(conversationId, {
+			...titlePatch,
+			model: model.id,
+			...(input.thinkingLevel !== undefined ? { thinkingLevel: input.thinkingLevel } : {}),
+			permission,
+		});
 		return {
 			conversationId,
 			workspace,
 			root: workspace.path,
 			model: { provider: model.provider, id: model.id },
-			thinkingLevel: input.thinkingLevel,
+			thinkingLevel,
 			text,
 			content: attachmentContent?.blocks ?? null,
 			backend,

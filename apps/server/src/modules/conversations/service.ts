@@ -7,6 +7,7 @@ import type {
 	ConversationPermission,
 	ConversationSummary,
 	CreateConversationInput,
+	ThinkingLevel,
 	ForkConversationInput,
 	UpdateConversationInput,
 } from "@app/protocol";
@@ -34,6 +35,7 @@ export class ConversationsService {
 		readonly db: AppDatabase,
 		private readonly workspaces: WorkspaceService,
 		transcripts?: TranscriptRepository,
+		private readonly onModelChanged?: (conversation: Conversation) => void,
 	) {
 		this.transcripts = transcripts ?? new TranscriptRepository(db);
 	}
@@ -84,6 +86,7 @@ export class ConversationsService {
 			title: input.title?.trim() || DEFAULT_TITLE,
 			workspaceId: input.workspaceId,
 			model: input.model ?? null,
+			thinkingLevel: input.thinkingLevel ?? null,
 			permission: input.permission ?? DEFAULT_CONVERSATION_PERMISSION,
 			createdAt: now,
 			updatedAt: now,
@@ -100,14 +103,15 @@ export class ConversationsService {
 	private insertConversationRow(meta: Conversation): void {
 		this.db
 			.prepare(
-				`INSERT INTO conversations(id, title, workspace_id, model, permission, created_at, updated_at, forked_from, schedule_id, archived_at, imported_from_json, preview, message_count, stats_json, extra_system_prompt)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '{}', ?)`,
+				`INSERT INTO conversations(id, title, workspace_id, model, thinking_level, permission, created_at, updated_at, forked_from, schedule_id, archived_at, imported_from_json, preview, message_count, stats_json, extra_system_prompt)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '{}', ?)`,
 			)
 			.run(
 				meta.id,
 				meta.title,
 				meta.workspaceId,
 				meta.model,
+				meta.thinkingLevel ?? null,
 				meta.permission ?? DEFAULT_CONVERSATION_PERMISSION,
 				meta.createdAt,
 				meta.updatedAt,
@@ -187,12 +191,13 @@ export class ConversationsService {
 	}
 
 	async update(id: string, input: UpdateConversationInput): Promise<Conversation> {
-		return this.db.transaction(() => {
+		const result = this.db.transaction(() => {
 			const existing = this.requireSync(id);
 			const isAcp = existing.kind === "acp";
 			const next: Conversation = { ...existing };
 			if (input.title !== undefined) next.title = input.title;
 			if (input.model !== undefined) next.model = input.model;
+			if (input.thinkingLevel !== undefined) next.thinkingLevel = input.thinkingLevel;
 			if (input.permission !== undefined) next.permission = input.permission;
 			if (input.extraSystemPrompt !== undefined) {
 				if (input.extraSystemPrompt) next.extraSystemPrompt = input.extraSystemPrompt;
@@ -200,18 +205,21 @@ export class ConversationsService {
 			}
 			if (input.archived === true) next.archivedAt = existing.archivedAt ?? Date.now();
 			else if (input.archived === false) delete next.archivedAt;
-			if (input.title !== undefined || (!isAcp && (input.model !== undefined || input.permission !== undefined))) next.updatedAt = Date.now();
+			// Changing model / thinking effort is a preference switch, not conversation activity: keep list order.
+			if (input.title !== undefined || (!isAcp && input.permission !== undefined)) next.updatedAt = Date.now();
 			this.db
-				.prepare("UPDATE conversations SET title = ?, model = ?, permission = ?, archived_at = ?, updated_at = ?, extra_system_prompt = ? WHERE id = ?")
-				.run(next.title, next.model, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.archivedAt ?? null, next.updatedAt, next.extraSystemPrompt ?? null, id);
+				.prepare("UPDATE conversations SET title = ?, model = ?, thinking_level = ?, permission = ?, archived_at = ?, updated_at = ?, extra_system_prompt = ? WHERE id = ?")
+				.run(next.title, next.model, next.thinkingLevel ?? null, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.archivedAt ?? null, next.updatedAt, next.extraSystemPrompt ?? null, id);
 			const row = this.transcripts.getConversationRow(id);
 			if (!row) throw notFound("Conversation");
-			return rowToConversation(row);
+			return { conversation: rowToConversation(row), modelChanged: (existing.model ?? null) !== (next.model ?? null) || (existing.thinkingLevel ?? null) !== (next.thinkingLevel ?? null) };
 		});
+		if (result.modelChanged) this.onModelChanged?.(result.conversation);
+		return result.conversation;
 	}
 
-	async touch(id: string, patch: { title?: string; model?: string | null; permission?: ConversationPermission } = {}): Promise<Conversation | null> {
-		return this.db.transaction(() => {
+	async touch(id: string, patch: { title?: string; model?: string | null; thinkingLevel?: ThinkingLevel | null; permission?: ConversationPermission } = {}): Promise<Conversation | null> {
+		const result = this.db.transaction(() => {
 			const row = this.transcripts.getConversationRow(id);
 			if (!row) return null;
 			const existing = rowToConversation(row);
@@ -219,15 +227,23 @@ export class ConversationsService {
 				...existing,
 				...(patch.title !== undefined && patch.title.trim() ? { title: patch.title.trim().slice(0, 120) } : {}),
 				...(patch.model !== undefined ? { model: patch.model } : {}),
+				...(patch.thinkingLevel !== undefined ? { thinkingLevel: patch.thinkingLevel } : {}),
 				...(patch.permission !== undefined ? { permission: patch.permission } : {}),
 				updatedAt: Date.now(),
 			};
 			this.db
-				.prepare("UPDATE conversations SET title = ?, model = ?, permission = ?, updated_at = ? WHERE id = ?")
-				.run(next.title, next.model, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.updatedAt, id);
+				.prepare("UPDATE conversations SET title = ?, model = ?, thinking_level = ?, permission = ?, updated_at = ? WHERE id = ?")
+				.run(next.title, next.model, next.thinkingLevel ?? null, next.permission ?? DEFAULT_CONVERSATION_PERMISSION, next.updatedAt, id);
 			const updatedRow = this.transcripts.getConversationRow(id);
-			return updatedRow ? rowToConversation(updatedRow) : null;
+			return updatedRow
+				? {
+						conversation: rowToConversation(updatedRow),
+						modelChanged: (existing.model ?? null) !== (next.model ?? null) || (existing.thinkingLevel ?? null) !== (next.thinkingLevel ?? null),
+					}
+				: null;
 		});
+		if (result?.modelChanged && result.conversation) this.onModelChanged?.(result.conversation);
+		return result?.conversation ?? null;
 	}
 
 	async fork(id: string, input: ForkConversationInput): Promise<Conversation> {
@@ -240,6 +256,7 @@ export class ConversationsService {
 			title: input.title?.trim() || `${source.title} 副本`,
 			workspaceId: source.workspaceId,
 			model: source.model,
+			thinkingLevel: source.thinkingLevel ?? null,
 			permission: source.permission ?? DEFAULT_CONVERSATION_PERMISSION,
 			...(source.extraSystemPrompt ? { extraSystemPrompt: source.extraSystemPrompt } : {}),
 			createdAt: now,

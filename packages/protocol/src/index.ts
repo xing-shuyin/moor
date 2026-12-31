@@ -26,6 +26,7 @@ export function normalizeAppName(value: string | null | undefined): string {
 /* ------------------------------------------------------------------ */
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export const ThinkingLevelSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
 export type StopReason = "stop" | "tool_use" | "length" | "aborted" | "error";
 
 export interface TokenUsage {
@@ -344,6 +345,8 @@ export interface Conversation {
 	extraSystemPrompt?: string;
 	/** Missing on older records: treat as `workspace`. */
 	permission?: ConversationPermission;
+	/** Per-conversation thinking effort remembered across turns and switches (null/undefined = caller default). */
+	thinkingLevel?: ThinkingLevel | null;
 	forkedFrom?: string;
 	/** Set when this conversation was created by a scheduled task run. */
 	scheduleId?: string;
@@ -891,6 +894,7 @@ export type ServerEvent =
 	| { channel: "plugin"; pluginId: string; epoch: number; type: string; payload: unknown }
 	| ({ channel: "chat" } & ChatEvent)
 	| { channel: "magpie"; type: "status_changed" }
+	| { channel: "conversations"; type: "updated"; conversationId: string; model: string | null; thinkingLevel: ThinkingLevel | null }
 	| { channel: "schedules"; type: "changed" }
 	| { channel: "update"; type: "status_changed" }
 	| { channel: "interaction"; conversationId: string; interaction: InteractionView }
@@ -912,6 +916,7 @@ export const CreateConversationInput = z.object({
 	workspaceId: z.string().min(1),
 	extraSystemPrompt: z.string().max(4000).optional(),
 	model: z.string().nullable().optional(),
+	thinkingLevel: ThinkingLevelSchema.nullable().optional(),
 	permission: ConversationPermissionSchema.optional(),
 	/** Internal/host schedule origin: marks the conversation as a scheduled-task run. */
 	scheduleId: z.string().min(1).max(120).optional(),
@@ -1036,6 +1041,7 @@ export const UpdateConversationInput = z.object({
 	extraSystemPrompt: z.string().max(4000).nullable().optional(),
 	title: z.string().trim().min(1).max(200).optional(),
 	model: z.string().nullable().optional(),
+	thinkingLevel: ThinkingLevelSchema.nullable().optional(),
 	permission: ConversationPermissionSchema.optional(),
 	archived: z.boolean().optional(),
 });

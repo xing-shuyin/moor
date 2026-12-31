@@ -65,3 +65,32 @@ describe("ModelSelect", () => {
 		expect(onBackground).not.toHaveBeenCalled();
 	});
 });
+
+describe("ModelSelect 搜索、最近使用与缺失模型保护", () => {
+	it("支持搜索过滤和键盘回车选择", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(<ModelSelect models={models} value="m-1" onChange={onChange} />);
+		await user.click(screen.getByRole("button", { name: "模型" }));
+		const search = screen.getByRole("textbox");
+		await user.type(search, "模型二");
+		expect(document.querySelector(".model-menu-list")?.textContent).not.toContain("模型一");
+		fireEvent.keyDown(search, { key: "Enter" });
+		expect(onChange).toHaveBeenCalledWith("m-2");
+	});
+
+	it("传入最近使用时展示最近使用分组，选择后触发回调", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(<ModelSelect models={models} value="m-1" onChange={onChange} recentModelIds={["m-2"]} />);
+		await user.click(screen.getByRole("button", { name: "模型" }));
+		expect(screen.getByText("最近使用")).toBeTruthy();
+	});
+
+	it("当前模型不在目录中时不丢失选中值，显示暂不可用提示", async () => {
+		const user = userEvent.setup();
+		render(<ModelSelect models={models} value="prov/missing" onChange={() => {}} />);
+		await user.click(screen.getByRole("button", { name: /模型/ }));
+		expect(screen.getByText("当前模型（暂不可用）")).toBeTruthy();
+	});
+});

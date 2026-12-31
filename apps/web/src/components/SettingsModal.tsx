@@ -1248,7 +1248,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							onAcpMagpieChange={setAcpMagpie}
 						/>
 					) : section === "language" ? (
-						<LanguagePanel />
+						<LanguagePanel onOpenPlugins={() => setSection("plugins")} />
 					) : section === "plugins" ? (
 						<PluginsPanel notify={notify} />
 					) : (

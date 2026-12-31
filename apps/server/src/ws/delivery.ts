@@ -15,6 +15,7 @@ export const SERVER_EVENT_SCOPE: Record<ServerEvent["channel"], EventScope> = {
 	links: "conversation",
 	subagent: "parentConversation",
 	magpie: "broadcast",
+	conversations: "broadcast",
 	schedules: "broadcast",
 	update: "broadcast",
 	auto: "broadcast",

@@ -305,6 +305,8 @@ export interface ChatViewProps {
 	onModelChange: (id: string) => void;
 	thinking: ThinkingLevel;
 	onThinkingChange: (level: ThinkingLevel) => void;
+	recentModels?: readonly string[];
+	onConversationMetaLoaded?: (id: string, meta: { model: string | null; thinkingLevel?: ThinkingLevel | null }) => void;
 	display: DisplaySettings;
 	magpie: MagpieStatus | null;
 	onOpenMagpie: () => void;
@@ -341,6 +343,8 @@ export function ChatView({
 	onModelChange,
 	thinking,
 	onThinkingChange,
+	recentModels,
+	onConversationMetaLoaded,
 	display,
 	magpie,
 	onOpenMagpie,
@@ -439,6 +443,8 @@ export function ChatView({
 	permissionRef.current = permission;
 	const onForkEntryRef = useRef(onForkEntry);
 	onForkEntryRef.current = onForkEntry;
+	const onConversationMetaLoadedRef = useRef(onConversationMetaLoaded);
+	onConversationMetaLoadedRef.current = onConversationMetaLoaded;
 	/** Last pending interaction that already played its sound (prevents duplicates if a pending event is re-delivered). */
 	const lastSoundInteractionRef = useRef<string | null>(null);
 	const {
@@ -946,6 +952,7 @@ export function ChatView({
 				api.get<ConversationEntriesPage>(`/api/conversations/${id}/entries?limit=${limit ?? ENTRY_PAGE_LIMIT}`),
 			]);
 			if (currentIdRef.current !== id) return;
+			onConversationMetaLoadedRef.current?.(meta.id, { model: meta.model ?? null, thinkingLevel: meta.thinkingLevel ?? null });
 			setDetail((prev) => {
 				const base: ConversationDetail = {
 					...meta,
@@ -2814,6 +2821,7 @@ ${t("chat.live.outputTruncated")}` : tool.output}
 										if (id) onModelChange(id);
 									}}
 									thinking={thinking}
+									recentModelIds={recentModels}
 									onThinkingChange={(level) => {
 										if (level) onThinkingChange(level);
 									}}
