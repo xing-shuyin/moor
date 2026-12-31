@@ -66,6 +66,12 @@ function isWin(): boolean {
 /** 宿主环境里的 APP_ / KEEL_ 配置会破坏测试隔离（例如 APP_PLUGINS_DIR 指向真实 data/plugins），一律剔除。 */
 const ISOLATED_ENV_PATTERN = /^(?:APP|KEEL)_(?:NAME|PORT|HOST|DATA_DIR|PLUGINS_DIR|WEB_DIST|WORKSPACE)$/i;
 
+/**
+ * 把 process 模式下的子进程 env 中剔除 APP_PLUGINS_DIR / APP_DATA_DIR 等宿主覆盖变量后，
+ * 还要保证 spawn 不继承宿主残留的 `--data-dir` 参数之外的路径：
+ * 注意 `main.ts` 的 `loadConfig` 优先级是 CLI flag > APP_<name>，因此显式传 CLI flag 最稳妥。
+ */
+
 function isolatedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
 	for (const [key, value] of Object.entries(process.env)) {
@@ -160,6 +166,8 @@ export async function startE2EServer(options: E2EServerOptions): Promise<E2EServ
 			host,
 			"--data-dir",
 			dataDir,
+			"--plugins-dir",
+			join(dataDir, "plugins"),
 			"--web-dist",
 			webDist,
 			...(options.workspace ? ["--workspace", options.workspace] : []),

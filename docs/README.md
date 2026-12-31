@@ -8,6 +8,7 @@
 | [project-outline.md](./project-outline.md) | **项目大纲**：按功能快速定位代码位置（引擎、协议、服务端模块、Web 组件、数据文件、文档） |
 | [dev-conventions.md](./dev-conventions.md) | **开发公约（临时产物卫生）**：临时测试数据、一次性脚本、隔离验证数据目录与截图该放哪（系统临时目录或 `.tmp/`）、怎么清理、哪些地方不能放 |
 | [ai-testing.md](./ai-testing.md) | **测试与 AI 自测指南**：假模型网关 + `startApp` 进程内集成测试、前端组件测试、测试分层命令与环境约束 |
+| [plugin-development.md](./plugin-development.md) | **插件开发手册（Omni Plugin System）**：manifest/权限/API 全签名/全流程点位/插件叠插件/内置功能热插拔/在线压缩包与 GitHub URL 安装打包/安装版路径差异/在线热改与测试 |
 | [../design/README.md](../design/README.md) | **新功能设计文档目录**：新功能动手前先把设计方案写进 `design/`，模板见该目录 README |
 
 > 约定：新增或修改可复用组件/工具函数时必须同步更新 `docs/common-components.md`；新增模块、重要文件或功能入口时同步更新 `docs/project-outline.md`；涉及架构取舍或新交互范式时，先在 `design/` 写设计文档并在 `docs/design-philosophy.md` 记录结论；临时测试数据/脚本/截图按 `docs/dev-conventions.md` 放置并在收尾时清理。

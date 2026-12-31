@@ -74,6 +74,7 @@ function toSettingsView(stored: StoredSettings, skills: SkillInfo[] = []): Setti
 		defaultDeferredTools: [...DEFAULT_DEFERRED_TOOLS],
 		sounds: stored.sounds,
 		notifications: stored.notifications,
+		questionPopup: stored.questionPopup,
 		acpMagpie: stored.acpMagpie,
 		shortcuts: stored.shortcuts,
 		auto: stored.auto,

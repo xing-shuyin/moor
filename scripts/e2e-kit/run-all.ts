@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { REPO_ROOT } from "./net.js";
 
-const SCRIPTS = ["chat-ui-e2e.ts", "mobile-ui-e2e.ts", "plugins-e2e.ts", "scroll-stability-e2e.ts", "acp-conversations-e2e.ts"] as const;
+const SCRIPTS = ["chat-ui-e2e.ts", "mobile-ui-e2e.ts", "plugins-e2e.ts", "omni-plugins-e2e.ts", "scroll-stability-e2e.ts", "acp-conversations-e2e.ts"] as const;
 
 const filters = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
 const selected = filters.length > 0 ? SCRIPTS.filter((name) => filters.some((f) => name.includes(f))) : SCRIPTS;

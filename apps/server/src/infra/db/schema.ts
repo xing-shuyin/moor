@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /**
  * Versioned schema migrations. Each entry upgrades from version (index) to version (index + 1).
@@ -644,6 +644,91 @@ CREATE TABLE IF NOT EXISTS acp_approvals (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_acp_approvals_chat ON acp_approvals(conversation_id, status, turn_id);
+`);
+	},
+	(db) => {
+		// v14: Omni Plugin Platform 2.0 — durable jobs, encrypted secrets, document store, outbox & policy audit.
+		db.exec(`
+CREATE TABLE IF NOT EXISTS omni_jobs (
+  plugin_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_run_at INTEGER,
+  last_run_at INTEGER,
+  last_status TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, name)
+);
+CREATE TABLE IF NOT EXISTS omni_job_runs (
+  id TEXT NOT NULL PRIMARY KEY,
+  plugin_id TEXT NOT NULL,
+  job_name TEXT NOT NULL,
+  status TEXT NOT NULL,
+  attempt INTEGER NOT NULL DEFAULT 1,
+  trigger_kind TEXT NOT NULL DEFAULT 'schedule',
+  result_json TEXT,
+  error TEXT,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_omni_job_runs_plugin ON omni_job_runs(plugin_id, job_name, started_at DESC);
+CREATE TABLE IF NOT EXISTS omni_secrets (
+  plugin_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  ciphertext TEXT NOT NULL,
+  iv TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  is_json INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, key)
+);
+CREATE TABLE IF NOT EXISTS omni_docs (
+  plugin_id TEXT NOT NULL,
+  collection TEXT NOT NULL,
+  id TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, collection, id)
+);
+CREATE INDEX IF NOT EXISTS idx_omni_docs_coll ON omni_docs(plugin_id, collection, updated_at DESC);
+CREATE TABLE IF NOT EXISTS omni_data_meta (
+  plugin_id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS omni_outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  topic TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_omni_outbox_topic ON omni_outbox(topic, seq);
+CREATE TABLE IF NOT EXISTS omni_outbox_offsets (
+  plugin_id TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  last_offset INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (plugin_id, topic)
+);
+CREATE TABLE IF NOT EXISTS omni_outbox_dead (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plugin_id TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  error TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS omni_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plugin_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  data_json TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_omni_audit_plugin ON omni_audit(plugin_id, id DESC);
 `);
 	},
 ];

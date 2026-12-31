@@ -49,7 +49,11 @@ describe("plugin manifest & version validation", () => {
 		expect(manifest.contributes?.tools?.[0].name).toBe("echo");
 		expect(satisfiesAppVersion(APP_VERSION, `>=${APP_VERSION}`)).toBe(true);
 		expect(satisfiesAppVersion("0.1.0", ">=99.0.0")).toBe(false);
-		expect(SUPPORTED_PLUGIN_SLOTS).toHaveLength(6);
+		expect(SUPPORTED_PLUGIN_SLOTS.length).toBeGreaterThanOrEqual(16);
+		// 原有 6 个槽位保持完全兼容
+		for (const legacy of ["topbar.primary", "topbar.menu", "bottombar", "composer.actions", "rightpanel.tabs", "file.preview.toolbar"]) {
+			expect(SUPPORTED_PLUGIN_SLOTS).toContain(legacy);
+		}
 	});
 
 	it("rejects non-open slots in manifest schema", () => {
@@ -60,7 +64,7 @@ describe("plugin manifest & version validation", () => {
 					name: "X",
 					version: "1.0.0",
 					permissions: ["ui:slots"],
-					contributes: { slots: [{ slot: "message.actions" }] },
+					contributes: { slots: [{ slot: "totally.unknown.slot" }] },
 				},
 				"x-slot",
 			),

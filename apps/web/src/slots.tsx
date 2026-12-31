@@ -4,6 +4,8 @@ import { createContext, Fragment, useContext, type ReactNode } from "react";
  * UI slot registry (topbar.primary / bottombar / composer.actions / rightpanel.tabs / ...).
  * Entries are contributed by the app or future plugins; slots render them sorted by `order` per aligned zone.
  */
+import type { PluginSlotName } from "@app/protocol";
+
 export type SlotName =
 	| "topbar.primary"
 	| "topbar.menu"
@@ -14,7 +16,8 @@ export type SlotName =
 	| "rightpanel.tabs"
 	| "leftpanel.sections"
 	| "contextmenu.file"
-	| "contextmenu.message";
+	| "contextmenu.message"
+	| Extract<PluginSlotName, "chat.empty" | "sidebar.header" | "sidebar.footer" | "modal.overlay" | "global.overlay" | "settings.panel">;
 
 export type SlotAlign = "start" | "center" | "end";
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { Slot } from "../slots";
 
 export interface ModalProps {
 	title: ReactNode;
@@ -55,6 +56,7 @@ export function Modal({ title, meta, onClose, children, footer, narrow, size, fl
 						<Icon name="x" size={13} />
 					</button>
 				</div>
+				<Slot slot="modal.overlay" />
 				<div className={`modal-body ${flushBody ? "flush" : ""}`}>{children}</div>
 				{footer && <div className="modal-foot">{footer}</div>}
 			</div>

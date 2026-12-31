@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
 	normalizeAutoSettings,
 	normalizeNotificationSettings,
+	normalizeQuestionPopupMode,
 	normalizeShortcutSettings,
 	normalizeSoundSettings,
 	normalizeSubagentMaxSteps,
@@ -14,6 +15,7 @@ import type {
 	McpServerRecord,
 	NotificationSettings,
 	PromptProfile,
+	QuestionPopupMode,
 	SettingsPatchInput,
 	ShortcutSettings,
 	SoundSettings,
@@ -67,6 +69,8 @@ export interface StoredSettings {
 	sounds: SoundSettings;
 	/** System notifications: master switch and per-event toggles (defaults applied when missing). */
 	notifications: NotificationSettings;
+	/** 待决问卷/审批的显示方式：所属对话内（默认）或全局弹窗。 */
+	questionPopup: QuestionPopupMode;
 	/** ACP 模型下拉中 Magpie 模型的展示方式（默认 native）。 */
 	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcut bindings (defaults applied when missing). */
@@ -116,6 +120,7 @@ function defaults(): StoredSettings {
 		deferredTools: null,
 		sounds: normalizeSoundSettings(undefined),
 		notifications: normalizeNotificationSettings(undefined),
+		questionPopup: normalizeQuestionPopupMode(undefined),
 		acpMagpie: { ...DEFAULT_ACP_MAGPIE_SETTINGS },
 		shortcuts: normalizeShortcutSettings(undefined),
 		auto: normalizeAutoSettings(undefined),
@@ -238,6 +243,7 @@ export class SettingsService {
 				: d.deferredTools,
 			sounds: normalizeSoundSettings(raw.sounds),
 			notifications: normalizeNotificationSettings(raw.notifications),
+			questionPopup: normalizeQuestionPopupMode(raw.questionPopup),
 		acpMagpie: normalizeAcpMagpieSettings(raw.acpMagpie ?? DEFAULT_ACP_MAGPIE_SETTINGS),
 			shortcuts: normalizeShortcutSettings(raw.shortcuts),
 			auto: normalizeAutoSettings(raw.auto),
@@ -287,6 +293,7 @@ export class SettingsService {
 			deferredTools: current.deferredTools,
 			sounds: current.sounds,
 			notifications: current.notifications,
+			questionPopup: current.questionPopup,
 			acpMagpie: current.acpMagpie,
 			shortcuts: current.shortcuts,
 			auto: current.auto,
@@ -333,6 +340,9 @@ export class SettingsService {
 		}
 		if (patch.notifications !== undefined) {
 			next.notifications = normalizeNotificationSettings(patch.notifications);
+		}
+		if (patch.questionPopup !== undefined) {
+			next.questionPopup = normalizeQuestionPopupMode(patch.questionPopup);
 		}
 		if (patch.acpMagpie !== undefined) {
 			next.acpMagpie = normalizeAcpMagpieSettings({ ...next.acpMagpie, ...patch.acpMagpie });

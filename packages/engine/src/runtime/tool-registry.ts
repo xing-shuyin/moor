@@ -126,6 +126,12 @@ export function textResult(text: string, isError = false, details?: unknown): To
 export class ToolRegistry {
 	private readonly defs = new Map<string, ToolDef>();
 	private readonly middlewares: ToolMiddleware[] = [];
+	private dynamicDisabledProvider: (() => ReadonlySet<string>) | null = null;
+
+	/** 运行时插件热插拔：动态禁用提供者（在 resolveActive / resolveScriptTools / execute 三处同时生效）。 */
+	setDynamicDisabledProvider(provider: (() => ReadonlySet<string>) | null): void {
+		this.dynamicDisabledProvider = provider;
+	}
 
 	register(def: ToolDef): CleanupFn {
 		if (!def.name.trim()) throw new Error("Tool name must be non-empty");
@@ -137,6 +143,30 @@ export class ToolRegistry {
 			if (this.defs.get(def.name) === def) {
 				this.defs.delete(def.name);
 			}
+		};
+	}
+
+	/**
+	 * 插件叠插件：临时替换同名工具定义（或新增），卸载时恢复此前的工具定义。
+	 * 若卸载前已被其他插件再次覆盖，则不误删他人的新定义（把 prev 归还仅当当前仍是本次 def）。
+	 */
+	replace(def: ToolDef): CleanupFn {
+		if (!def.name.trim()) throw new Error("Tool name must be non-empty");
+		const prev = this.defs.get(def.name);
+		this.defs.set(def.name, def);
+		return () => {
+			if (this.defs.get(def.name) !== def) return;
+			if (prev) this.defs.set(def.name, prev);
+			else this.defs.delete(def.name);
+		};
+	}
+
+	/** 临时移除工具，卸载时恢复原工具。 */
+	unregister(name: string): CleanupFn {
+		const prev = this.defs.get(name);
+		this.defs.delete(name);
+		return () => {
+			if (prev && !this.defs.has(name)) this.defs.set(name, prev);
 		};
 	}
 
@@ -172,7 +202,7 @@ export class ToolRegistry {
 		}
 
 		const allowSet = policy.allow ? new Set(policy.allow) : null;
-		const disabledSet = new Set(policy.disabled ?? []);
+		const disabledSet = new Set([...(policy.disabled ?? []), ...(this.dynamicDisabledProvider?.() ?? [])]);
 		const onDemandSet = new Set(policy.onDemand ?? []);
 		const promotedSet = new Set(policy.promoted ?? []);
 		const revealSet = new Set(policy.reveal ?? []);
@@ -218,7 +248,7 @@ export class ToolRegistry {
 	 */
 	resolveScriptTools(policy: ToolPolicy = {}): readonly ToolDef[] {
 		const allowSet = policy.allow ? new Set(policy.allow) : null;
-		const disabledSet = new Set(policy.disabled ?? []);
+		const disabledSet = new Set([...(policy.disabled ?? []), ...(this.dynamicDisabledProvider?.() ?? [])]);
 		const onDemandSet = new Set(policy.onDemand ?? []);
 		const promotedSet = new Set(policy.promoted ?? []);
 		const revealSet = new Set(policy.reveal ?? []);
@@ -250,6 +280,9 @@ export class ToolRegistry {
 		},
 		transport?: ModelTransport,
 	): Promise<ToolResult> {
+		if (this.dynamicDisabledProvider?.()?.has(input.name)) {
+			return textResult(`Tool "${input.name}" is temporarily disabled by a plugin.`, true);
+		}
 		const def = this.defs.get(input.name);
 		if (!def) {
 			return textResult(`Tool not found: ${input.name}`, true);

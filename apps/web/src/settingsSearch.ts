@@ -216,6 +216,7 @@ function staticEntries(): SettingSearchEntry[] {
 		{ title: "审计模型（阶段审计）", section: "auto", subLabel: "角色模型", selector: `${attr("auto-row", "model-auditor")}`, keywords: ["审计模型", "auditor model", "审核模型"] },
 
 		// Sound & notifications
+		{ title: "问卷弹窗（待回答问卷的显示方式）", section: "sound", subLabel: "问卷弹窗", selector: `${attr("question-popup-row", "mode")}`, keywords: ["问卷", "提问", "弹窗", "全局弹窗", "审批", "question", "popup", "modal", "inline"] },
 		{ title: "启用提示音", section: "sound", subLabel: "提示音", selector: `${attr("sound-row", "master")}`, keywords: ["提示音", "声音开关", "声音", "音效", "sound"] },
 		{ title: "提示音音量", section: "sound", subLabel: "提示音", selector: `${attr("sound-row", "volume")}`, keywords: ["音量", "volume", "声音大小", "响度"] },
 		{ title: "系统通知权限与测试", section: "sound", subLabel: "系统通知", selector: `[data-notify-event]`, keywords: ["系统通知", "桌面通知", "浏览器通知", "通知权限", "测试通知", "notification"] },

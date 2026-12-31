@@ -10,6 +10,7 @@ import type {
 	UserMessage,
 } from "@app/protocol";
 import { Icon } from "../../components/Icon";
+import { Slot } from "../../slots";
 import { BlockPreview, LiveBlockPreview } from "./BlockPreview";
 import { type LiveTextBuffer, useLiveText } from "./live-stream";
 import { BashCloseButton } from "./bash-close";
@@ -1660,16 +1661,15 @@ function MessageItemView({
 						onOpenAcpTask={onOpenAcpTask}
 					/>
 				</div>
-				{(canFork || canCopy) && (
-					<div className="msg-actions">
-						{canFork && (
-							<button type="button" className="msg-action" title="分支（从这条回复分叉出新对话）" aria-label="分支" onClick={() => actions?.onFork?.()}>
-								<Icon name="link" size={13} />
-							</button>
-						)}
-						{canCopy && <CopyControl markdown={copyMarkdown} plain={copyPlain} />}
-					</div>
-				)}
+				<div className="msg-actions">
+					{canFork && (
+						<button type="button" className="msg-action" title="分支（从这条回复分叉出新对话）" aria-label="分支" onClick={() => actions?.onFork?.()}>
+							<Icon name="link" size={13} />
+						</button>
+					)}
+					{canCopy && <CopyControl markdown={copyMarkdown} plain={copyPlain} />}
+					<Slot slot="message.actions" />
+				</div>
 			</div>
 		);
 	}

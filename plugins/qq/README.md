@@ -4,6 +4,8 @@ QQ 官方 Bot API 的**消息转发服务**：连接 QQ 机器人接收**全部*
 
 > 2.0 起不再有「QQ 消息 → Moor 会话 Agent → 自动回复」桥接、群/私聊策略过滤、指令（`/new` 等）或会话映射；插件只做消息服务本身。历史设计见 `design/2026-12-30-qq-message-service.md`。
 
+> 2.0.1：为兼容 Omni Platform 2.0 的 `nodeModules` 导入边界审查，清单显式声明 `nodeModules: ["node:fs/promises"]`（用于读取插件内 `lib/*.mjs` 模块），无业务逻辑变更。
+
 ## 功能
 
 - **QQ 官方网关**：`POST /app/getAppAccessToken` 取 token，`GET /gateway`（带缓存防 `100017` 限流），WebSocket HELLO → Identify / Resume → 心跳 ACK 检查 → 断线指数退避重连（20 次连续失败冷却 5 分钟）。

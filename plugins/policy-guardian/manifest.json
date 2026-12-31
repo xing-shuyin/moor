@@ -1,0 +1,16 @@
+{
+	"id": "policy-guardian",
+	"name": "Policy Guardian（策略审批与审计中心）",
+	"version": "1.0.0",
+	"description": "基于 Omni Platform 2.0 host.policy 的策略审批与审计中心：拦截高风险工具、实时审批请求、敏感信息脱敏与可查询审计日志。",
+	"engines": { "moor": ">=0.4.0" },
+	"permissions": ["policy", "pipeline", "http", "events", "storage", "ui:slots", "ui:notify"],
+	"contributes": {
+		"hooks": ["tool:before_exec", "tool:after_exec"],
+		"routes": ["/rules", "/audit", "/pending"],
+		"slots": [
+			{ "slot": "topbar.menu", "align": "end", "title": "Policy Guardian" },
+			{ "slot": "settings.panel", "align": "start", "title": "Policy Guardian" }
+		]
+	}
+}

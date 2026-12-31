@@ -185,6 +185,11 @@
 .msg.msg-assistant {
 	margin: 8px 0;
 }
+/* Consecutive assistant steps in one turn: slightly roomier than the 8px intra-step card gap,
+   but without stacking the 8px bottom + 4px container gap + 8px top margins into a huge void. */
+.chat-inner > .msg.msg-assistant + .msg.msg-assistant {
+	margin-top: 4px;
+}
 .msg-assistant-body {
 	/* Body axis: prose, lists, capsules and tool lines align flush with the composer edges. */
 	padding: 0;
@@ -1017,6 +1022,10 @@
 	transition: opacity 0.15s ease;
 	min-height: 26px;
 	user-select: none;
+}
+/* Intermediate tool steps have no copy/fork buttons and no slot items: do not reserve an empty 26px bar. */
+.msg-actions:empty {
+	display: none;
 }
 .msg:hover .msg-actions,
 .msg-actions:focus-within,

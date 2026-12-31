@@ -1,0 +1,12 @@
+{
+	"id": "plugin-observatory",
+	"name": "Plugin Observatory（观测与健康中心）",
+	"version": "1.0.0",
+	"description": "汇总所有插件的运行指标、钩子耗时、错误率、后台任务状态与能力契约，支持一键导出脱敏诊断包。",
+	"engines": { "moor": ">=0.4.0" },
+	"permissions": ["telemetry", "jobs", "http", "ui:slots", "ui:notify", "pipeline"],
+	"contributes": {
+		"routes": ["/overview"],
+		"slots": [{ "slot": "settings.panel", "align": "start", "title": "Plugin Observatory" }]
+	}
+}

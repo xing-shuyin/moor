@@ -1,6 +1,6 @@
 import { APP_DISPLAY_NAME, storageKey } from "./app-identity";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { AutoRun, BgTasksView, Conversation, ConversationPermission, ConversationSummary, MagpieStatus, SubagentRun, ThinkingLevel, Workspace } from "@app/protocol";
+import type { AutoRun, BgTasksView, Conversation, ConversationPermission, ConversationSummary, MagpieStatus, QuestionPopupMode, SubagentRun, ThinkingLevel, Workspace } from "@app/protocol";
 import { api, errorText } from "./api";
 import { socket } from "./ws";
 import { TopBar } from "./components/TopBar";
@@ -18,7 +18,7 @@ import { ImportConversationsModal } from "./features/import/ImportConversationsM
 import { ConversationAnalysisModal } from "./features/analysis/ConversationAnalysisModal";
 import { PanelResizer } from "./components/PanelResizer";
 import { Icon } from "./components/Icon";
-import { type SlotEntry } from "./slots";
+import { Slot, type SlotEntry } from "./slots";
 import { CombinedSlotProvider } from "./plugins";
 import { topBarSlotEntries } from "./components/slot-entries/topbar";
 import { bottomBarSlotEntries } from "./components/slot-entries/bottombar";
@@ -31,6 +31,8 @@ import { classifyShortcutTarget, getShortcutSettings, loadShortcutSettings, matc
 import { collectRunningConversationTargets, pickRunningSwitchTarget, type RunningSwitchDirection } from "./running-conversations";
 import { loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from "./display";
 import { ChatView } from "./features/chat/ChatView";
+import { GlobalQuestionPopup } from "./features/chat/GlobalQuestionPopup";
+import { getQuestionPopupMode, loadQuestionPopupMode, onQuestionPopupModeChange } from "./question-popup";
 import { SubagentConversation } from "./features/chat/SubagentConversation";
 import { lineRangeSuffix, type ComposerRefRange } from "./features/chat/composer-refs";
 import { SchedulesView } from "./features/schedules/SchedulesView";
@@ -128,6 +130,8 @@ export function App() {
 	const [activeModel, setActiveModel] = useState<string | null>(() => localStorage.getItem(storageKey("model")));
 	const [thinking, setThinkingState] = useState<ThinkingLevel>(readStoredThinking);
 	const [display, setDisplay] = useState<DisplaySettings>(loadDisplaySettings);
+	/** Pending question/approval display mode (server setting, mirrored by ./question-popup). */
+	const [questionPopupMode, setQuestionPopupMode] = useState<QuestionPopupMode>(getQuestionPopupMode);
 	const [magpie, setMagpie] = useState<MagpieStatus | null>(null);
 	const [wsConnected, setWsConnected] = useState(false);
 	const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
@@ -1284,6 +1288,13 @@ export function App() {
 		};
 	}, [refreshMagpie, refreshConversations, refreshInboxCounts, refreshAllSubagents]);
 
+	// Pending question/approval display mode: load once and follow changes made in the settings dialog.
+	useEffect(() => {
+		const off = onQuestionPopupModeChange(setQuestionPopupMode);
+		void loadQuestionPopupMode();
+		return off;
+	}, []);
+
 	// Periodic magpie status refresh (installation / gateway may change outside the app).
 	useEffect(() => {
 		const timer = window.setInterval(() => void refreshMagpie(), 20_000);
@@ -1319,6 +1330,8 @@ export function App() {
 		activeConversationId &&
 		(activeConversationSummary ? activeConversationSummary.kind === "acp" : activeConversationKind === "acp"),
 	);
+	/** Conversation whose inline question card is really on screen right now (subagent / ACP views hide ChatView). */
+	const inlineInteractionConversationId = !viewedSubagentId && !viewedAcp && !activeIsAcp ? activeConversationId : null;
 
 	const slotEntries = useMemo(
 		() => [
@@ -1665,6 +1678,14 @@ export function App() {
 						onClose={() => setSettingsOpen(false)}
 					/>
 				)}
+				<GlobalQuestionPopup
+					mode={questionPopupMode}
+					inlineConversationId={inlineInteractionConversationId}
+					chatConversationId={activeIsAcp ? null : activeConversationId}
+					conversations={conversations}
+					notify={notify}
+					onJump={selectConversation}
+				/>
 				{toast && (
 					<div className={`toast ${toast.kind}`} role="status">
 						<Icon name={toast.kind === "error" ? "x" : toast.kind === "ok" ? "check" : "chat"} size={13} />
@@ -1675,6 +1696,7 @@ export function App() {
 					</div>
 				)}
 				<TooltipLayer />
+				<Slot slot="global.overlay" />
 			</div>
 		</CombinedSlotProvider>
 	);

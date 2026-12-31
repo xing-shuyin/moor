@@ -4,6 +4,7 @@ import type { ConversationSummary, SubagentRun, Workspace } from "@app/protocol"
 import { Icon } from "./Icon";
 import { formatRelativeTime } from "../format";
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from "../context-menu";
+import { Slot } from "../slots";
 import { SubagentTree } from "./SubagentTree";
 import { AcpNewChatControl } from "../features/acp/AcpNewChatControl";
 import { AgentLogo } from "../features/acp/AgentLogo";
@@ -618,6 +619,8 @@ export function Sidebar({
 
 	return (
 		<aside className={`left-panel ${collapsed ? "collapsed" : ""}`}>
+			<Slot slot="sidebar.header" />
+			<Slot slot="leftpanel.sections" />
 			<div className="new-chat-row">
 				{onNewAcpChat ? (
 					<AcpNewChatControl onNewChat={onNew} onNewAcpChat={onNewAcpChat} />
@@ -897,6 +900,7 @@ export function Sidebar({
 			</div>
 			<ContextMenu state={projectMenu} onClose={() => setProjectMenu(null)} />
 			<ContextMenu state={conversationMenu} onClose={() => setConversationMenu(null)} />
+			<Slot slot="sidebar.footer" />
 		</aside>
 	);
 }

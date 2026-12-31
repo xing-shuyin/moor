@@ -55,3 +55,6 @@ body.panel-resizing * {
 .layout.right-custom .right-panel.terminal-active {
 	width: var(--right-w);
 }
+.layout.right-custom .right-panel.git-active {
+	width: var(--right-w);
+}

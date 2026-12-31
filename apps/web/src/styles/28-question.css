@@ -289,3 +289,66 @@
 .q-next:hover:not(:disabled) { filter: brightness(1.08); }
 .q-next:disabled { opacity: 0.45; cursor: default; }
 .q-dialog.collapsed { padding: 8px 12px; gap: 0; }
+
+/* ------------------------------ Global popup mode (Settings → 声音与通知 → 问卷弹窗) ------------------------------ */
+/* The host `Modal` owns the dialog shell, so the embedded card drops its own chrome. */
+.q-dialog.embedded {
+	margin-bottom: 0;
+	max-height: none;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	animation: none;
+}
+.q-global-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.q-global-source {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 6px 8px;
+	border: 1px solid var(--border-soft);
+	border-radius: 9px;
+	background: var(--glow-025);
+	font-size: 12px;
+	color: var(--text-dim);
+}
+.q-global-source-label { flex: none; color: var(--text-faint); }
+.q-global-source-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-strong);
+	font-weight: 600;
+}
+.q-global-jump { flex: none; }
+.q-global-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
+.q-global-hint { font-size: 11.5px; line-height: 1.55; color: var(--text-faint); }
+/* Reopen chip shown after the popup was closed while the question is still pending. */
+.q-global-chip {
+	position: fixed;
+	right: 16px;
+	bottom: 78px;
+	z-index: var(--z-chrome);
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 5px 11px;
+	border-radius: 999px;
+	border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+	background: var(--menu-bg);
+	backdrop-filter: blur(18px) saturate(150%);
+	-webkit-backdrop-filter: blur(18px) saturate(150%);
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.5;
+	cursor: pointer;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.q-global-chip:hover { color: var(--accent); border-color: var(--accent); }

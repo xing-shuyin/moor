@@ -50,6 +50,54 @@ export interface GraphRow {
 	width: number;
 }
 
+/** Number of `@@` hunks in a unified diff (used for per-file hunk actions / stats). */
+export function countHunks(text: string): number {
+	let n = 0;
+	for (const line of text.split("\n")) if (line.startsWith("@@")) n++;
+	return n;
+}
+
+/** Parse a `git show --stat --patch` / `gh pr diff` header path (`a/x b/x` → `x`). */
+function headerPath(line: string): string {
+	const rest = line.slice("diff --git ".length).trim();
+	const match = rest.match(/^a\/(.+?) b\/(.+)$/);
+	if (match) return match[2] ?? match[1] ?? rest;
+	const parts = rest.split(" ");
+	return parts[parts.length - 1] ?? rest;
+}
+
+/**
+ * Split a multi-file patch into per-file sections. Each part keeps the `diff --git` header so it can
+ * still be rendered by `DiffView`. Text before the first header (commit message, stat) is dropped.
+ */
+export function splitPatchByFile(patch: string): { path: string; diff: string }[] {
+	const lines = patch.split("\n");
+	const files: { path: string; diff: string }[] = [];
+	let current: { path: string; lines: string[] } | null = null;
+	for (const line of lines) {
+		if (line.startsWith("diff --git ")) {
+			if (current) files.push({ path: current.path, diff: current.lines.join("\n") });
+			current = { path: headerPath(line), lines: [line] };
+		} else if (current) {
+			current.lines.push(line);
+		}
+	}
+	if (current) files.push({ path: current.path, diff: current.lines.join("\n") });
+	return files;
+}
+
+/** Count added / removed lines in a unified diff (ignores `+++`/`---` headers). */
+export function diffStat(text: string): { additions: number; deletions: number } {
+	let additions = 0;
+	let deletions = 0;
+	for (const line of text.split("\n")) {
+		if (line.startsWith("+++") || line.startsWith("---")) continue;
+		if (line.startsWith("+")) additions++;
+		else if (line.startsWith("-")) deletions++;
+	}
+	return { additions, deletions };
+}
+
 /** Simple lane assignment for the commit graph: each row keeps its first parent in the same lane. */
 export function computeGraph(entries: { hash: string; parents: string[] }[], maxLanes = 6): GraphRow[] {
 	const lanes: string[] = [];

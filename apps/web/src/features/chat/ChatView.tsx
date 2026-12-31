@@ -33,6 +33,7 @@ import { UserPromptNav } from "./UserPromptNav";
 import { ChatConversationIdContext } from "./bash-close";
 import { ChatQuestionReanswerContext, type QuestionReanswerApi } from "./question-reanswer";
 import { Slot } from "../../slots";
+import { clientPipeline } from "../../plugins/pipeline";
 import { toQuietSettings, type DisplaySettings } from "../../display";
 import { entryKey, foldQuiet, plainTextOfMessage, summarizeFold, type MessageEntryRef, type QuietDisplayItem, type QuietSettings } from "../../quiet";
 import { ModelSelect, PermissionSelect } from "../../components/selectors";
@@ -45,6 +46,7 @@ import { LiveTextBuffer } from "./live-stream";
 import { SmoothPacer, takeDeltaSlice } from "../../stream-smoothing";
 import { buildCapsuleRenderItems, finalAssistantEntryIds, placeLiveCapsules } from "./capsule-blocks";
 import { ApprovalCard, QuestionCard } from "./QuestionCard";
+import { isLocalInteractionAnswer, markLocalInteractionAnswer, resolvedElsewhereNotice } from "./interaction-origin";
 import { TodoStrip } from "./TodoStrip";
 import { PendingUserCard } from "./PendingUserCard";
 import { uploadFilesToWorkspace } from "./uploads";
@@ -403,6 +405,9 @@ export function ChatView({
 
 	const currentIdRef = useRef<string | null>(conversationId);
 	currentIdRef.current = conversationId;
+	/** Toast helper for long-lived socket listeners (latest callback without resubscribing). */
+	const notifyRef = useRef(notify);
+	notifyRef.current = notify;
 	const detailRef = useRef<ConversationDetail | null>(null);
 	const stepStartedAtRef = useRef<number | null>(null);
 	// Streaming deltas are buffered and applied once per animation frame instead of re-rendering per token.
@@ -1441,6 +1446,9 @@ export function ChatView({
 						playSoundEvent(eventId);
 						void notifyEvent(eventId);
 					}
+				} else if (!isLocalInteractionAnswer(interaction.id)) {
+					// Another device (or another window) answered/settled it — say so instead of silently closing.
+					notifyRef.current(resolvedElsewhereNotice(interaction), "info");
 				}
 			} else if (event.channel === "subagent") {
 				if (event.parentConversationId !== currentIdRef.current) return;
@@ -1689,8 +1697,12 @@ export function ChatView({
 	 */
 	const send = async (delivery: "steer" | "queue" = "steer", overrideText?: string): Promise<boolean> => {
 		const editor = editorRef.current;
-		const text = (overrideText ?? (editor ? serializeEditor(editor) : "")).trim();
-		if (!text || sending || sendingModel) return false;
+		const rawText = (overrideText ?? (editor ? serializeEditor(editor) : "")).trim();
+		if (!rawText || sending || sendingModel) return false;
+		// 前端全流程插件钩子：prompt:submit 可改写文本或阻断发送（返回空字符串）
+		const piped = await clientPipeline.run("prompt:submit", { text: rawText, conversationId, delivery });
+		const text = (piped?.text ?? "").trim();
+		if (!text) return false;
 		const invocation = text.startsWith("/") ? parseSlashInvocation(text) : null;
 		if (invocation) {
 			const command = getSlashCommand(invocation.name);
@@ -2091,6 +2103,9 @@ export function ChatView({
 		async (input: { answers?: QuestionAnswers; cancel?: boolean; approve?: boolean }) => {
 			const current = pendingInteraction;
 			if (!current || interactionBusy) return;
+			// Mark before posting: the server publishes the resolved view while handling this request, so the
+			// WebSocket echo can land before the HTTP response and must not read as "answered elsewhere".
+			markLocalInteractionAnswer(current.id);
 			setInteractionBusy(true);
 			try {
 				await api.post(`/api/interactions/${current.id}/respond`, input);
@@ -2237,6 +2252,7 @@ export function ChatView({
 							{!models.length && " 当前还没有可用模型：请先在「模型供应商」中配置 magpie。"}
 							{!workspace && " 请先打开一个本地或远程 SSH 工作区。"}
 						</p>
+						<Slot slot="chat.empty" />
 					</div>
 				)}
 				{conversationId && (

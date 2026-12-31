@@ -1,9 +1,11 @@
 import type {
+	ScmBranchInfo,
 	ScmCommitDetail,
 	ScmCommitFile,
 	ScmDiffResult,
 	ScmFileChange,
 	ScmLogEntry,
+	ScmStashDiff,
 	ScmStashEntry,
 	ScmStatus,
 	ScmSyncResult,
@@ -136,6 +138,63 @@ export function parseNameStatusZ(raw: string): ScmCommitFile[] {
 	return files;
 }
 
+/** Normalize a `git diff --numstat` path (renames render as `prefix{old => new}suffix` or `old => new`). */
+export function normalizeNumstatPath(raw: string): string {
+	const arrow = raw.indexOf(" => ");
+	if (arrow < 0) return raw;
+	const left = raw.slice(0, arrow);
+	const right = raw.slice(arrow + 4);
+	const open = left.lastIndexOf("{");
+	const close = right.indexOf("}");
+	if (open >= 0 && close >= 0) return `${left.slice(0, open)}${right.slice(0, close)}${right.slice(close + 1)}`;
+	return right;
+}
+
+/** Parse `git diff --numstat` output into path → line deltas. Binary entries (`-`) are skipped. */
+export function parseNumstat(raw: string): Map<string, { additions: number; deletions: number }> {
+	const out = new Map<string, { additions: number; deletions: number }>();
+	for (const line of raw.split(/\r?\n/)) {
+		if (!line.trim()) continue;
+		const parts = line.split("\t");
+		if (parts.length < 3) continue;
+		const [addRaw, delRaw, ...rest] = parts;
+		if (!addRaw || !delRaw || addRaw === "-" || delRaw === "-") continue;
+		const additions = Number(addRaw);
+		const deletions = Number(delRaw);
+		if (!Number.isFinite(additions) || !Number.isFinite(deletions)) continue;
+		out.set(normalizeNumstatPath(rest.join("\t")), { additions, deletions });
+	}
+	return out;
+}
+
+/** Parse `git for-each-ref` output (unit-separated fields) into branch info rows. */
+export function parseBranchInfo(raw: string): ScmBranchInfo[] {
+	const out: ScmBranchInfo[] = [];
+	for (const line of raw.split(/\r?\n/)) {
+		if (!line.trim()) continue;
+		const [name = "", head = "", upstream = "", track = "", hash = "", subject = "", date = ""] = line.split("\x1f");
+		if (!name) continue;
+		const branch: ScmBranchInfo = {
+			name,
+			current: head.trim() === "*",
+			...(hash ? { hash: hash.trim() } : {}),
+			...(subject ? { subject: subject.trim() } : {}),
+			...(date ? { date: date.trim() } : {}),
+		};
+		if (upstream.trim()) {
+			branch.upstream = upstream.trim();
+			const slash = upstream.trim().indexOf("/");
+			if (slash > 0) branch.remote = upstream.trim().slice(0, slash);
+		}
+		const ahead = track.match(/ahead (\d+)/);
+		const behind = track.match(/behind (\d+)/);
+		if (ahead) branch.ahead = Number(ahead[1]);
+		if (behind) branch.behind = Number(behind[1]);
+		out.push(branch);
+	}
+	return out;
+}
+
 /** Git operations executed through the workspace's ExecutionBackend (works for local and SSH workspaces). */
 export class ScmService {
 	constructor(private readonly workspaces: WorkspaceService) {}
@@ -170,6 +229,21 @@ export class ScmService {
 		}
 		parsed.operation = await this.operationState(workspaceId);
 		parsed.conflicts = parsed.files.filter(isConflict).map((f) => f.path);
+		parsed.detached = !parsed.branch || parsed.branch === "HEAD";
+		if (parsed.hasCommits) {
+			const head = await this.run(workspaceId, ["log", "-1", "--format=%H%x1f%s%x1f%ar"]);
+			if (head.code === 0) {
+				const [hash = "", subject = "", date = ""] = head.stdout.trim().split("\x1f");
+				if (hash) parsed.headHash = hash;
+				if (subject) parsed.headSubject = subject;
+				if (date) parsed.headDate = date;
+			}
+		}
+		await this.attachLineStats(workspaceId, parsed);
+		const conflicts = new Set(parsed.conflicts);
+		parsed.conflictCount = parsed.conflicts.length;
+		parsed.stagedCount = parsed.files.filter((f) => f.staged && !conflicts.has(f.path)).length;
+		parsed.unstagedCount = parsed.files.filter((f) => (f.unstaged || f.status === "??") && !conflicts.has(f.path)).length;
 		return parsed;
 	}
 
@@ -194,20 +268,49 @@ export class ScmService {
 		return line && ["rebase", "merge", "cherry-pick", "revert"].includes(line) ? line : "";
 	}
 
+	/** Attach per-file line deltas from `git diff --numstat` (staged map wins over the working tree one). */
+	private async attachLineStats(workspaceId: string, status: ScmStatus): Promise<void> {
+		if (status.files.length === 0) return;
+		const [work, cached] = await Promise.all([
+			this.run(workspaceId, ["-c", "core.quotepath=false", "diff", "--numstat"]),
+			this.run(workspaceId, ["-c", "core.quotepath=false", "diff", "--numstat", "--cached"]),
+		]);
+		const workMap = work.code === 0 ? parseNumstat(work.stdout) : new Map<string, { additions: number; deletions: number }>();
+		const cachedMap = cached.code === 0 ? parseNumstat(cached.stdout) : new Map<string, { additions: number; deletions: number }>();
+		for (const file of status.files) {
+			if (file.status === "??" || isConflict(file)) continue;
+			const stat = (file.staged ? cachedMap.get(file.path) : undefined) ?? workMap.get(file.path) ?? cachedMap.get(file.path);
+			if (stat) {
+				file.additions = stat.additions;
+				file.deletions = stat.deletions;
+			}
+		}
+	}
+
 	async init(workspaceId: string): Promise<ScmStatus> {
 		await this.runChecked(workspaceId, ["init"]);
 		return this.status(workspaceId);
 	}
 
-	async diff(workspaceId: string, path: string, staged: boolean): Promise<ScmDiffResult> {
+	async diff(
+		workspaceId: string,
+		path: string,
+		staged: boolean,
+		opts: { context?: number; ignoreWhitespace?: boolean } = {},
+	): Promise<ScmDiffResult> {
 		assertSafePath(path);
-		let res = await this.git(workspaceId, ["diff", "--no-color", ...(staged ? ["--cached"] : []), "--", path]);
+		const flags: string[] = [];
+		if (opts.context !== undefined && Number.isFinite(opts.context)) {
+			flags.push(`--unified=${Math.max(0, Math.min(50, Math.floor(opts.context)))}`);
+		}
+		if (opts.ignoreWhitespace) flags.push("--ignore-all-space");
+		let res = await this.git(workspaceId, ["diff", "--no-color", ...flags, ...(staged ? ["--cached"] : []), "--", path]);
 		if (!res.stdout.trim() && !staged) {
 			// Untracked files have no regular diff; show them as an added file against /dev/null.
 			const info = await this.status(workspaceId);
 			const file = info.files.find((f) => f.path === path);
 			if (file?.status === "??") {
-				const added = await this.run(workspaceId, ["diff", "--no-color", "--no-index", "--", "/dev/null", path]);
+				const added = await this.run(workspaceId, ["diff", "--no-color", "--no-index", ...flags, "--", "/dev/null", path]);
 				if (added.stdout.trim()) res = added;
 				else if (added.stderr.trim() && added.code > 1) throw new HttpError(400, added.stderr.trim(), "git_failed");
 			}
@@ -322,16 +425,50 @@ export class ScmService {
 		return { ok: true, message: `已丢弃 ${targets.length} 个文件的更改` };
 	}
 
-	async commit(workspaceId: string, message: string): Promise<{ ok: true; message: string }> {
+	async commit(workspaceId: string, message: string, opts: { amend?: boolean } = {}): Promise<{ ok: true; message: string }> {
 		if (!message.trim()) throw badRequest("提交信息不能为空");
-		const res = await this.run(workspaceId, ["commit", "-m", message]);
+		const args = ["commit", ...(opts.amend ? ["--amend"] : []), "-m", message];
+		const res = await this.run(workspaceId, args);
 		if (res.code !== 0) {
 			throw new HttpError(400, combinedOutput(res) || "提交失败", "git_failed");
 		}
-		return { ok: true, message: res.stdout.trim() || "提交成功" };
+		return { ok: true, message: res.stdout.trim() || (opts.amend ? "已修改上次提交" : "提交成功") };
 	}
 
-	async log(workspaceId: string, opts: { limit?: number; skip?: number; query?: string } = {}): Promise<ScmLogPage> {
+	/** Soft-reset the last commit: keeps every change staged so it can be re-committed. */
+	async undoLastCommit(workspaceId: string): Promise<{ ok: true; message: string; status: ScmStatus }> {
+		const hasHead = await this.run(workspaceId, ["rev-parse", "--verify", "HEAD"]);
+		if (hasHead.code !== 0) throw badRequest("还没有任何提交可以撤销");
+		const res = await this.run(workspaceId, ["reset", "--soft", "HEAD~1"]);
+		if (res.code !== 0) {
+			throw new HttpError(400, combinedOutput(res) || "撤销上次提交失败（可能是根提交）", "git_failed");
+		}
+		return { ok: true, message: "已撤销上次提交（更改保留在暂存区）", status: await this.status(workspaceId) };
+	}
+
+	/** Revert one commit on a clean tree (creates a new commit; conflicts leave a revert operation in progress). */
+	async revert(workspaceId: string, hash: string): Promise<ScmSyncResult> {
+		assertHash(hash);
+		const res = await this.runWithEnv(workspaceId, ["revert", "--no-edit", hash], "GIT_EDITOR=true ");
+		const status = await this.status(workspaceId);
+		if (res.code !== 0 && !status.operation) {
+			throw new HttpError(400, combinedOutput(res) || "回滚提交失败", "git_failed");
+		}
+		return { output: combinedOutput(res) || "已生成回滚提交", status };
+	}
+
+	/** Cherry-pick one commit onto the current branch (conflicts leave a cherry-pick operation in progress). */
+	async cherryPick(workspaceId: string, hash: string): Promise<ScmSyncResult> {
+		assertHash(hash);
+		const res = await this.runWithEnv(workspaceId, ["cherry-pick", hash], "GIT_EDITOR=true ");
+		const status = await this.status(workspaceId);
+		if (res.code !== 0 && !status.operation) {
+			throw new HttpError(400, combinedOutput(res) || "Cherry-pick 失败", "git_failed");
+		}
+		return { output: combinedOutput(res) || "已 Cherry-pick 该提交", status };
+	}
+
+	async log(workspaceId: string, opts: { limit?: number; skip?: number; query?: string; path?: string } = {}): Promise<ScmLogPage> {
 		const repo = await this.run(workspaceId, ["rev-parse", "--verify", "HEAD"]);
 		if (repo.code !== 0) return { entries: [], hasMore: false };
 		const limit = Math.max(1, Math.min(MAX_LOG_LIMIT, Math.floor(opts.limit ?? DEFAULT_LOG_LIMIT)));
@@ -344,6 +481,11 @@ export class ScmService {
 		];
 		const query = opts.query?.trim();
 		if (query) args.push(`--grep=${query}`, "-i");
+		const pathFilter = opts.path?.trim();
+		if (pathFilter) {
+			assertSafePath(pathFilter);
+			args.push("--", pathFilter);
+		}
 		const res = await this.git(workspaceId, args);
 		const all: ScmLogEntry[] = [];
 		for (const line of res.stdout.split(/\r?\n/)) {
@@ -370,6 +512,37 @@ export class ScmService {
 			.split(/\r?\n/)
 			.map((l) => l.trim())
 			.filter(Boolean);
+	}
+
+	/** Local branches with tracking state, ahead/behind and last commit summary. */
+	async branchInfo(workspaceId: string): Promise<ScmBranchInfo[]> {
+		const res = await this.run(workspaceId, [
+			"for-each-ref",
+			"--sort=-committerdate",
+			// for-each-ref uses %xx hex escapes (log's %x1f is not understood here).
+			"--format=%(refname:short)%1f%(HEAD)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:relative)",
+			"refs/heads",
+		]);
+		if (res.code !== 0) return [];
+		return parseBranchInfo(res.stdout);
+	}
+
+	async deleteBranch(workspaceId: string, branch: string, force = false): Promise<{ ok: true; message: string }> {
+		assertRefName(branch);
+		const status = await this.status(workspaceId);
+		if (!status.detached && status.branch === branch) throw badRequest("不能删除当前所在分支，请先切换到其他分支");
+		const res = await this.run(workspaceId, ["branch", force ? "-D" : "-d", "--", branch]);
+		if (res.code !== 0) throw new HttpError(400, combinedOutput(res) || "删除分支失败", "git_failed");
+		return { ok: true, message: combinedOutput(res) || `已删除分支 ${branch}` };
+	}
+
+	async renameBranch(workspaceId: string, from: string, to: string): Promise<{ ok: true; message: string }> {
+		assertRefName(from);
+		assertRefName(to);
+		if (from === to) throw badRequest("新旧分支名相同");
+		const res = await this.run(workspaceId, ["branch", "-m", from, to]);
+		if (res.code !== 0) throw new HttpError(400, combinedOutput(res) || "重命名分支失败", "git_failed");
+		return { ok: true, message: combinedOutput(res) || `已将 ${from} 重命名为 ${to}` };
 	}
 
 	async checkout(workspaceId: string, branch: string): Promise<{ ok: true; message: string }> {
@@ -435,6 +608,13 @@ export class ScmService {
 		const res = await this.run(workspaceId, ["stash", action, ref]);
 		if (res.code !== 0) throw new HttpError(400, combinedOutput(res) || `stash ${action} 失败`, "git_failed");
 		return { ok: true, message: combinedOutput(res) || `stash ${action} 完成` };
+	}
+
+	/** Patch content of one stash entry (for previewing before popping/applying). */
+	async stashShow(workspaceId: string, ref: string): Promise<ScmStashDiff> {
+		if (!/^stash@\{\d+\}$/.test(ref)) throw badRequest("Invalid stash ref");
+		const res = await this.git(workspaceId, ["stash", "show", "-p", "--no-color", ref]);
+		return { ref, diff: truncate(res.stdout) };
 	}
 
 	/** Split a unified diff into its file header and individual hunks (pure, exported for tests). */
@@ -532,6 +712,61 @@ export class ScmService {
 		return { ok: true, message: combinedOutput(res) || "已中止 Rebase", status: await this.status(workspaceId) };
 	}
 
+	/** Continue whichever operation is in progress (merge completes with a commit; rebase/cherry-pick/revert resume). */
+	async continueOperation(workspaceId: string): Promise<ScmSyncResult> {
+		const status = await this.status(workspaceId);
+		const op = status.operation;
+		if (!op) throw badRequest("当前没有进行中的 Git 操作");
+		const args =
+			op === "merge"
+				? ["commit", "--no-edit"]
+				: op === "rebase"
+					? ["rebase", "--continue"]
+					: op === "cherry-pick"
+						? ["cherry-pick", "--continue"]
+						: ["revert", "--continue"];
+		const res = await this.runWithEnv(workspaceId, args, "GIT_EDITOR=true ");
+		const next = await this.status(workspaceId);
+		if (res.code !== 0 && !next.operation) {
+			throw new HttpError(400, combinedOutput(res) || `继续 ${op} 失败`, "git_failed");
+		}
+		return {
+			output: combinedOutput(res) || (next.operation ? "仍有冲突需要解决" : `${op} 完成`),
+			status: next,
+		};
+	}
+
+	/** Skip the commit currently being replayed (rebase / cherry-pick only). */
+	async skipOperation(workspaceId: string): Promise<ScmSyncResult> {
+		const status = await this.status(workspaceId);
+		const op = status.operation;
+		if (op !== "rebase" && op !== "cherry-pick") throw badRequest("只有 rebase / cherry-pick 支持跳过当前提交");
+		const res = await this.runWithEnv(workspaceId, [op, "--skip"], "GIT_EDITOR=true ");
+		const next = await this.status(workspaceId);
+		if (res.code !== 0 && !next.operation) {
+			throw new HttpError(400, combinedOutput(res) || "跳过当前提交失败", "git_failed");
+		}
+		return { output: combinedOutput(res) || "已跳过当前提交", status: next };
+	}
+
+	/** Abort whichever operation is in progress, restoring the pre-operation state. */
+	async abortOperation(workspaceId: string): Promise<{ ok: true; message: string; status: ScmStatus }> {
+		const status = await this.status(workspaceId);
+		const op = status.operation;
+		if (!op) throw badRequest("当前没有进行中的 Git 操作");
+		const args =
+			op === "rebase"
+				? ["rebase", "--abort"]
+				: op === "merge"
+					? ["merge", "--abort"]
+					: op === "cherry-pick"
+						? ["cherry-pick", "--abort"]
+						: ["revert", "--abort"];
+		const res = await this.run(workspaceId, args);
+		if (res.code !== 0) throw new HttpError(400, combinedOutput(res) || `中止 ${op} 失败`, "git_failed");
+		return { ok: true, message: combinedOutput(res) || `已中止 ${op}`, status: await this.status(workspaceId) };
+	}
+
 	async rebaseSkip(workspaceId: string): Promise<ScmSyncResult> {
 		const res = await this.runWithEnv(workspaceId, ["rebase", "--skip"], "GIT_EDITOR=true ");
 		const status = await this.status(workspaceId);
@@ -545,10 +780,12 @@ export class ScmService {
 	async resolveConflict(
 		workspaceId: string,
 		filePath: string,
-		resolution: "ours" | "theirs" | "mark",
+		resolution: "ours" | "theirs" | "both" | "mark",
 	): Promise<{ ok: true; message: string }> {
 		assertSafePath(filePath);
-		if (resolution !== "mark") {
+		if (resolution === "both") {
+			await this.resolveConflictBoth(workspaceId, filePath);
+		} else if (resolution !== "mark") {
 			const side = resolution === "ours" ? "--ours" : "--theirs";
 			const checkout = await this.run(workspaceId, ["checkout", side, "--", filePath]);
 			if (checkout.code !== 0) {
@@ -557,8 +794,46 @@ export class ScmService {
 		}
 		const add = await this.run(workspaceId, ["add", "--", filePath]);
 		if (add.code !== 0) throw new HttpError(400, combinedOutput(add) || "标记冲突已解决失败", "git_failed");
-		const label = resolution === "ours" ? "已采用当前分支版本" : resolution === "theirs" ? "已采用传入分支版本" : "已标记为已解决";
+		const label =
+			resolution === "ours"
+				? "已采用当前分支版本"
+				: resolution === "theirs"
+					? "已采用传入分支版本"
+					: resolution === "both"
+						? "已保留两边改动"
+						: "已标记为已解决";
 		return { ok: true, message: `${label}：${filePath}` };
+	}
+
+	/**
+	 * "Accept both": union-merge the three index stages (`:1:` base, `:2:` ours, `:3:` theirs) with
+	 * `git merge-file --union`, which keeps both sides' changes for overlapping hunks.
+	 */
+	private async resolveConflictBoth(workspaceId: string, filePath: string): Promise<void> {
+		const stages = await this.run(workspaceId, ["ls-files", "-u", "--", filePath]);
+		if (stages.code !== 0 || !stages.stdout.trim()) {
+			throw new HttpError(400, "该文件没有冲突阶段信息，请手工编辑后标记为已解决", "git_failed");
+		}
+		const backend = await this.workspaces.getBackend(workspaceId);
+		const tmp = shellQuote(`.git/.moor-merge-${Date.now()}`);
+		const script = [
+			"set -e",
+			`mkdir -p ${tmp}`,
+			`base=${tmp}/base; ours=${tmp}/ours; theirs=${tmp}/theirs`,
+			": > \"$base\"",
+			`if git cat-file -e ${shellQuote(`:1:${filePath}`)} 2>/dev/null; then git show ${shellQuote(`:1:${filePath}`)} > "$base"; fi`,
+			`if git cat-file -e ${shellQuote(`:2:${filePath}`)} 2>/dev/null; then git show ${shellQuote(`:2:${filePath}`)} > "$ours"; fi`,
+			`if git cat-file -e ${shellQuote(`:3:${filePath}`)} 2>/dev/null; then git show ${shellQuote(`:3:${filePath}`)} > "$theirs"; fi`,
+			`if [ -f "$ours" ] && [ -f "$theirs" ]; then git merge-file -p --union "$ours" "$base" "$theirs" > ${shellQuote(filePath)} || true`,
+			`elif [ -f "$ours" ]; then cp "$ours" ${shellQuote(filePath)}`,
+			`elif [ -f "$theirs" ]; then cp "$theirs" ${shellQuote(filePath)}`,
+			`else : > ${shellQuote(filePath)}; fi`,
+			`rm -rf ${tmp}`,
+		].join("\n");
+		const out = await backend.exec(script, { timeoutMs: 30_000 });
+		if (out.exitCode !== 0) {
+			throw new HttpError(400, (out.stderr || out.stdout).trim() || "合并两边改动失败", "git_failed");
+		}
 	}
 
 	async fetch(workspaceId: string, remote?: string): Promise<ScmSyncResult> {
@@ -569,14 +844,18 @@ export class ScmService {
 		return { output: combinedOutput(res), status: await this.status(workspaceId) };
 	}
 
-	async pull(workspaceId: string): Promise<ScmSyncResult> {
+	async pull(workspaceId: string, opts: { rebase?: boolean } = {}): Promise<ScmSyncResult> {
 		const status = await this.status(workspaceId);
 		const extra = !status.upstream && status.remote && status.branch ? [status.remote, status.branch] : [];
-		const res = await this.runNetwork(workspaceId, ["pull", "--ff-only", ...extra]);
+		const args = ["pull", ...(opts.rebase ? ["--rebase"] : ["--ff-only"]), ...extra];
+		const res = await this.runNetwork(workspaceId, args);
 		return { output: combinedOutput(res) || "已拉取最新代码", status: await this.status(workspaceId) };
 	}
 
-	async push(workspaceId: string, opts: { remote?: string; branch?: string; setUpstream?: boolean } = {}): Promise<ScmSyncResult> {
+	async push(
+		workspaceId: string,
+		opts: { remote?: string; branch?: string; setUpstream?: boolean; force?: boolean } = {},
+	): Promise<ScmSyncResult> {
 		const status = await this.status(workspaceId);
 		const remote = (opts.remote || status.remote || "origin").trim();
 		assertRefName(remote);
@@ -584,7 +863,7 @@ export class ScmService {
 		if (!branch) throw badRequest("当前处于分离 HEAD 状态，请指定要推送的分支名");
 		assertRefName(branch);
 		const needUpstream = opts.setUpstream ?? !status.upstream;
-		const args = ["push", ...(needUpstream ? ["-u", remote, branch] : [])];
+		const args = ["push", ...(opts.force ? ["--force-with-lease"] : []), ...(needUpstream ? ["-u", remote, branch] : [])];
 		const res = await this.runNetwork(workspaceId, args);
 		return { output: combinedOutput(res) || `已推送到 ${remote}/${branch}`, status: await this.status(workspaceId) };
 	}

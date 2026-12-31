@@ -240,5 +240,16 @@ export function buildSessionToolset(options: SessionToolsetOptions): PluginDef[]
 	plugins.push(createCheckpointPlugin(), createLspToolsPlugin(), createPostEditHooksPlugin());
 	if (options.enableStopGate !== false) plugins.push(createStopGatePlugin());
 	if (options.extraPlugins?.length) plugins.push(...options.extraPlugins);
-	return plugins;
+	return applySessionProfilePatches(plugins);
+}
+
+let sessionProfilePatchHook: ((plugins: PluginDef[]) => PluginDef[]) | null = null;
+
+/** 由插件宿主注入 Profile 热补丁变换器，使主对话/子代理/自动会话共享同一份插拔后的插件栈。 */
+export function setSessionProfilePatchHook(hook: ((plugins: PluginDef[]) => PluginDef[]) | null): void {
+	sessionProfilePatchHook = hook;
+}
+
+export function applySessionProfilePatches(plugins: PluginDef[]): PluginDef[] {
+	return sessionProfilePatchHook ? sessionProfilePatchHook(plugins) : plugins;
 }

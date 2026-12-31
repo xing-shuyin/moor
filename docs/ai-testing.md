@@ -12,7 +12,7 @@
 | `npm run typecheck` | TypeScript 类型检查 | 必过 |
 | `npm run test:e2e` | **真机（真浏览器）E2E 总入口**：串跑 `scripts/*-e2e.ts`（chat / mobile / plugins / scroll / acp），走 `scripts/e2e-kit` | 需要本机 Chrome/Edge 与已构建的 `apps/web/dist`；失败自动产出 `.tmp/e2e/<ts>-<label>/` 现场包 |
 | `npm run test:e2e -- chat mobile` | 只跑名字含关键字的 E2E 脚本 | 同上 |
-| `npm run test:e2e:chat` / `:mobile` / `:plugins` / `npm run test:e2e:acp` | 单个 E2E 脚本（`test:e2e:acp` = `scripts/acp-conversations-e2e.ts`：ACP 共表迁移、深链分页、项目 B 新建归属、服务端真实重启恢复、右键重命名/归档/取消归档/删除级联 26 项断言） | 同上 |
+| `npm run test:e2e:chat` / `:mobile` / `:plugins` / `npm run test:e2e:acp` / `npm run test:e2e:omni-plugins` | 单个 E2E 脚本（`test:e2e:acp` = `scripts/acp-conversations-e2e.ts`：ACP 共表迁移、深链分页、项目 B 新建归属、服务端真实重启恢复、右键重命名/归档/取消归档/删除级联 26 项断言；`test:e2e:omni-plugins` = `scripts/omni-plugins-e2e.ts`：独立进程 CLI 服务端 + `scripts/e2e-magpie-stub.ts` 可执行 magpie 替身 + 真实假模型网关 + 真实 Chrome，42 项断言覆盖全流程管线/内置工具包装替换禁用/插件叠插件服务总线与级联启停/前端 prompt:submit 与 13 个 UI 插槽及右键菜单、设置页真实键盘源码热改与自动回滚、在线热补丁 UI 与无刷新全量回收） | 同上 |
 | `npm run test:scroll` | 滚动稳定性真浏览器 E2E（`scripts/scroll-stability-e2e.ts`，已走 e2e-kit） | 仅按需手动执行 |
 
 > 测试隔离约定（已固化）：

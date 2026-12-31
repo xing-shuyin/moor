@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { normalizeAcpMagpieSettings, normalizeAutoSettings, normalizeNotificationSettings, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
+import { DEFAULT_QUESTION_POPUP_MODE, normalizeAcpMagpieSettings, normalizeAutoSettings, normalizeNotificationSettings, normalizeQuestionPopupMode, normalizeShortcutSettings, normalizeSoundSettings } from "@app/protocol";
 import type {
 	AcpMagpieSettings,
 	ApprovalRule,
@@ -10,6 +10,7 @@ import type {
 	NotificationSettings,
 	PromptPreview,
 	PromptProfile,
+	QuestionPopupMode,
 	SettingsPatchInput,
 	SettingsView,
 	ShortcutSettings,
@@ -20,10 +21,17 @@ import type {
 } from "@app/protocol";
 import { api, errorText } from "../api";
 import { applySoundSettings } from "../sound";
+import { applyQuestionPopupMode } from "../question-popup";
 import { applyNotificationSettings } from "../notify";
 import { applyShortcutSettings } from "../shortcuts";
 import { Modal } from "./Modal";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { Slot } from "../slots";
+
+/** 把当前设置分区作为只读属性透出给 settings.panel 插槽挂载器（由 PluginSettingsHost 上下文提供）。 */
+function PluginSettingsSectionBridge() {
+	return <Slot slot="settings.panel" />;
+}
 import { Icon } from "./Icon";
 import { PromptsPanel, type PromptSubTab } from "./settings/PromptsPanel";
 import { ToolsPanel, type ToolGroupTab } from "./settings/ToolsPanel";
@@ -87,6 +95,7 @@ interface PayloadSource {
 	deferredTools: string[];
 	sounds: SoundSettings;
 	notifications: NotificationSettings;
+	questionPopup: QuestionPopupMode;
 	acpMagpie: AcpMagpieSettings;
 	shortcuts: ShortcutSettings;
 	auto: AutoSettings;
@@ -166,6 +175,7 @@ function buildPayload(src: PayloadSource): SettingsPatchInput {
 		deferredTools: [...src.deferredTools],
 		sounds: normalizeSoundSettings(src.sounds),
 		notifications: normalizeNotificationSettings(src.notifications),
+		questionPopup: normalizeQuestionPopupMode(src.questionPopup),
 		acpMagpie: normalizeAcpMagpieSettings(src.acpMagpie),
 		shortcuts: normalizeShortcutSettings(src.shortcuts),
 		auto: normalizeAutoSettings(src.auto),
@@ -256,6 +266,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 	const [sounds, setSounds] = useState<SoundSettings>(() => normalizeSoundSettings(undefined));
 	/** System notification preferences (mirrored into the notify store on load/change). */
 	const [notifications, setNotifications] = useState<NotificationSettings>(() => normalizeNotificationSettings(undefined));
+	/** Pending question/approval display mode (also mirrored into the global popup host store). */
+	const [questionPopup, setQuestionPopup] = useState<QuestionPopupMode>(DEFAULT_QUESTION_POPUP_MODE);
 	const [acpMagpie, setAcpMagpie] = useState<AcpMagpieSettings>(() => normalizeAcpMagpieSettings(undefined));
 	/** Global keyboard shortcut bindings (also mirrored into the shortcut runtime store on load/change). */
 	const [shortcuts, setShortcuts] = useState<ShortcutSettings>(() => normalizeShortcutSettings(undefined));
@@ -327,6 +339,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				deferredTools,
 				sounds,
 				notifications,
+				questionPopup,
 				acpMagpie,
 				shortcuts,
 				auto,
@@ -350,6 +363,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 			deferredTools,
 			sounds,
 			notifications,
+			questionPopup,
 			acpMagpie,
 			shortcuts,
 			auto,
@@ -404,6 +418,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				const nextDefaultDeferred = [...(view.defaultDeferredTools ?? [])];
 				const nextSounds = normalizeSoundSettings(view.sounds);
 				const nextNotifications = normalizeNotificationSettings(view.notifications);
+				const nextQuestionPopup = normalizeQuestionPopupMode(view.questionPopup);
 				const nextShortcuts = normalizeShortcutSettings(view.shortcuts);
 				const nextAuto = normalizeAutoSettings(view.auto);
 				setSubagentMaxDepth(nextDepth);
@@ -419,6 +434,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 				setSounds(nextSounds);
 				applySoundSettings(nextSounds);
 				setNotifications(nextNotifications);
+				setQuestionPopup(nextQuestionPopup);
+				applyQuestionPopupMode(nextQuestionPopup);
 				setAcpMagpie(normalizeAcpMagpieSettings(view.acpMagpie));
 				applyNotificationSettings(nextNotifications);
 				setShortcuts(nextShortcuts);
@@ -445,6 +462,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 						deferredTools: nextDeferred,
 						sounds: nextSounds,
 						notifications: nextNotifications,
+						questionPopup: nextQuestionPopup,
 						acpMagpie: normalizeAcpMagpieSettings(view.acpMagpie),
 						shortcuts: nextShortcuts,
 						auto: nextAuto,
@@ -1176,6 +1194,8 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 							onSoundsChange={handleSoundsChange}
 							notifications={notifications}
 							onNotificationsChange={handleNotificationsChange}
+							questionPopup={questionPopup}
+							onQuestionPopupChange={setQuestionPopup}
 							query=""
 						/>
 					) : section === "magpie" ? (
@@ -1193,6 +1213,7 @@ export function SettingsModal({ workspace, notify, onClose, initialSection, magp
 					) : (
 						<McpPanel mcpServers={mcpServers} onChange={setMcpServers} query="" />
 					)}
+					<PluginSettingsSectionBridge />
 				</main>
 			</div>
 		</Modal>

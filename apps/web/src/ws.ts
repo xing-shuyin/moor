@@ -1,4 +1,5 @@
 import type { ServerEvent, TerminalServerMessage } from "@app/protocol";
+import { clientPipeline } from "./plugins/pipeline";
 
 type EventHandler = (event: ServerEvent) => void;
 type StatusHandler = (connected: boolean) => void;
@@ -82,7 +83,9 @@ export class AppSocket {
 				for (const handler of [...this.terminalHandlers]) handler(parsed as TerminalServerMessage);
 				return;
 			}
-			for (const handler of [...this.eventHandlers]) handler(parsed as ServerEvent);
+			const piped = clientPipeline.runSync<ServerEvent>("ws:inbound", parsed as ServerEvent);
+			if (!piped) return;
+			for (const handler of [...this.eventHandlers]) handler(piped);
 		};
 		ws.onclose = () => {
 			this.setConnected(false);

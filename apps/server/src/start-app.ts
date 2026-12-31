@@ -32,6 +32,7 @@ import { MemoryService } from "./modules/memory/index.js";
 import { PromptHistoryService, registerPromptHistoryRoutes } from "./modules/prompt-history/index.js";
 import { SchedulesService, registerScheduleRoutes } from "./modules/schedules/index.js";
 import { ScmService, registerScmRoutes } from "./modules/scm/index.js";
+import { GitHubService, registerGitHubRoutes } from "./modules/github/index.js";
 import { AccessAuth, AUTH_COOKIE, SettingsService, extractRequestToken, registerSettingsRoutes } from "./modules/settings/index.js";
 import { SubagentManager, registerSubagentRoutes } from "./modules/subagents/index.js";
 import { TerminalService, type TerminalClient } from "./modules/terminal/index.js";
@@ -76,6 +77,8 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const config: AppConfig = {
 		...base,
 		...(options.dataDir ? { dataDir: options.dataDir } : {}),
+		// 隔离硬约束：显式传入隔离 dataDir 且未显式指定 pluginsDir 时，绝不继承宿主 APP_PLUGINS_DIR。
+		...(options.dataDir && !options.config?.pluginsDir ? { pluginsDir: resolve(options.dataDir, "plugins") } : {}),
 		...(options.port !== undefined ? { port: options.port } : {}),
 		...(options.host !== undefined ? { host: options.host } : {}),
 	};
@@ -103,6 +106,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	const files = new FilesService(workspaces);
 	const media = new MediaService(workspaces);
 	const scm = new ScmService(workspaces);
+	const github = new GitHubService(workspaces);
 	const terminals = new TerminalService(workspaces);
 	const bgTasks = new BgTaskService(workspaces);
 	const conversations = new ConversationsService(database, workspaces);
@@ -134,12 +138,19 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 	});
 	const claims = new FileClaimService();
 	const parallel = new ParallelWorkCoordinator(claims);
-	const plugins = new PluginManager({ dataDir: config.dataDir, pluginsDir: config.pluginsDir, eventBus: events });
+	const plugins = new PluginManager({
+		dataDir: config.dataDir,
+		pluginsDir: config.pluginsDir,
+		eventBus: events,
+		db: database,
+		magpie,
+	});
 	const externalSessionPlugins = [
 		plugins.sessionBridge.pluginDef,
 		createPluginStudioPluginDef({ manager: plugins, pluginsDir: plugins.pluginsDir }),
 	];
 	const chat = new ChatRuntime({ conversations, workspaces, magpie, events, settings, mcp, acp, inbox, todos, memory, bgTasks, attachments, claims, parallel, extraSessionPlugins: externalSessionPlugins });
+	plugins.attachRuntime({ chat, conversations, workspaces });
 
 	// Agent collaboration: host-managed subagents (own hosts/transcripts, nested up to settings depth)
 	// and conversation-to-conversation messaging. Both depend on the runtime, so they attach afterwards.
@@ -256,6 +267,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 		registerFileRoutes(app, files);
 		registerMediaRoutes(app, media);
 		registerScmRoutes(app, scm);
+		registerGitHubRoutes(app, github);
 		registerConversationRoutes(app, conversations, {
 			isBusy: (id) => chat.isBusy(id) || Boolean(acp.getCachedChat(id)?.turns.some((t) => t.status === "queued" || t.status === "running")),
 			wasInterrupted: (id) => chat.wasInterrupted(id),

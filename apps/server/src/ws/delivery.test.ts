@@ -15,11 +15,19 @@ describe("WebSocket event delivery scopes", () => {
 	it("delivers conversation-scoped channels only to subscribers of that conversation", () => {
 		const subscribed = new Set(["conv-1"]);
 		const other = new Set(["conv-2"]);
-		for (const event of [chatEvent, interactionEvent, linksEvent]) {
+		for (const event of [chatEvent, linksEvent]) {
 			expect(shouldDeliver(event, subscribed)).toBe(true);
 			expect(shouldDeliver(event, other)).toBe(false);
 			expect(shouldDeliver(event, new Set())).toBe(false);
 		}
+	});
+
+	it("broadcasts pending interactions so clients watching other conversations still hear them", () => {
+		// Global question popup mode + "answered on another device" notices need every client to see them;
+		// each client filters by conversation itself.
+		expect(shouldDeliver(interactionEvent, new Set(["conv-2"]))).toBe(true);
+		expect(shouldDeliver(interactionEvent, new Set())).toBe(true);
+		expect(SERVER_EVENT_SCOPE.interaction).toBe("broadcast");
 	});
 
 	it("routes subagent events by parentConversationId", () => {

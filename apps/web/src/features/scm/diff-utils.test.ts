@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSplitRows, computeGraph } from "./diff-utils";
+import { buildSplitRows, computeGraph, countHunks, diffStat, splitPatchByFile } from "./diff-utils";
 
 describe("buildSplitRows", () => {
 	it("pairs deletions with additions inside a hunk and keeps meta/hunk lines full-width", () => {
@@ -51,5 +51,38 @@ describe("computeGraph", () => {
 		expect(merged[1]!.width).toBe(2);
 		expect(merged[2]).toMatchObject({ lane: 0, width: 2 });
 		expect(merged[3]).toMatchObject({ lane: 0, width: 1 });
+	});
+});
+
+describe("diff extras", () => {
+	it("counts hunks and added/removed lines (ignoring file headers)", () => {
+		const diff = ["diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-a", "+b", "@@ -9 +9 @@", "+c", "+d", ""].join("\n");
+		expect(countHunks(diff)).toBe(2);
+		expect(diffStat(diff)).toEqual({ additions: 3, deletions: 1 });
+		expect(diffStat("")).toEqual({ additions: 0, deletions: 0 });
+	});
+
+	it("splits a multi-file patch into per-file sections", () => {
+		const patch = [
+			"commit abc",
+			"    subject",
+			"",
+			"diff --git a/src/a.ts b/src/a.ts",
+			"--- a/src/a.ts",
+			"+++ b/src/a.ts",
+			"@@ -1 +1 @@",
+			"-old",
+			"+new",
+			"diff --git a/src/b.ts b/src/b.ts",
+			"@@ -0,0 +1 @@",
+			"+added",
+			"",
+		].join("\n");
+		const parts = splitPatchByFile(patch);
+		expect(parts.map((p) => p.path)).toEqual(["src/a.ts", "src/b.ts"]);
+		expect(parts[0]!.diff).toContain("+new");
+		expect(parts[0]!.diff).not.toContain("+added");
+		expect(parts[1]!.diff).toContain("+added");
+		expect(splitPatchByFile("")).toEqual([]);
 	});
 });

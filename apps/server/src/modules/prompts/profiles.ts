@@ -1,5 +1,6 @@
 import type { PromptContextStrategy, PromptProfile } from "@app/protocol";
 import { LEGACY_APP_SYSTEM_PROMPT } from "../settings/defaults.js";
+import { PLUGIN_DEV_SYSTEM_PROMPT } from "./plugin-dev-prompt.js";
 
 export const DEFAULT_ACTIVE_PROMPT_PROFILE_ID = "builtin:dsh-purge";
 
@@ -228,6 +229,21 @@ export const DEFAULT_PROMPT_PROFILES: PromptProfile[] = [
 		builtin: true,
 		systemPrompt: DSH_PURGE_PROMPT,
 		context: context(),
+	},
+	{
+		id: "builtin:plugin-dev",
+		name: "插件开发（Plugin Dev）",
+		description: "专职开发 Moor Omni 插件：自带完整 API 契约速查与在线/压缩包/源码三种安装与打包规范，支持在线热改、热补丁与插件叠插件；兼容安装版二进制用户。",
+		builtin: true,
+		systemPrompt: PLUGIN_DEV_SYSTEM_PROMPT,
+		context: context({
+			compactThreshold: 0.82,
+			compactNudgeThreshold: 0.65,
+			keepRecentMessages: 6,
+			toolResultMaxChars: 40000,
+			compactInstructions:
+				"保留：插件目标与清单权限/依赖、已创建或热改的文件完整路径与插件运行副本路径、打包格式（目录/zip/tar.gz/GitHub）与分发状态、测试与真实回合验证结果、未完成迭代项与下一步。",
+		}),
 	},
 ];
 

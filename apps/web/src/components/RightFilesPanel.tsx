@@ -54,9 +54,10 @@ function parentRelOf(entry: FsEntry): string {
 
 /**
  * Right-hand sidebar with three icon tabs: Files (file manager with absolute-path browsing, quick places,
- * search, hidden-file toggle, context menu and inline preview/editor — no modal), Git (branch, commit,
- * staged/unstaged list, diff modal) and Terminal (persistent sidebar terminal that widens the sidebar while
- * active). The panel stays mounted when collapsed so terminal sessions survive.
+ * search, hidden-file toggle, context menu and inline preview/editor — no modal), Git (the full SCM
+ * workbench inline: changes / history / branches / GitHub review / issues — the maximize button only
+ * enlarges the same surface into a modal) and Terminal (persistent sidebar terminal that widens the
+ * sidebar while active). The panel stays mounted when collapsed so terminal sessions survive.
  */
 export function RightFilesPanel({
 	workspace,
@@ -239,7 +240,7 @@ export function RightFilesPanel({
 	);
 
 	return (
-		<aside className={`right-panel${tab === "terminal" ? " terminal-active" : ""}${collapsed ? " collapsed" : ""}`}>
+		<aside className={`right-panel${tab === "terminal" ? " terminal-active" : ""}${tab === "git" ? " git-active" : ""}${collapsed ? " collapsed" : ""}`}>
 			<div className="right-tabs">
 				<button
 					type="button"

@@ -237,6 +237,7 @@ export class AgentSession {
 	submit(input: string | readonly CoreContentBlock[], mode: SubmitMode = "prompt"): Promise<TurnLoopResult> {
 		const verdict = deliveryMode(this.phase, mode);
 		if (verdict === "reject") return Promise.reject(new SessionRetiredError(this.id));
+		this.ctx.emit("session:submit", { sessionId: this.id, mode, content: input });
 
 		const userMsg: CoreMessage = { role: "user", content: input, timestamp: this.clock.now() };
 
@@ -257,7 +258,7 @@ export class AgentSession {
 			});
 		}
 
-		return this.startTurn(userMsg);
+		return this.startTurn(userMsg, mode);
 	}
 
 	/**
@@ -542,6 +543,8 @@ export class AgentSession {
 	}): Promise<{ readonly summary: string; readonly keptCount: number; readonly tokensBefore: number; readonly tokensAfter: number } | null> {
 		const compactor = this.host.tryGet("compactor");
 		if (!compactor) return null;
+		const cancelGate = await this.ctx.bail("compaction:before_exec", { sessionId: this.id, trigger: options.trigger });
+		if (cancelGate?.cancel) return null;
 		const snapshot = [...this.messages];
 		const settings = this.getContextSettings?.();
 		const modelInfo = this.host.tryGet("transport")?.getModelInfo(this.model);
@@ -569,6 +572,13 @@ export class AgentSession {
 						}
 					: {}),
 			});
+			const tuned = await this.ctx.waterfall("compaction:before", {
+				sessionId: this.id,
+				trigger: options.trigger,
+				summary: out.summary,
+				keptMessages: out.keptMessages,
+			});
+			out = { ...out, summary: tuned.summary, keptMessages: tuned.keptMessages, keptCount: tuned.keptMessages.length };
 			await this.recordCompaction(out.summary, out.keptCount);
 		} catch (error) {
 			if (options.notifyFailure) {
@@ -604,7 +614,7 @@ export class AgentSession {
 		return { summary: out.summary, keptCount: out.keptCount, tokensBefore, tokensAfter };
 	}
 
-	private startTurn(initialUserMsg?: CoreMessage): Promise<TurnLoopResult> {
+	private startTurn(initialUserMsg?: CoreMessage, submitMode: string = "prompt"): Promise<TurnLoopResult> {
 		this.phase = "running";
 		const abort = new AbortController();
 		this.activeAbort = abort;
@@ -613,11 +623,23 @@ export class AgentSession {
 		this.reportedContextTokens = null;
 		this.lastNudgeTokens = null;
 
+		let endedEmitted = false;
 		const execute = async (): Promise<TurnLoopResult> => {
+			this.ctx.emit("turn:started", { sessionId: this.id });
+			try {
 			let userMsg = initialUserMsg;
 			if (!userMsg) {
 				await this.prepareContinuationHistory();
 			} else {
+				// 全流程插件钩子：投递拦截与输入改写（在落盘与历史追加之前）
+				const veto = await this.ctx.bail("submit:before", { sessionId: this.id, content: userMsg.content, mode: submitMode });
+				if (veto?.reject) {
+					throw new Error(veto.reason);
+				}
+				if (typeof userMsg.content === "string") {
+					const tuned = await this.ctx.waterfall("turn:input", { sessionId: this.id, text: userMsg.content });
+					if (tuned.text !== userMsg.content) userMsg = { role: "user", content: tuned.text, timestamp: userMsg.timestamp };
+				}
 				const promptText =
 				typeof userMsg.content === "string"
 					? userMsg.content
@@ -707,7 +729,9 @@ export class AgentSession {
 						for (const fn of [...this.listeners]) fn(ev);
 					},
 					onMessageCommitted: async (msg) => {
-						await this.transcript?.appendMessage(msg);
+						if (!this.transcript) return;
+						const tuned = await this.ctx.waterfall("transcript:append", { sessionId: this.id, message: msg });
+						if (tuned?.message) await this.transcript.appendMessage(tuned.message);
 					},
 					signal: abort.signal,
 					maxSteps: this.maxSteps,
@@ -735,7 +759,14 @@ export class AgentSession {
 				result = await runOnce();
 			}
 
+			endedEmitted = true;
+			this.ctx.emit("turn:ended", { sessionId: this.id, steps: result.steps, aborted: result.aborted });
 			return result;
+			} finally {
+				if (!endedEmitted) {
+					this.ctx.emit("turn:ended", { sessionId: this.id, steps: 0, aborted: abort.signal.aborted });
+				}
+			}
 		};
 
 		const runPromise = execute();

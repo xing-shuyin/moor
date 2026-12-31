@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 520" width="1440" height="520" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1440" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A0E14" />
+      <stop offset="55%" stop-color="#0E151B" />
+      <stop offset="100%" stop-color="#0B1216" />
+    </linearGradient>
+    <radialGradient id="glow-left" cx="280" cy="180" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow-right" cx="1130" cy="260" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.2" />
+      <stop offset="55%" stop-color="#14B8A6" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#14B8A6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6EE7B7" />
+      <stop offset="50%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="wordmark" x1="56" y1="0" x2="420" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="60%" stop-color="#ECFDF5" />
+      <stop offset="100%" stop-color="#6EE7B7" />
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.18" />
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#94A3B8" fill-opacity="0.12" />
+    </pattern>
+    <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="22" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
+    <filter id="node-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1440" height="520" rx="24" fill="url(#bg)" />
+  <rect width="1440" height="520" rx="24" fill="url(#dots)" />
+  <rect width="1440" height="520" rx="24" fill="url(#glow-left)" />
+  <rect width="1440" height="520" rx="24" fill="url(#glow-right)" />
+  <rect x="1" y="1" width="1438" height="518" rx="23" stroke="#34D399" stroke-opacity="0.16" stroke-width="2" />
+
+  <!-- Left brand mark -->
+  <g transform="translate(64, 64)">
+    <rect width="68" height="68" rx="18" fill="#151B22" stroke="#34D399" stroke-opacity="0.28" stroke-width="1.5" />
+    <path d="M18 50V23C18 20.2 21.5 19.1 23.4 20.8L34 32L44.6 20.8C46.5 19.1 50 20.2 50 23V50" stroke="url(#emerald)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M25 53H43" stroke="#34D399" stroke-opacity="0.32" stroke-width="2.6" stroke-linecap="round" />
+    <circle cx="34" cy="21" r="4.2" fill="#A7F3D0" />
+  </g>
+
+  <text x="152" y="108" fill="#6EE7B7" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="600" letter-spacing="0.18em">LOCAL AGENTIC WORKSPACE</text>
+  <text x="64" y="232" fill="url(#wordmark)" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="112" font-weight="800" letter-spacing="-0.045em">Moor</text>
+  <text x="64" y="286" fill="#E2E8F0" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="-0.01em">多 Agent 共生网络 × 万物皆可插件</text>
+  <text x="64" y="326" fill="#94A3B8" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17">让 Claude Code、Codex、子代理与对话互相交谈，让每段流程都能被热插拔改写。</text>
+
+  <!-- Badges -->
+  <g font-family="Inter, ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600">
+    <g transform="translate(64, 362)">
+      <rect width="196" height="36" rx="18" fill="#10B981" fill-opacity="0.11" stroke="#34D399" stroke-opacity="0.35" />
+      <circle cx="20" cy="18" r="4" fill="#34D399" />
+      <text x="33" y="23" fill="#A7F3D0">Omni Plugins 2.0</text>
+    </g>
+    <g transform="translate(272, 362)">
+      <rect width="166" height="36" rx="18" fill="#14B8A6" fill-opacity="0.1" stroke="#2DD4BF" stroke-opacity="0.32" />
+      <circle cx="20" cy="18" r="4" fill="#2DD4BF" />
+      <text x="33" y="23" fill="#99F6E4">Multi-Agent Mesh</text>
+    </g>
+    <g transform="translate(450, 362)">
+      <rect width="176" height="36" rx="18" fill="#0EA5E9" fill-opacity="0.1" stroke="#38BDF8" stroke-opacity="0.3" />
+      <circle cx="20" cy="18" r="4" fill="#38BDF8" />
+      <text x="33" y="23" fill="#BAE6FD">8-Port Zero-Dep</text>
+    </g>
+  </g>
+
+  <!-- Bottom metrics strip -->
+  <g font-family="Inter, 'PingFang SC', sans-serif" transform="translate(64, 446)">
+    <text x="0" y="0" fill="#F8FAFC" font-size="22" font-weight="700">21</text>
+    <text x="28" y="0" fill="#94A3B8" font-size="14">项插件权限域</text>
+    <text x="136" y="0" fill="#334155" font-size="16">/</text>
+    <text x="158" y="0" fill="#F8FAFC" font-size="22" font-weight="700">16</text>
+    <text x="186" y="0" fill="#94A3B8" font-size="14">个 UI 插槽</text>
+    <text x="278" y="0" fill="#334155" font-size="16">/</text>
+    <text x="300" y="0" fill="#F8FAFC" font-size="22" font-weight="700">4</text>
+    <text x="322" y="0" fill="#94A3B8" font-size="14">层多 Agent 协作拓扑</text>
+    <text x="480" y="0" fill="#334155" font-size="16">/</text>
+    <text x="502" y="0" fill="#34D399" font-size="15" font-weight="600">单二进制免 Node 安装</text>
+  </g>
+
+  <!-- Right topology visual -->
+  <g transform="translate(760, 0)">
+    <!-- Connection lines -->
+    <g stroke="url(#edge)" stroke-width="2" fill="none">
+      <path d="M310 260 C 240 200, 200 140, 132 112" />
+      <path d="M310 260 C 390 200, 430 140, 492 112" />
+      <path d="M310 260 C 235 280, 190 330, 126 386" />
+      <path d="M310 260 C 390 290, 436 340, 498 388" />
+      <path d="M310 260 L 310 74" stroke-dasharray="4 6" />
+      <path d="M310 260 L 310 446" stroke-dasharray="4 6" />
+    </g>
+    <!-- Outer orbit -->
+    <circle cx="310" cy="260" r="132" stroke="#34D399" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="6 8" />
+    <circle cx="310" cy="260" r="98" stroke="#34D399" stroke-opacity="0.25" stroke-width="1.5" />
+
+    <!-- Center core -->
+    <g filter="url(#soft-shadow)">
+      <circle cx="310" cy="260" r="72" fill="#121A22" stroke="url(#emerald)" stroke-width="2.5" />
+      <circle cx="310" cy="260" r="58" fill="#34D399" fill-opacity="0.08" />
+    </g>
+    <text x="310" y="256" text-anchor="middle" fill="#ECFDF5" font-family="Inter, sans-serif" font-size="21" font-weight="800" letter-spacing="-0.02em">Moor Core</text>
+    <text x="310" y="280" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, monospace" font-size="12">ToolRegistry</text>
+
+    <!-- Node 1: Claude Code -->
+    <g filter="url(#soft-shadow)">
+      <rect x="34" y="74" width="196" height="74" rx="16" fill="#141C24" stroke="#34D399" stroke-opacity="0.38" />
+    </g>
+    <circle cx="58" cy="101" r="6" fill="#34D399" filter="url(#node-glow)" />
+    <text x="74" y="106" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="16" font-weight="700">Claude Code</text>
+    <text x="54" y="132" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12">acp_chat · peer-to-peer</text>
+
+    <!-- Node 2: Codex -->
+    <g filter="url(#soft-shadow)">
+      <rect x="392" y="74" width="196" height="74" rx="16" fill="#141C24" stroke="#34D399" stroke-opacity="0.38" />
+    </g>
+    <circle cx="416" cy="101" r="6" fill="#34D399" filter="url(#node-glow)" />
+    <text x="432" y="106" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="16" font-weight="700">Codex / AGY</text>
+    <text x="412" y="132" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12">ACP · 不经 MCP 直连</text>
+
+    <!-- Node 3: Subagents -->
+    <g filter="url(#soft-shadow)">
+      <rect x="18" y="350" width="216" height="74" rx="16" fill="#141C24" stroke="#2DD4BF" stroke-opacity="0.34" />
+    </g>
+    <circle cx="42" cy="377" r="6" fill="#2DD4BF" filter="url(#node-glow)" />
+    <text x="58" y="382" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="16" font-weight="700">Subagents 嵌套树</text>
+    <text x="38" y="408" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12">spawn_subagent · 后台并行</text>
+
+    <!-- Node 4: Peer conversations -->
+    <g filter="url(#soft-shadow)">
+      <rect x="390" y="350" width="218" height="74" rx="16" fill="#141C24" stroke="#2DD4BF" stroke-opacity="0.34" />
+    </g>
+    <circle cx="414" cy="377" r="6" fill="#2DD4BF" filter="url(#node-glow)" />
+    <text x="430" y="382" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="16" font-weight="700">对话间全双工信箱</text>
+    <text x="410" y="408" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12">send_to_conversation</text>
+
+    <!-- Top pill -->
+    <g transform="translate(212, 22)">
+      <rect width="196" height="38" rx="19" fill="#10B981" fill-opacity="0.14" stroke="#34D399" stroke-opacity="0.45" />
+      <text x="98" y="24" text-anchor="middle" fill="#A7F3D0" font-family="ui-monospace, monospace" font-size="13" font-weight="600">claim_files 冲突避让</text>
+    </g>
+
+    <!-- Bottom pill -->
+    <g transform="translate(198, 444)">
+      <rect width="224" height="38" rx="19" fill="#0EA5E9" fill-opacity="0.12" stroke="#38BDF8" stroke-opacity="0.4" />
+      <text x="112" y="24" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, monospace" font-size="13" font-weight="600">host.pipeline 全流程热插拔</text>
+    </g>
+  </g>
+</svg>

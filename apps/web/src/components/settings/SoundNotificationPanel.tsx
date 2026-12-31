@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { errorText } from "../../api";
-import type { NotificationSettings, SoundEventId, SoundPresetId, SoundSettings } from "@app/protocol";
+import type { NotificationSettings, QuestionPopupMode, SoundEventId, SoundPresetId, SoundSettings } from "@app/protocol";
 import { normalizeNotificationSettings, normalizeSoundSettings } from "@app/protocol";
 import { playSoundPreset } from "../../sound";
 import {
@@ -17,6 +17,9 @@ export interface SoundNotificationPanelProps {
 	onSoundsChange: (next: SoundSettings) => void;
 	notifications: NotificationSettings;
 	onNotificationsChange: (next: NotificationSettings) => void;
+	/** How pending questions/approvals surface: inline card in their conversation, or a global popup. */
+	questionPopup: QuestionPopupMode;
+	onQuestionPopupChange: (next: QuestionPopupMode) => void;
 	query: string;
 }
 
@@ -80,6 +83,8 @@ export function SoundNotificationPanel({
 	onSoundsChange,
 	notifications,
 	onNotificationsChange,
+	questionPopup,
+	onQuestionPopupChange,
 	query,
 }: SoundNotificationPanelProps) {
 	const q = query.trim().toLowerCase();
@@ -104,6 +109,7 @@ export function SoundNotificationPanel({
 	}, []);
 
 	const volumePercent = Math.round(sounds.volume * 100);
+	const showQuestionPopup = matches("问卷", "提问", "弹窗", "审批", "全局", "内联", "question", "popup", "modal", "inline");
 	const showMaster = matches("提示音", "声音", "总开关", "启用", "静音", "sound", "master", "enabled");
 	const showVolume = matches("提示音", "声音", "音量", "响度", "试听", "sound", "volume");
 	const visibleEvents = EVENT_OPTIONS.filter((event) =>
@@ -207,6 +213,7 @@ export function SoundNotificationPanel({
 				: { text: "未授权", tone: "amber" };
 
 	const anyVisible =
+		showQuestionPopup ||
 		showMaster ||
 		showVolume ||
 		visibleEvents.length > 0 ||
@@ -229,6 +236,50 @@ export function SoundNotificationPanel({
 					</span>
 				</div>
 			</header>
+
+			{showQuestionPopup && (
+				<section className="settings-group">
+					<div className="settings-group-head">
+						<span className="settings-group-title">问卷弹窗</span>
+						<span className="settings-group-meta">待回答的问卷 / 审批在哪里显示 · 所有设备共用</span>
+					</div>
+					<div className="settings-rows">
+						<div className="settings-row" data-question-popup-row="mode">
+							<div className="row-main">
+								<div className="row-title-line">
+									<span className="row-title">显示方式</span>
+									<span className={`badge ${questionPopup === "global" ? "accent" : ""}`}>
+										{questionPopup === "global" ? "全局弹窗" : "当前对话内"}
+									</span>
+								</div>
+								<div className="row-desc" style={{ whiteSpace: "normal", lineHeight: 1.55 }}>
+									全局弹窗会把任何对话的待回答问卷弹在当前窗口：显示来源对话和跳转按钮，不用跳过去也能直接回答；任一端回答后，其余端的弹窗自动消失并提示。当前正在看的对话仍用输入框上方的卡片。
+								</div>
+								<div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginTop: 6 }}>
+									<label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+										<input
+											type="radio"
+											name="question-popup-mode"
+											checked={questionPopup === "inline"}
+											onChange={() => onQuestionPopupChange("inline")}
+										/>
+										只在所属对话内显示（默认）
+									</label>
+									<label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+										<input
+											type="radio"
+											name="question-popup-mode"
+											checked={questionPopup === "global"}
+											onChange={() => onQuestionPopupChange("global")}
+										/>
+										全局弹窗
+									</label>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+			)}
 
 			{(showMaster || showVolume) && (
 				<section className="settings-group">

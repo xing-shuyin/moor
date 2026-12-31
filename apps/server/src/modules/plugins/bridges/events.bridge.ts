@@ -4,46 +4,84 @@ import type { PluginEventSource } from "@app/plugin-sdk";
 import type { PluginInstance } from "../instance.js";
 
 /** 服务端事件源白名单 -> EventBus 订阅匹配条件。 */
+export interface CustomEventHub {
+	publish(topic: string, payload: unknown): void;
+	subscribe(topic: string, cb: (payload: unknown) => void): () => void;
+}
+
+export function createCustomEventHub(): CustomEventHub {
+	const topics = new Map<string, Set<(payload: unknown) => void>>();
+	return {
+		publish(topic, payload) {
+			for (const fn of [...(topics.get(topic) ?? [])]) {
+				try {
+					fn(payload);
+				} catch {
+					// isolate
+				}
+			}
+		},
+		subscribe(topic, cb) {
+			let set = topics.get(topic);
+			if (!set) {
+				set = new Set();
+				topics.set(topic, set);
+			}
+			set.add(cb);
+			return () => {
+				set.delete(cb);
+				if (set.size === 0) topics.delete(topic);
+			};
+		},
+	};
+}
+
 export function createEventsBridge(
 	pluginId: string,
 	instance: PluginInstance,
 	eventBus: EventBus,
 	publishPluginEvent: (pluginId: string, epoch: number, type: string, payload: unknown) => void,
+	customHub?: CustomEventHub,
 ): NonNullable<import("@app/plugin-sdk").PluginHost["events"]> {
+	const channels = new Set(["chat", "interaction", "schedules", "links", "subagent", "auto", "todos", "mcp", "plugin", "scm", "github", "auto-runs"]);
 	return {
 		on(source: PluginEventSource, cb: (payload: unknown) => void) {
 			const handler = (event: ServerEvent): void => {
 				if (instance.closed) return;
-				if (source === "chat:turn_end") {
-					if (event.channel === "chat" && (event as { type?: string }).type === "turn_end") {
-						try {
-							cb(event);
-						} catch {
-							// isolate plugin callback errors
-						}
-					}
-				} else if (source === "interaction:changed") {
-					if (event.channel === "interaction") {
-						try {
-							cb(event);
-						} catch {
-							// ignore
-						}
-					}
-				} else if (source === "schedules:changed") {
-					// 调度变化经本模块显式桥接触发或插件钩子；若未来总线发布 schedules channel 可直接扩展。
-					if ((event.channel as string) === "schedules") {
-						try {
-							cb(event);
-						} catch {
-							// ignore
-						}
-					}
+				const ch = event.channel as string;
+				let match = false;
+				if (source === "chat:turn_end") match = ch === "chat" && (event as { type?: string }).type === "turn_end";
+				else if (source === "interaction:changed") match = ch === "interaction";
+				else if (source === "schedules:changed") match = ch === "schedules";
+				else if (source === "all" || source === "*") match = true;
+				else if (channels.has(source) || source.includes(":")) {
+					// 支持 "channel" 或 "channel:type"（如 "chat:turn_start"）
+					const [wantCh, wantType] = source.split(":");
+					match = ch === wantCh && (!wantType || (event as { type?: string }).type === wantType);
+				}
+				if (!match) return;
+				try {
+					cb(event);
+				} catch {
+					// isolate plugin callback errors
 				}
 			};
 			const unsub = eventBus.subscribe(handler);
 			return instance.guardDispose(unsub);
 		},
+		...(customHub
+			? {
+					subscribe: (topic: string, cb: (payload: unknown) => void) => {
+						if (instance.closed) return () => {};
+						return instance.guardDispose(customHub.subscribe(topic, (p) => {
+							if (!instance.closed) cb(p);
+						}));
+					},
+					publish: (topic: string, payload: unknown) => {
+						if (!instance.closed) customHub.publish(topic, payload);
+					},
+				}
+			: {}),
 		emit(type: string, payload: unknown) {
 			if (instance.closed) return;
 			if (type === "lifecycle" || !type || type.length > 80) throw new Error(`Invalid plugin event type: ${type}`);

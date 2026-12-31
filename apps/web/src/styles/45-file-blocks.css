@@ -41,9 +41,11 @@
 	display: inline-flex;
 	color: var(--text-dim);
 }
+/* Left side (icon + name + dir) takes whatever is left; the right side
+   (size + actions) has a fixed footprint so every row's columns line up. */
 .md-file-card-name {
-	flex: none;
-	max-width: 46%;
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -52,7 +54,7 @@
 	color: var(--text);
 }
 .md-file-card-sub {
-	flex: 1;
+	flex: 1 1 0;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -63,6 +65,8 @@
 .md-file-card-sub.status { color: var(--accent); }
 .md-file-card-size {
 	flex: none;
+	min-width: 46px;
+	text-align: right;
 	font-size: 11.5px;
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
@@ -120,8 +124,8 @@
 	color: var(--text-dim);
 }
 .md-media-name {
-	flex: none;
-	max-width: 46%;
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -130,7 +134,7 @@
 	color: var(--text);
 }
 .md-media-sub {
-	flex: 1;
+	flex: 1 1 0;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -138,6 +142,8 @@
 }
 .md-media-size {
 	flex: none;
+	min-width: 46px;
+	text-align: right;
 	font-size: 11.5px;
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;

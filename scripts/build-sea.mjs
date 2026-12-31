@@ -254,6 +254,7 @@ async function main() {
 	const assets = {
 		"acp/delegate-mcp.mjs": path.join(ROOT, "packages", "acp", "src", "delegate-mcp.mjs"),
 		"acp/chat-bridge-mcp.mjs": path.join(ROOT, "packages", "acp", "src", "chat-bridge-mcp.mjs"),
+		"docs/plugin-development.md": path.join(ROOT, "docs", "plugin-development.md"),
 	};
 	const webDist = path.join(ROOT, "apps", "web", "dist");
 	for (const rel of collectFiles(webDist)) {

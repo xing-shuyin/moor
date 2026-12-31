@@ -1,4 +1,5 @@
-import type { CoreMessage, ModelTransport } from "../transport/types.js";
+import type { CoreAssistantMessage, CoreMessage, ModelRef, ModelTransport, ThinkingLevel, ToolSchema } from "../transport/types.js";
+import type { ToolResult } from "../runtime/tool-registry.js";
 import type { ExecutionBackend } from "../backends/types.js";
 import type { ToolRegistry } from "../runtime/tool-registry.js";
 import type { PromptComposer } from "../runtime/prompt-composer.js";
@@ -41,6 +42,14 @@ export interface CoreEventMap {
 		readonly sessionId: string;
 		readonly messages: readonly CoreMessage[];
 	};
+	/** 会话投递入口（prompt / steer / follow_up）广播，供全流程插件观测 */
+	"session:submit": {
+		readonly sessionId: string;
+		readonly mode: string;
+		readonly content: string | readonly import("../transport/types.js").CoreContentBlock[];
+	};
+	"turn:started": { readonly sessionId: string };
+	"turn:ended": { readonly sessionId: string; readonly steps: number; readonly aborted: boolean };
 }
 
 /**
@@ -56,6 +65,22 @@ export interface BailEventMap {
 		payload: { readonly sessionId: string; readonly toolName: string; readonly args: Record<string, unknown> },
 		result: { readonly allow: false; readonly reason: string },
 	];
+	"submit:before": [
+		payload: {
+			readonly sessionId: string;
+			readonly content: string | readonly import("../transport/types.js").CoreContentBlock[];
+			readonly mode: string;
+		},
+		result: { readonly reject: true; readonly reason: string },
+	];
+	"turn:before_step": [
+		payload: { readonly sessionId: string; readonly step: number },
+		result: { readonly stop: true; readonly reason: string },
+	];
+	"compaction:before_exec": [
+		payload: { readonly sessionId: string; readonly trigger: CompactionTrigger },
+		result: { readonly cancel: true },
+	];
 }
 
 /**
@@ -64,6 +89,31 @@ export interface BailEventMap {
 export interface WaterfallEventMap {
 	"prompt:compose": { readonly sessionId: string; readonly systemPrompt: string };
 	"context:messages": { readonly sessionId: string; readonly messages: readonly CoreMessage[] };
+	"turn:input": { readonly sessionId: string; readonly text: string };
+	"model:request": {
+		readonly sessionId: string;
+		readonly model: ModelRef;
+		readonly systemPrompt: string;
+		readonly messages: readonly CoreMessage[];
+		readonly tools: readonly ToolSchema[];
+		readonly thinkingLevel?: ThinkingLevel;
+	};
+	"model:response": { readonly sessionId: string; readonly message: CoreAssistantMessage };
+	"tool:after_exec": {
+		readonly sessionId: string;
+		readonly toolName: string;
+		readonly callId: string;
+		readonly args: Record<string, unknown>;
+		readonly result: ToolResult;
+	};
+	"compaction:before": {
+		readonly sessionId: string;
+		readonly trigger: CompactionTrigger;
+		readonly summary: string;
+		readonly keptMessages: readonly CoreMessage[];
+	};
+	/** 消息写入 Transcript 前（可脱敏/改写；message 置空则跳过本条落盘） */
+	"transcript:append": { readonly sessionId: string; readonly message: CoreMessage | null };
 }
 
 export type CleanupFn = () => void | Promise<void>;
@@ -81,6 +131,11 @@ export interface PluginContext {
 	fork(scopeId?: string): PluginContext;
 	/** 释放当前作用域及其所有子作用域的副作用与局部服务。 */
 	dispose(): Promise<void>;
+	/**
+	 * 在当前会话作用域上运行时热挂载一个 `PluginDef`（子作用域隔离，不影响兄弟插件），
+	 * 返回幂等卸载函数；父作用域 dispose 时自动级联释放。
+	 */
+	mountPlugin(plugin: PluginDef): Promise<() => Promise<void>>;
 	/**
 	 * 响应式依赖注入：当 `deps` 全部就绪时在独立子作用域中执行 `apply`；
 	 * 任一依赖替换或撤下时自动释放旧子作用域并按新依赖重挂。

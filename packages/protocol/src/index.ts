@@ -1455,6 +1455,23 @@ export const NotificationSettingsInput = z.object({
 	}),
 });
 
+/**
+ * Where a pending `question` / approval interaction shows up:
+ * - `inline`  : only inside the conversation that raised it (card above the composer) — the original behavior.
+ * - `global`  : a modal pops up in every open window for any conversation's pending interaction (the active
+ *               conversation still uses its inline card, so the same question never shows twice at once).
+ */
+export type QuestionPopupMode = "inline" | "global";
+
+export const DEFAULT_QUESTION_POPUP_MODE: QuestionPopupMode = "inline";
+
+/** Coerce persisted/partial settings into a valid mode (old settings.json lacks this field → inline). */
+export function normalizeQuestionPopupMode(value: unknown): QuestionPopupMode {
+	return value === "global" ? "global" : DEFAULT_QUESTION_POPUP_MODE;
+}
+
+export const QuestionPopupModeInput = z.enum(["inline", "global"]);
+
 /* ------------------------------------------------------------------ */
 /* Settings: ACP model list & Magpie                                    */
 /* ------------------------------------------------------------------ */
@@ -2074,6 +2091,8 @@ export interface SettingsView {
 	sounds: SoundSettings;
 	/** Browser system notifications: master switch and per-event toggles (shown only when page is not in front). */
 	notifications: NotificationSettings;
+	/** Whether pending questions/approvals stay inside their conversation or pop up globally (default inline). */
+	questionPopup: QuestionPopupMode;
 	/** ACP 模型下拉中 Magpie 模型的展示方式（默认仅原生模型）。 */
 	acpMagpie: AcpMagpieSettings;
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
@@ -2189,6 +2208,8 @@ export const SettingsPatchInput = z.object({
 	sounds: SoundSettingsInput.optional(),
 	/** System notification preferences (master switch, per-event toggles). */
 	notifications: NotificationSettingsInput.optional(),
+	/** Pending question/approval display mode (inline card vs global popup). */
+	questionPopup: QuestionPopupModeInput.optional(),
 	/** ACP Magpie model display mode and extra model IDs. */
 	acpMagpie: AcpMagpieSettingsInput.optional(),
 	/** Global keyboard shortcuts (canonical chord per action; null = unbound). */
@@ -2241,6 +2262,9 @@ export interface ScmFileChange {
 	status: string;
 	staged: boolean;
 	unstaged: boolean;
+	/** Added lines in the shown side (staged wins over working tree); undefined for binary files. */
+	additions?: number;
+	deletions?: number;
 }
 
 export interface ScmStatus {
@@ -2258,6 +2282,35 @@ export interface ScmStatus {
 	operation: string;
 	/** Paths with unresolved merge conflicts. */
 	conflicts: string[];
+	/** True when HEAD is detached (no current branch checked out). */
+	detached?: boolean;
+	/** HEAD commit summary (empty right after `git init`). */
+	headHash?: string;
+	headSubject?: string;
+	headDate?: string;
+	/** Server-side counters so every view agrees on the same numbers. */
+	stagedCount?: number;
+	unstagedCount?: number;
+	conflictCount?: number;
+}
+
+export interface ScmBranchInfo {
+	name: string;
+	current: boolean;
+	/** Upstream remote name (e.g. "origin") when the branch tracks a remote. */
+	remote?: string;
+	/** Upstream short ref (e.g. "origin/main"). */
+	upstream?: string;
+	ahead?: number;
+	behind?: number;
+	hash?: string;
+	subject?: string;
+	date?: string;
+}
+
+export interface ScmStashDiff {
+	ref: string;
+	diff: string;
 }
 
 export interface ScmSyncResult {
@@ -2332,16 +2385,36 @@ export type ScmPathsInput = z.infer<typeof ScmPathsInput>;
 
 export const ScmResolveInput = z.object({
 	path: z.string().min(1).max(1024),
-	/** ours = 保留当前分支版本, theirs = 采用传入分支版本, mark = 已手工解决直接标记 */
-	resolution: z.enum(["ours", "theirs", "mark"]),
+	/** ours = 保留当前分支版本, theirs = 采用传入分支版本, both = 两边都保留（union 合并）, mark = 已手工解决直接标记 */
+	resolution: z.enum(["ours", "theirs", "both", "mark"]),
 });
 export type ScmResolveInput = z.infer<typeof ScmResolveInput>;
 
-export const ScmCommitInput = z.object({ message: z.string().trim().min(1).max(5000) });
+export const ScmCommitInput = z.object({
+	message: z.string().trim().min(1).max(5000),
+	/** Amend the last commit (keeps its author date, replaces its message). */
+	amend: z.boolean().optional(),
+});
 export type ScmCommitInput = z.infer<typeof ScmCommitInput>;
 
 export const ScmBranchInput = z.object({ branch: z.string().trim().min(1).max(200) });
 export type ScmBranchInput = z.infer<typeof ScmBranchInput>;
+
+export const ScmBranchDeleteInput = z.object({
+	branch: z.string().trim().min(1).max(200),
+	/** Force-delete (`git branch -D`) even when unmerged. */
+	force: z.boolean().optional(),
+});
+export type ScmBranchDeleteInput = z.infer<typeof ScmBranchDeleteInput>;
+
+export const ScmBranchRenameInput = z.object({
+	from: z.string().trim().min(1).max(200),
+	to: z.string().trim().min(1).max(200),
+});
+export type ScmBranchRenameInput = z.infer<typeof ScmBranchRenameInput>;
+
+export const ScmCommitRefInput = z.object({ hash: z.string().trim().min(4).max(40) });
+export type ScmCommitRefInput = z.infer<typeof ScmCommitRefInput>;
 
 export const ScmDiscardInput = z.object({
 	paths: z.array(z.string().min(1)).max(500).optional(),
@@ -2351,8 +2424,298 @@ export type ScmDiscardInput = z.infer<typeof ScmDiscardInput>;
 export const ScmSyncInput = z.object({
 	remote: z.string().trim().min(1).max(200).optional(),
 	branch: z.string().trim().min(1).max(200).optional(),
+	/** Push only: `git push --force-with-lease` (never a bare `--force`). */
+	force: z.boolean().optional(),
 });
 export type ScmSyncInput = z.infer<typeof ScmSyncInput>;
+
+export const ScmPullInput = z.object({
+	/** Pull with rebase instead of fast-forward only. */
+	rebase: z.boolean().optional(),
+});
+export type ScmPullInput = z.infer<typeof ScmPullInput>;
+
+/* ------------------------------------------------------------------ */
+/* GitHub (hosted reviews, checks, issues)                              */
+/* ------------------------------------------------------------------ */
+
+export interface GitHubRepoInfo {
+	nameWithOwner: string;
+	owner: string;
+	name: string;
+	url: string;
+	defaultBranch: string;
+	viewerPermission?: string;
+	isPrivate?: boolean;
+	mergeCommitAllowed?: boolean;
+	squashMergeAllowed?: boolean;
+	rebaseMergeAllowed?: boolean;
+	autoMergeAllowed?: boolean;
+	mergeQueueEnabled?: boolean;
+	hasIssuesEnabled?: boolean;
+}
+
+/** Connection state of the GitHub provider for a workspace. Never throws: failures become `code` + `reason`. */
+export interface GitHubStatus {
+	available: boolean;
+	/** Stable machine code when unavailable: no_repo | no_remote | unsupported_host | gh_missing | gh_not_authed | gh_error. */
+	code?: string;
+	reason?: string;
+	ghVersion?: string;
+	login?: string;
+	host?: string;
+	remote?: string;
+	repo?: GitHubRepoInfo;
+	/** Host platform detected when `gh` is missing (drives the install command shown in the UI). */
+	platform?: "windows" | "macos" | "linux" | "unknown";
+	/** Copy-paste install command for `gh` on the workspace host (only when `gh_missing`). */
+	installCommand?: string;
+}
+
+/** GitHub device-flow login (same OAuth device flow `gh auth login --web` uses): start → poll → connected. */
+export interface GitHubLoginStart {
+	sessionId: string;
+	/** One-time code the user types at `verificationUri` (e.g. "ABCD-1234"). */
+	userCode: string;
+	verificationUri: string;
+	expiresInSec: number;
+	/** Minimum seconds between polls (GitHub's `interval`). */
+	intervalSec: number;
+}
+
+export interface GitHubLoginPoll {
+	status: "pending" | "connected" | "expired" | "denied" | "error";
+	login?: string;
+	message?: string;
+	/** Updated poll interval when GitHub asks to slow down. */
+	intervalSec?: number;
+}
+
+export const GitHubLoginPollInput = z.object({ sessionId: z.string().trim().min(1).max(120) });
+export type GitHubLoginPollInput = z.infer<typeof GitHubLoginPollInput>;
+
+export type GitHubCheckBucket = "pass" | "fail" | "pending" | "skipping" | "cancel";
+
+export interface GitHubCheck {
+	name: string;
+	workflow?: string;
+	state: string;
+	bucket: GitHubCheckBucket;
+	link?: string;
+	description?: string;
+	startedAt?: string;
+	completedAt?: string;
+}
+
+export interface GitHubCheckSummary {
+	passed: number;
+	failed: number;
+	pending: number;
+	skipped: number;
+	total: number;
+	/** Aggregate bucket; "none" when the pull request has no checks at all. */
+	bucket: "pass" | "fail" | "pending" | "none";
+}
+
+export interface GitHubReactionGroup {
+	/** GitHub reaction content: +1 / -1 / laugh / hooray / confused / heart / rocket / eyes. */
+	content: string;
+	count: number;
+	viewerHasReacted: boolean;
+}
+
+export interface GitHubComment {
+	/** GraphQL node id (required for reactions and inline replies). */
+	id: string;
+	databaseId?: number;
+	author: string;
+	avatarUrl?: string;
+	body: string;
+	createdAt: string;
+	url?: string;
+	reactions: GitHubReactionGroup[];
+}
+
+export interface GitHubReviewThread {
+	id: string;
+	path: string;
+	line?: number;
+	resolved?: boolean;
+	outdated?: boolean;
+	comments: GitHubComment[];
+}
+
+export interface GitHubReview {
+	author: string;
+	state: string;
+	body: string;
+	submittedAt?: string;
+}
+
+export type GitHubPullState = "OPEN" | "CLOSED" | "MERGED";
+
+export interface GitHubPullSummary {
+	number: number;
+	title: string;
+	state: GitHubPullState;
+	isDraft: boolean;
+	url: string;
+	headRefName: string;
+	baseRefName: string;
+	author: string;
+	createdAt: string;
+	updatedAt: string;
+	reviewDecision?: string;
+	mergeable?: string;
+	checks: GitHubCheckSummary;
+}
+
+export interface GitHubPullDetail extends GitHubPullSummary {
+	/** GraphQL node id of the pull request. */
+	id?: string;
+	body: string;
+	headSha?: string;
+	additions: number;
+	deletions: number;
+	changedFiles: number;
+	commitsCount: number;
+	labels: string[];
+	mergeStateStatus?: string;
+	autoMerge?: { enabled: boolean; method?: string } | null;
+	viewerDidAuthor?: boolean;
+	viewerReview?: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | null;
+	reviews: GitHubReview[];
+	threads: GitHubReviewThread[];
+	comments: GitHubComment[];
+	checkList: GitHubCheck[];
+	files: ScmCommitFile[];
+	/** Repo-level merge capabilities, copied here so the PR view can hide disallowed methods. */
+	mergeQueueEnabled?: boolean;
+	autoMergeAllowed?: boolean;
+	mergeMethods?: string[];
+}
+
+export interface GitHubCheckLog {
+	available: boolean;
+	runId?: string;
+	jobId?: string;
+	link?: string;
+	log: string;
+	truncated?: boolean;
+	message?: string;
+}
+
+export interface GitHubIssueSummary {
+	number: number;
+	title: string;
+	state: "OPEN" | "CLOSED";
+	author: string;
+	labels: string[];
+	assignees: string[];
+	createdAt: string;
+	updatedAt: string;
+	comments: number;
+	url: string;
+}
+
+export interface GitHubIssueDetail extends GitHubIssueSummary {
+	body: string;
+	commentList: GitHubComment[];
+}
+
+export interface GitHubActionResult {
+	ok: true;
+	message: string;
+}
+
+export const GITHUB_REACTION_CONTENTS = ["+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes"] as const;
+
+export const GitHubCreatePullInput = z.object({
+	base: z.string().trim().min(1).max(200),
+	head: z.string().trim().min(1).max(200),
+	title: z.string().trim().min(1).max(256),
+	body: z.string().max(60000).optional(),
+	draft: z.boolean().optional(),
+});
+export type GitHubCreatePullInput = z.infer<typeof GitHubCreatePullInput>;
+
+export const GitHubPullRefInput = z.object({ number: z.number().int().min(1).max(10_000_000) });
+export type GitHubPullRefInput = z.infer<typeof GitHubPullRefInput>;
+
+export const GitHubPullMergeInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	method: z.enum(["merge", "squash", "rebase"]),
+	/** Enable auto-merge (or enqueue) instead of merging immediately. */
+	auto: z.boolean().optional(),
+	deleteBranch: z.boolean().optional(),
+});
+export type GitHubPullMergeInput = z.infer<typeof GitHubPullMergeInput>;
+
+export const GitHubPullReviewInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	event: z.enum(["approve", "request_changes", "comment"]),
+	body: z.string().max(60000).optional(),
+});
+export type GitHubPullReviewInput = z.infer<typeof GitHubPullReviewInput>;
+
+export const GitHubPrCommentInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	body: z.string().trim().min(1).max(60000),
+});
+export type GitHubPrCommentInput = z.infer<typeof GitHubPrCommentInput>;
+
+export const GitHubThreadReplyInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	/** Numeric REST id of the review comment being replied to. */
+	commentId: z.number().int().min(1),
+	body: z.string().trim().min(1).max(60000),
+});
+export type GitHubThreadReplyInput = z.infer<typeof GitHubThreadReplyInput>;
+
+export const GitHubReactionInput = z.object({
+	subjectId: z.string().trim().min(1).max(300),
+	content: z.enum(GITHUB_REACTION_CONTENTS),
+	remove: z.boolean().optional(),
+});
+export type GitHubReactionInput = z.infer<typeof GitHubReactionInput>;
+
+export const GitHubCheckLogInput = z.object({ link: z.string().trim().min(1).max(500) });
+export type GitHubCheckLogInput = z.infer<typeof GitHubCheckLogInput>;
+
+export const GitHubIssueRefInput = z.object({ number: z.number().int().min(1).max(10_000_000) });
+export type GitHubIssueRefInput = z.infer<typeof GitHubIssueRefInput>;
+
+export const GitHubIssueCommentInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	body: z.string().trim().min(1).max(60000),
+});
+export type GitHubIssueCommentInput = z.infer<typeof GitHubIssueCommentInput>;
+
+export const GitHubIssueStateInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	state: z.enum(["open", "closed"]),
+});
+export type GitHubIssueStateInput = z.infer<typeof GitHubIssueStateInput>;
+
+export const GitHubIssueLabelsInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	add: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+	remove: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+});
+export type GitHubIssueLabelsInput = z.infer<typeof GitHubIssueLabelsInput>;
+
+export const GitHubIssueCreateInput = z.object({
+	title: z.string().trim().min(1).max(256),
+	body: z.string().max(60000).optional(),
+});
+export type GitHubIssueCreateInput = z.infer<typeof GitHubIssueCreateInput>;
+
+export const GitHubBranchFromIssueInput = z.object({
+	number: z.number().int().min(1).max(10_000_000),
+	/** Optional explicit branch name; defaults to issue-<number>-<slugified title>. */
+	name: z.string().trim().min(1).max(200).optional(),
+});
+export type GitHubBranchFromIssueInput = z.infer<typeof GitHubBranchFromIssueInput>;
 
 const MagpieCustomModelId = z.string().trim().min(1).max(200).regex(/^\S+$/, "model id cannot contain whitespace");
 

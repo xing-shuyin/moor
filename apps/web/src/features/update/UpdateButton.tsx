@@ -170,17 +170,20 @@ export function UpdateButton() {
 
 	const label = active ? phaseLabel(status) : "更新";
 	const tip = available && status.latestVersion ? `发现新版本 v${status.latestVersion}` : "检查更新";
+	const progress = status.phase === "downloading" && status.progress !== null ? Math.max(0, Math.min(1, status.progress)) : null;
+	const btnClass = `icon-btn update-btn${available || active ? " active" : ""}${active ? " busy" : ""}`;
 
 	return (
 		<>
 			<button
 				type="button"
-				className={`icon-btn update-btn${available || active ? " active" : ""}`}
+				className={btnClass}
 				data-tip={tip}
 				data-tip-align="end"
 				aria-label={tip}
 				onClick={() => setOpen(true)}
 			>
+				{progress !== null && <span className="update-btn-fill" style={{ width: `${Math.round(progress * 100)}%` }} aria-hidden="true" />}
 				<Icon name={active ? "refresh" : "download"} size={15} />
 				<span className="update-btn-label">{label}</span>
 			</button>

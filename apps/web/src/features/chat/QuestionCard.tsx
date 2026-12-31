@@ -65,6 +65,11 @@ export interface QuestionCardProps {
 	onSkip: () => void;
 	/** Re-answer mode: prefill the drafts from the answers that were submitted last time. */
 	initialAnswers?: QuestionAnswers;
+	/**
+	 * Rendered inside a host modal (global popup): the host owns the dialog shell, so the card drops its own
+	 * collapse / cancel header buttons and can never collapse away the question.
+	 */
+	embedded?: boolean;
 }
 
 interface AnswerDraft {
@@ -106,7 +111,7 @@ function readAutoSubmitLast(): boolean {
  * optional free-text "其他" row, auto-advance on single choice, optional auto-submit on the last pick.
  * The question carries only its text and its option labels — no header tag, no per-option description.
  */
-export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initialAnswers }: QuestionCardProps) {
+export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initialAnswers, embedded }: QuestionCardProps) {
 	const questions = interaction.questions;
 	const total = questions.length;
 	const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>(() => draftsFromAnswers(questions, initialAnswers));
@@ -133,6 +138,8 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 	const options = q?.options ?? [];
 	const draft = q ? draftOf(q) : EMPTY_DRAFT;
 	const last = currentStep >= total - 1;
+	/** Embedded (host modal) cards never collapse — the host decides whether the dialog is open. */
+	const collapsedView = embedded ? false : collapsed;
 
 	const setDraft = (item: QuestionItem, next: AnswerDraft): Record<string, AnswerDraft> => {
 		const nextDrafts = { ...drafts, [item.id]: next };
@@ -226,7 +233,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 
 	// Keyboard shortcuts like the original dialog: number keys pick options, ←/→ switch questions, Enter advances.
 	useEffect(() => {
-		if (collapsed || !q) return;
+		if (collapsedView || !q) return;
 		const onKey = (event: KeyboardEvent) => {
 			const target = event.target as HTMLElement | null;
 			if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -266,14 +273,14 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 	const customActive = allowCustom && draft.custom.trim().length > 0;
 
 	return (
-		<div className={`q-dialog${collapsed ? " collapsed" : ""}`} role="dialog" aria-label="提问">
+		<div className={`q-dialog${collapsedView ? " collapsed" : ""}${embedded ? " embedded" : ""}`} role="dialog" aria-label="提问">
 			<div className="q-head">
 				<div className="q-head-main">
 					<span className="q-head-icon" aria-hidden="true">
 						<Icon name="help" size={16} />
 						<span className="q-head-dot" />
 					</span>
-					{collapsed ? (
+					{collapsedView ? (
 						<button type="button" className="q-collapsed-preview" title={q.question} onClick={() => setCollapsed(false)}>
 							{q.question}
 						</button>
@@ -282,7 +289,7 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 					)}
 				</div>
 				<div className="q-head-actions">
-					{total > 1 && !collapsed && (
+					{total > 1 && !collapsedView && (
 						<div className="q-stepper">
 							<button
 								type="button"
@@ -315,31 +322,35 @@ export function QuestionCard({ interaction, submitting, onSubmit, onSkip, initia
 							</button>
 						</div>
 					)}
-					<button
-						type="button"
-						className="q-icon-btn"
-						aria-label={collapsed ? "展开提问" : "收起提问"}
-						data-tip={collapsed ? "展开" : "收起"}
-						data-tip-align="end"
-						onClick={() => setCollapsed((value) => !value)}
-					>
-						<Icon name={collapsed ? "chevron-up" : "chevron-down"} size={14} />
-					</button>
-					<button
-						type="button"
-						className="q-icon-btn"
-						aria-label="取消提问"
-						data-tip="取消"
-						data-tip-align="end"
-						disabled={submitting}
-						onClick={onSkip}
-					>
-						<Icon name="x" size={14} />
-					</button>
+					{!embedded && (
+						<>
+							<button
+								type="button"
+								className="q-icon-btn"
+								aria-label={collapsedView ? "展开提问" : "收起提问"}
+								data-tip={collapsedView ? "展开" : "收起"}
+								data-tip-align="end"
+								onClick={() => setCollapsed((value) => !value)}
+							>
+								<Icon name={collapsedView ? "chevron-up" : "chevron-down"} size={14} />
+							</button>
+							<button
+								type="button"
+								className="q-icon-btn"
+								aria-label="取消提问"
+								data-tip="取消"
+								data-tip-align="end"
+								disabled={submitting}
+								onClick={onSkip}
+							>
+								<Icon name="x" size={14} />
+							</button>
+						</>
+					)}
 				</div>
 			</div>
 
-			{!collapsed && (
+			{!collapsedView && (
 				<>
 					{isMulti && (
 						<div className="q-meta-row">

@@ -4,6 +4,41 @@ import { createElement } from "react";
 import { registerPluginSlot } from "./client-registry";
 import { PluginErrorBoundary, PluginMountHost } from "./PluginSlotHost";
 import { getPluginContextSnapshot, subscribePluginContext } from "./context";
+import { clientCommandBus, clientPipeline } from "./pipeline";
+
+const activeOverlays = new Set<HTMLElement>();
+
+/** 挂载脱离 React 树的独立 overlay 容器（cleanup 时自动卸载并移除 DOM）。 */
+export function registerOverlayMount(
+	mount: (el: HTMLElement) => void | (() => void),
+	rec: { readonly closed: boolean; readonly controller: AbortController },
+): DisposeFn {
+	if (rec.closed || rec.controller.signal.aborted) return () => {};
+	const container = document.createElement("div");
+	container.setAttribute("data-plugin-overlay", "1");
+	container.style.position = "fixed";
+	container.style.inset = "0";
+	container.style.pointerEvents = "none";
+	container.style.zIndex = "9999";
+	document.body.appendChild(container);
+	activeOverlays.add(container);
+	let cleanup: (() => void) | undefined;
+	let disposed = false;
+	try {
+		const r = mount(container);
+		if (typeof r === "function") cleanup = r;
+	} catch (err) {
+		console.warn("[plugin] overlay mount failed", err);
+	}
+	return () => {
+		if (disposed) return;
+		disposed = true;
+		try { cleanup?.(); } catch { /* ignore */ }
+		activeOverlays.delete(container);
+		container.remove();
+	};
+}
+
 import {
 	getSlashCommand,
 	listMentionProviders,
@@ -213,12 +248,20 @@ export class ClientRuntime {
 		};
 
 		if (perms.has("ui:slots")) {
+			const declaredSlots = new Set<string>(manifest.contributes?.slots?.map((s) => s.slot) ?? []);
+			// 通用全局浮层插槽：声明了 ui:slots 且清单含 global.overlay 或 modal.overlay 时可用
 			host.slots = {
 				mount: (m) => {
-					if (!manifest.contributes?.slots?.some((s) => s.slot === m.slot)) {
+					if (!declaredSlots.has(m.slot)) {
 						throw new Error(`Slot "${m.slot}" is not declared in manifest.contributes.slots`);
 					}
 					const id = `ext:${manifest.id}:${m.id}`;
+					if (m.slot === "global.overlay" || m.slot === "modal.overlay") {
+						return guard(registerOverlayMount((el) => {
+							const cleanup = m.mount(el);
+							return cleanup ?? undefined;
+						}, rec));
+					}
 					const unregister = registerPluginSlot({
 						id,
 						slot: m.slot as PluginSlotName,
@@ -292,6 +335,27 @@ export class ClientRuntime {
 					});
 					return guard(unregister);
 				},
+				register: (name, fn) => {
+					const full = `${manifest.id}:${name}`;
+					return guard(clientCommandBus.register(full, fn));
+				},
+				invoke: async (name, args) => {
+					try {
+						return await clientCommandBus.invoke(name.includes(":") ? name : `${manifest.id}:${name}`, args);
+					} catch {
+						return clientCommandBus.invoke(name, args);
+					}
+				},
+				list: () => clientCommandBus.list(),
+			};
+		}
+
+		if (perms.has("ui:pipeline")) {
+			host.pipeline = {
+				on: (point, handler, opts) => {
+					if (typeof handler !== "function") throw new Error("pipeline.on requires a function");
+					return guard(clientPipeline.on(point, handler as (value: unknown) => unknown, opts));
+				},
 			};
 		}
 
@@ -317,8 +381,106 @@ export class ClientRuntime {
 			};
 		}
 
+		if (perms.has("http")) {
+			const inflight = new Map<string, Promise<unknown>>();
+			host.http = {
+				fetch: async (path, opts = {}) => {
+					const method = (opts.method ?? "GET").toUpperCase();
+					const url = `/api/plugins/${encodeURIComponent(manifest.id)}/hooks${path.startsWith("/") ? path : `/${path}`}`;
+					const key = `${method}:${url}:${opts.body ? JSON.stringify(opts.body) : ""}`;
+					if (method === "GET" && inflight.has(key)) return inflight.get(key);
+					const work = (async () => {
+						const ctrl = new AbortController();
+						const onAbort = () => ctrl.abort(opts.signal?.reason);
+						if (opts.signal?.aborted) onAbort();
+						else opts.signal?.addEventListener("abort", onAbort, { once: true });
+						const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 30_000);
+						try {
+							const res = await fetch(url, {
+								method,
+								headers: opts.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+								...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+								signal: AbortSignal.any([ctrl.signal, rec.controller.signal]),
+							});
+							const ct = res.headers.get("content-type") ?? "";
+							const data = ct.includes("json") ? await res.json() : await res.text();
+							if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : `Plugin HTTP ${res.status}`);
+							return data;
+						} finally {
+							clearTimeout(timer);
+							opts.signal?.removeEventListener("abort", onAbort);
+							inflight.delete(key);
+						}
+					})();
+					if (method === "GET") inflight.set(key, work);
+					return work;
+				},
+			};
+		}
+
 		if (perms.has("ui:notify")) {
 			host.ui = {
+				overlay: (mount) => guard(registerOverlayMount(mount, rec)),
+				modal: (opts) => {
+					const mountModal = (el: HTMLElement) => {
+						const backdrop = document.createElement("div");
+						backdrop.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10000;pointer-events:auto";
+						const card = document.createElement("div");
+						card.style.cssText = "background:var(--bg-elev,#1e1e24);color:var(--text,#eee);border:1px solid var(--border,#333);border-radius:12px;padding:20px;max-width:min(560px,92vw);max-height:85vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)";
+						const head = document.createElement("div");
+						head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-weight:600";
+						head.textContent = opts.title;
+						const closeBtn = document.createElement("button");
+						closeBtn.className = "btn small";
+						closeBtn.textContent = "✕";
+						head.appendChild(closeBtn);
+						const body = document.createElement("div");
+						if (typeof opts.body === "string") body.textContent = opts.body;
+						else body.appendChild(opts.body);
+						card.append(head, body);
+						backdrop.appendChild(card);
+						const cleanup = () => {
+							backdrop.remove();
+							opts.onClose?.();
+						};
+						const off = guard(cleanup);
+						closeBtn.onclick = () => off();
+						backdrop.onclick = (e) => { if (e.target === backdrop) off(); };
+						el.appendChild(backdrop);
+						return () => { off(); };
+					};
+					return guard(registerOverlayMount(mountModal, rec));
+				},
+				confirm: (opts) => new Promise<boolean>((resolve) => {
+					let done = false;
+					const finish = (val: boolean) => { if (!done) { done = true; resolve(val); } };
+					const body = document.createElement("div");
+					const p = document.createElement("p");
+					p.textContent = opts.message;
+					const row = document.createElement("div");
+					row.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:16px";
+					const cancel = document.createElement("button");
+					cancel.className = "btn small";
+					cancel.textContent = "取消";
+					const ok = document.createElement("button");
+					ok.className = opts.danger ? "btn small danger" : "btn small primary";
+					ok.textContent = opts.confirmText ?? "确认";
+					const container = document.createElement("div");
+					container.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10001;pointer-events:auto";
+					row.append(cancel, ok);
+					body.append(p, row);
+					const cleanup = () => { container.remove(); finish(false); };
+					const off = guard(cleanup);
+					cancel.onclick = () => { finish(false); off(); };
+					ok.onclick = () => { finish(true); off(); };
+					body.addEventListener("keydown", (e) => { if (e.key === "Escape") { finish(false); off(); } });
+					// 挂载后立即把 body 放进去：用 microtask 避免同步引用未赋值
+					container.appendChild(Object.assign(document.createElement("div"), { style: "background:var(--bg-elev,#1e1e24);color:var(--text,#eee);border:1px solid var(--border,#333);border-radius:12px;padding:20px;max-width:420px" }));
+					container.firstElementChild!.appendChild(Object.assign(document.createElement("div"), { textContent: opts.title, style: "font-weight:600;margin-bottom:8px" }));
+					container.firstElementChild!.appendChild(body);
+					document.body.appendChild(container);
+					ok.focus();
+				}),
 				notify: (message, level = "info") => {
 					// SDK level 为 "info" | "warn" | "error"；宿主 ToastKind 为 "ok" | "error" | "info"，warn 暂归为 info。
 					const kind: "error" | "info" = level === "error" ? "error" : "info";

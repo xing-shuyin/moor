@@ -98,6 +98,7 @@ export class PluginHost {
 	private readonly activePlugins: readonly PluginDef[];
 	private scopeSeq = 0;
 	private started = false;
+	private readonly runtimeMounted = new Map<string, { node: ScopeNode; plugin: PluginDef }>();
 
 	constructor(base: readonly PluginDef[], patches: readonly ProfilePatch[] = []) {
 		const resolved = resolveProfile(base, patches);
@@ -197,6 +198,49 @@ export class PluginHost {
 		return {
 			plugins: this.rows,
 			services: [...this.rootScope.services.keys()].sort(),
+		};
+	}
+
+	/**
+	 * 运行时热挂载一个 `PluginDef`（Profile 插件热插拔）：挂载到独立子作用域，
+	 * 失败自动回滚子作用域，返回的卸载函数会释放该插件注册的全部服务/工具/事件与清理函数。
+	 * 若 `requires` 中声明的服务尚未就绪，抛错且不残留副作用。
+	 */
+	async mountPlugin(plugin: PluginDef): Promise<() => Promise<void>> {
+		if (this.rootScope.disposed) throw new Error("Cannot mount plugin on disposed PluginHost");
+		if (!plugin.id.trim()) throw new Error("Plugin id must be non-empty");
+		if (this.runtimeMounted.has(plugin.id) || this.rows.some((r) => r.id === plugin.id && r.enabled)) {
+			throw new Error(`Plugin "${plugin.id}" is already mounted`);
+		}
+		const child: ScopeNode = {
+			scopeId: `hot-${plugin.id}-${++this.scopeSeq}`,
+			parent: this.rootScope,
+			children: new Set(),
+			services: new Map(),
+			cleanups: [],
+			disposed: false,
+		};
+		this.rootScope.children.add(child);
+		try {
+			const ctx = this.createContext(plugin.id, child);
+			await plugin.apply(ctx);
+			for (const svc of plugin.provides ?? []) {
+				if (!child.services.has(svc) && !this.rootScope.services.has(svc)) {
+					throw new MissingServiceError(svc, { pluginId: plugin.id, reason: "declared in provides but never provided" });
+				}
+			}
+		} catch (error) {
+			await this.disposeScope(child).catch(() => {});
+			throw error;
+		}
+		this.runtimeMounted.set(plugin.id, { node: child, plugin });
+		this.emit("service:provided", { key: `plugin:${plugin.id}` as ServiceKey, scopeId: child.scopeId });
+		return async () => {
+			const entry = this.runtimeMounted.get(plugin.id);
+			if (!entry || entry.node !== child) return;
+			this.runtimeMounted.delete(plugin.id);
+			await this.disposeScope(child);
+			this.emit("service:disposed", { key: `plugin:${plugin.id}` as ServiceKey, scopeId: child.scopeId });
 		};
 	}
 
@@ -331,6 +375,36 @@ export class PluginHost {
 			},
 			fork: (scopeId) => this.createChildContext(scope, pluginId, scopeId),
 			dispose: () => this.disposeScope(scope),
+			mountPlugin: async (plugin: PluginDef) => {
+				if (scope.disposed) throw new Error(`Cannot mount plugin on disposed scope "${scope.scopeId}"`);
+				if (!plugin.id?.trim()) throw new Error("Plugin id must be non-empty");
+				const child: ScopeNode = {
+					scopeId: `${scope.scopeId}:mount:${plugin.id}-${++this.scopeSeq}`,
+					parent: scope,
+					children: new Set(),
+					services: new Map(),
+					cleanups: [],
+					disposed: false,
+				};
+				scope.children.add(child);
+				try {
+					await plugin.apply(this.createContext(plugin.id, child));
+					for (const svc of plugin.provides ?? []) {
+						if (!child.services.has(svc) && !this.hasInScope(scope, svc)) {
+							throw new MissingServiceError(svc, { pluginId: plugin.id, reason: "declared in provides but never provided" });
+						}
+					}
+				} catch (error) {
+					await this.disposeScope(child).catch(() => {});
+					throw error;
+				}
+				let unmounted = false;
+				return async () => {
+					if (unmounted) return;
+					unmounted = true;
+					await this.disposeScope(child);
+				};
+			},
 			inject: (deps, apply) => {
 				if (scope.disposed) return () => {};
 				const depSet = new Set<string>(deps);

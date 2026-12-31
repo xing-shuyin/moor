@@ -7,7 +7,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LocalExecutionBackend } from "@app/engine";
 import { resolveLocalShell } from "../workspaces/local-fs.js";
 import type { WorkspaceService } from "../workspaces/index.js";
-import { extractSingleHunk, parseNameStatusZ, parsePorcelainStatus, ScmService } from "./service.js";
+import {
+	extractSingleHunk,
+	normalizeNumstatPath,
+	parseBranchInfo,
+	parseNameStatusZ,
+	parseNumstat,
+	parsePorcelainStatus,
+	ScmService,
+} from "./service.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -345,6 +353,156 @@ describe("ScmService integration (local git)", () => {
 		// During rebase "theirs" is the commit being replayed (topic), "ours" is the upstream (main).
 		expect(fs.readFileSync(path.join(root, "d.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("topic-1\n");
 	}, 45_000);
+
+	it("supports branch info/rename/delete, amend, undo, revert, cherry-pick and stash preview", async () => {
+		const root = makeDir();
+		const svc = makeService(root);
+		await svc.init("w1");
+		await setupIdentity(root);
+		const mainBranch = (await svc.status("w1")).branch;
+
+		fs.writeFileSync(path.join(root, "one.txt"), "1\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "first");
+		fs.writeFileSync(path.join(root, "two.txt"), "2\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "second");
+
+		// amend rewrites the last commit message
+		await svc.commit("w1", "second (amended)", { amend: true });
+		expect((await svc.log("w1", { limit: 1 })).entries[0]?.subject).toBe("second (amended)");
+
+		// undoLastCommit keeps the changes staged
+		const undone = await svc.undoLastCommit("w1");
+		expect(undone.status.files.find((f) => f.path === "two.txt")?.staged).toBe(true);
+		await svc.commit("w1", "second (re-committed)");
+		expect((await svc.status("w1")).files).toHaveLength(0);
+
+		// branch info / rename / delete
+		await svc.createBranch("w1", "feature/a");
+		await svc.checkout("w1", mainBranch);
+		await svc.renameBranch("w1", "feature/a", "feature/b");
+		const infos = await svc.branchInfo("w1");
+		const feature = infos.find((b) => b.name === "feature/b");
+		expect(feature).toBeTruthy();
+		expect(feature?.current).toBe(false);
+		expect(infos.find((b) => b.name === mainBranch)?.current).toBe(true);
+		await expect(svc.deleteBranch("w1", mainBranch)).rejects.toThrow();
+		await svc.deleteBranch("w1", "feature/b");
+		expect((await svc.branchInfo("w1")).some((b) => b.name === "feature/b")).toBe(false);
+
+		// cherry-pick a topic commit onto main, then revert it
+		await svc.createBranch("w1", "topic");
+		fs.writeFileSync(path.join(root, "picked.txt"), "picked\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "topic adds picked.txt");
+		const topicHash = (await svc.log("w1", { limit: 1 })).entries[0]!.hash;
+		await svc.checkout("w1", mainBranch);
+		expect(fs.existsSync(path.join(root, "picked.txt"))).toBe(false);
+		const picked = await svc.cherryPick("w1", topicHash);
+		expect(picked.status.operation).toBe("");
+		expect(fs.readFileSync(path.join(root, "picked.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("picked\n");
+		const pickedHash = (await svc.log("w1", { limit: 1 })).entries[0]!.hash;
+		const reverted = await svc.revert("w1", pickedHash);
+		expect(reverted.status.operation).toBe("");
+		expect(fs.existsSync(path.join(root, "picked.txt"))).toBe(false);
+
+		// log filtered by path
+		const byPath = await svc.log("w1", { path: "one.txt" });
+		expect(byPath.entries.length).toBeGreaterThan(0);
+		for (const entry of byPath.entries) expect(entry.subject).not.toContain("topic");
+
+		// stash preview
+		fs.appendFileSync(path.join(root, "one.txt"), "stashed-line\n");
+		await svc.stashPush("w1", { message: "preview me" });
+		const stashes = await svc.stashList("w1");
+		const shown = await svc.stashShow("w1", stashes[0]!.ref);
+		expect(shown.diff).toContain("+stashed-line");
+		await svc.stashAction("w1", "drop", stashes[0]!.ref);
+	}, 45_000);
+
+	it("reports line deltas, honours diff options, and accepts both sides on a conflict", async () => {
+		const root = makeDir();
+		const svc = makeService(root);
+		await svc.init("w1");
+		await setupIdentity(root);
+		const mainBranch = (await svc.status("w1")).branch;
+
+		const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+		fs.writeFileSync(path.join(root, "f.txt"), lines.join("\n") + "\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "base");
+
+		const mod = [...lines];
+		mod[9] = "line 10 changed";
+		fs.writeFileSync(path.join(root, "f.txt"), mod.join("\n") + "\n");
+		const st = await svc.status("w1");
+		const change = st.files.find((f) => f.path === "f.txt");
+		expect(change?.additions).toBe(1);
+		expect(change?.deletions).toBe(1);
+		expect(st.unstagedCount).toBe(1);
+		expect(st.stagedCount).toBe(0);
+		expect(st.headSubject).toBe("base");
+		expect(st.detached).toBe(false);
+
+		// context=0 yields a single-line hunk header
+		const narrow = await svc.diff("w1", "f.txt", false, { context: 0 });
+		expect(narrow.diff).toMatch(/@@ -10 \+10 @@/);
+		// whitespace-only edits disappear with ignoreWhitespace
+		fs.writeFileSync(path.join(root, "ws.txt"), "a  b\n");
+		await svc.stage("w1", ["ws.txt"]);
+		await svc.commit("w1", "ws base");
+		fs.writeFileSync(path.join(root, "ws.txt"), "a    b\n");
+		expect((await svc.diff("w1", "ws.txt", false)).diff).toContain("+a    b");
+		expect((await svc.diff("w1", "ws.txt", false, { ignoreWhitespace: true })).diff.trim()).toBe("");
+		await svc.discard("w1", ["ws.txt"]);
+		await svc.discard("w1", ["f.txt"]);
+
+		// conflict resolution: "both" union-merges ours and theirs
+		fs.writeFileSync(path.join(root, "c.txt"), "base\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "c base");
+		await svc.createBranch("w1", "feature/both");
+		fs.writeFileSync(path.join(root, "c.txt"), "theirs-line\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "theirs");
+		await svc.checkout("w1", mainBranch);
+		fs.writeFileSync(path.join(root, "c.txt"), "ours-line\n");
+		await svc.stage("w1", []);
+		await svc.commit("w1", "ours");
+		const merged = await svc.merge("w1", "feature/both");
+		expect(merged.status.conflicts).toEqual(["c.txt"]);
+		const resolved = await svc.resolveConflict("w1", "c.txt", "both");
+		expect(resolved.message).toContain("两边");
+		const content = fs.readFileSync(path.join(root, "c.txt"), "utf8").replace(/\r\n/g, "\n");
+		expect(content).toContain("ours-line");
+		expect(content).toContain("theirs-line");
+		expect((await svc.status("w1")).conflicts).toEqual([]);
+	}, 45_000);
+});
+
+describe("numstat and branch-info parsing", () => {
+	it("normalizes rename paths and skips binary rows", () => {
+		expect(normalizeNumstatPath("src/{old => new}/a.ts")).toBe("src/new/a.ts");
+		expect(normalizeNumstatPath("a.txt => b.txt")).toBe("b.txt");
+		expect(normalizeNumstatPath("plain.ts")).toBe("plain.ts");
+		const map = parseNumstat(["3\t1\tsrc/a.ts", "-\t-\tlogo.png", "0\t5\told.txt => new.txt", ""].join("\n"));
+		expect(map.get("src/a.ts")).toEqual({ additions: 3, deletions: 1 });
+		expect(map.has("logo.png")).toBe(false);
+		expect(map.get("new.txt")).toEqual({ additions: 0, deletions: 5 });
+	});
+
+	it("parses branch info rows with tracking state", () => {
+		const raw = [
+			["main", "*", "origin/main", "[ahead 2, behind 1]", "abc1234", "latest subject", "2 hours ago"].join("\x1f"),
+			["feature/x", " ", "", "", "def5678", "feature subject", "3 days ago"].join("\x1f"),
+		].join("\n");
+		const infos = parseBranchInfo(raw);
+		expect(infos).toHaveLength(2);
+		expect(infos[0]).toMatchObject({ name: "main", current: true, upstream: "origin/main", remote: "origin", ahead: 2, behind: 1, hash: "abc1234" });
+		expect(infos[1]).toMatchObject({ name: "feature/x", current: false });
+		expect(infos[1]!.upstream).toBeUndefined();
+	});
 });
 
 describe("extractSingleHunk", () => {

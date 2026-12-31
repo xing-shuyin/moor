@@ -45,6 +45,27 @@ describe("InteractionService", () => {
 		expect(() => interactions.respond(id, { answers: { q1: "A" } })).toThrow();
 	});
 
+	it("lists every pending interaction oldest first and drops it once resolved", async () => {
+		const { interactions, signal } = setup();
+		const first = interactions.ask({ conversationId: "conv_1", callId: "c1", questions: [question], signal, interactive: true });
+		const second = interactions.requestApproval({
+			conversationId: "conv_2",
+			callId: "c2",
+			approval: { tool: "bash", command: "rm -rf build", reason: "删除目录", args: { command: "rm -rf build" } },
+			signal,
+			interactive: true,
+		});
+		const pending = interactions.listPending();
+		expect(pending.map((view) => view.conversationId)).toEqual(["conv_1", "conv_2"]);
+		expect(pending.map((view) => view.createdAt)).toEqual([...pending.map((view) => view.createdAt)].sort((a, b) => a - b));
+		interactions.respond(pending[0]!.id, { answers: { q1: "A" } });
+		expect(interactions.listPending().map((view) => view.conversationId)).toEqual(["conv_2"]);
+		interactions.cancelAll();
+		expect(interactions.listPending()).toEqual([]);
+		await expect(first).resolves.toMatchObject({ answers: { q1: "A" } });
+		await expect(second).resolves.toMatchObject({ approved: false });
+	});
+
 	it("auto-declines questions and approvals in headless (scheduled) runs", async () => {
 		const { interactions, signal } = setup();
 		const q = await interactions.ask({ conversationId: "c", callId: "x", questions: [question], signal, interactive: false });

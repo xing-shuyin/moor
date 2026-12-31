@@ -61,6 +61,7 @@ export type TurnEvent =
 			readonly aborted: boolean;
 			readonly overflow: boolean;
 			readonly maxStepsReached: boolean;
+			readonly errorMessage?: string;
 	  };
 
 export interface TurnLoopOptions {
@@ -104,6 +105,8 @@ export interface TurnLoopResult {
 	readonly aborted: boolean;
 	readonly overflow: boolean;
 	readonly maxStepsReached: boolean;
+	/** 因插件 `turn:before_step` 拦截而提前结束的说明（可选）。 */
+	readonly errorMessage?: string;
 }
 
 /**
@@ -131,6 +134,29 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 		steps++;
 		opts.onEvent({ type: "turn_start", sessionId: opts.sessionId, step: steps });
 
+		if (opts.ctx) {
+			const gate = await opts.ctx.bail("turn:before_step", { sessionId: opts.sessionId, step: steps });
+			if (gate?.stop) {
+				opts.onEvent({
+					type: "turn_end",
+					sessionId: opts.sessionId,
+					steps: steps - 1,
+					aborted: false,
+					overflow: false,
+					maxStepsReached: false,
+					errorMessage: gate.reason,
+				});
+				return {
+					addedMessages: added,
+					steps: steps - 1,
+					aborted: false,
+					overflow: false,
+					maxStepsReached: false,
+					errorMessage: gate.reason,
+				};
+			}
+		}
+
 		const model = opts.getModel();
 		const resolvedTools = opts.tools.resolveActive(opts.getPolicy());
 		const rawSystemPrompt = opts.promptComposer.compose({
@@ -146,8 +172,28 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 			? (await opts.ctx.waterfall("context:messages", { sessionId: opts.sessionId, messages: opts.messages })).messages
 			: opts.messages;
 		const ephemeral = opts.getEphemeralMessages?.(steps);
-		const turnMessages =
+		let turnMessages =
 			ephemeral && ephemeral.length > 0 ? [...baseMessages, ...ephemeral] : baseMessages;
+
+		let effectiveModel = model;
+		let effectiveSystemPrompt = systemPrompt;
+		let effectiveTools = resolvedTools.schemas;
+		let effectiveThinkingLevel = opts.getThinkingLevel?.();
+		if (opts.ctx) {
+			const req = await opts.ctx.waterfall("model:request", {
+				sessionId: opts.sessionId,
+				model: effectiveModel,
+				systemPrompt: effectiveSystemPrompt,
+				messages: turnMessages,
+				tools: effectiveTools,
+				thinkingLevel: effectiveThinkingLevel,
+			});
+			effectiveModel = req.model;
+			effectiveSystemPrompt = req.systemPrompt;
+			turnMessages = req.messages;
+			effectiveTools = req.tools;
+			effectiveThinkingLevel = req.thinkingLevel;
+		}
 
 		const streamOnce = async (): Promise<{ message: CoreAssistantMessage; streamed: boolean }> => {
 			let message: CoreAssistantMessage | undefined;
@@ -162,11 +208,11 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 				}
 			};
 			const stream = opts.transport.stream({
-				model,
-				systemPrompt,
+				model: effectiveModel,
+				systemPrompt: effectiveSystemPrompt,
 				messages: turnMessages,
-				tools: resolvedTools.schemas,
-				thinkingLevel: opts.getThinkingLevel?.(),
+				tools: effectiveTools,
+				thinkingLevel: effectiveThinkingLevel,
 				signal: opts.signal,
 				sessionId: opts.sessionId,
 			});
@@ -261,7 +307,11 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 			if (!(await retrySleep(delayMs, opts.signal))) break;
 			step = await streamOnce();
 		}
-		const assistantMsg = step.message;
+		let assistantMsg = step.message;
+		if (opts.ctx && assistantMsg.stopReason !== "aborted") {
+			assistantMsg = (await opts.ctx.waterfall("model:response", { sessionId: opts.sessionId, message: assistantMsg })).message;
+			step = { ...step, message: assistantMsg };
+		}
 		finalMessage = assistantMsg;
 		// A failed model step (stopReason "error", including context overflow) is never committed to the
 		// history / transcript: the partial text would be replayed to the next request as if it were a
@@ -343,7 +393,7 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 						args: tc.args,
 					})
 				: undefined;
-			const result = veto
+			let result = veto
 				? {
 						content: [{ type: "text" as const, text: veto.reason }],
 						isError: true,
@@ -358,6 +408,17 @@ export async function runTurnLoop(opts: TurnLoopOptions): Promise<TurnLoopResult
 						},
 						opts.transport,
 					);
+			if (opts.ctx) {
+				result = (
+					await opts.ctx.waterfall("tool:after_exec", {
+						sessionId: opts.sessionId,
+						toolName: tc.name,
+						callId: tc.callId,
+						args: tc.args,
+						result,
+					})
+				).result;
+			}
 			opts.onEvent({
 				type: "tool_exec_end",
 				sessionId: opts.sessionId,

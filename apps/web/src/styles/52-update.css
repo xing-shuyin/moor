@@ -1,12 +1,52 @@
 /* ------------------------------ Top bar 更新按钮 + 更新弹窗 ------------------------------ */
-.update-btn { gap: 4px; }
-.update-btn.active { color: var(--accent); }
+/* 更新按钮是「图标 + 文字」胶囊：必须覆盖 .icon-btn 的固定 28px 方框与顶栏的 50% 圆角，
+   否则「下载中 95%」这类文案会溢出按钮盒、压到相邻按钮上。 */
+.topbar .update-btn {
+	position: relative;
+	overflow: hidden;
+	width: auto;
+	height: 26px;
+	min-width: 0;
+	padding: 0 10px 0 8px;
+	gap: 5px;
+	border-radius: 999px;
+}
+.topbar .update-btn.active {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+.topbar .update-btn.active:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+	color: var(--accent-hover);
+}
+.update-btn > svg,
+.update-btn-label {
+	position: relative;
+}
+.update-btn-fill {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	background: color-mix(in srgb, var(--accent) 26%, transparent);
+	transition: width 0.3s ease;
+}
+.update-btn.busy > svg {
+	animation: spin 1.4s linear infinite;
+}
 .update-btn-label {
 	font-size: 11px;
 	font-weight: 600;
 	line-height: 1;
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
+}
+@media (max-width: 820px) {
+	.topbar .update-btn {
+		height: 28px;
+		padding: 0 11px 0 9px;
+	}
+	.topbar .update-btn-label { font-size: 12px; }
 }
 .update-body { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
 .update-versions {

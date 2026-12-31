@@ -9,7 +9,9 @@ export type EventScope = "conversation" | "parentConversation" | "broadcast";
  */
 export const SERVER_EVENT_SCOPE: Record<ServerEvent["channel"], EventScope> = {
 	chat: "conversation",
-	interaction: "conversation",
+	// Pending questions/approvals block a live turn, so every client must hear about them (global popup mode,
+	// "answered on another device" notices). Clients filter per conversation themselves.
+	interaction: "broadcast",
 	links: "conversation",
 	subagent: "parentConversation",
 	magpie: "broadcast",

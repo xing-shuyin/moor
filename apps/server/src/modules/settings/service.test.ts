@@ -25,6 +25,7 @@ describe("SettingsService prompt profiles", () => {
 			"builtin:learning",
 			"builtin:proactive",
 			"builtin:dsh-purge",
+			"builtin:plugin-dev",
 		]);
 		expect(settings.promptProfiles.every((p) => p.context.autoCompact)).toBe(true);
 	});

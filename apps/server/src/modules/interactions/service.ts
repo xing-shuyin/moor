@@ -242,6 +242,11 @@ export class InteractionService {
 		return cloneView(entry.view);
 	}
 
+	/** Every pending interaction, oldest first (global popup mode catch-up after a reload / WS reconnect). */
+	listPending(): InteractionView[] {
+		return [...this.pending.values()].map((entry) => cloneView(entry.view)).sort((a, b) => a.createdAt - b.createdAt);
+	}
+
 	pendingFor(conversationId: string): InteractionView | null {
 		for (const entry of this.pending.values()) {
 			if (entry.view.conversationId === conversationId) return cloneView(entry.view);

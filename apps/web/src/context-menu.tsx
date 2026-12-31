@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./components/Icon";
 import { armClickSwallow } from "./click-swallow";
+import { Slot } from "./slots";
 
 export interface ContextMenuItem {
 	id: string;
@@ -87,6 +88,8 @@ export function ContextMenu({ state, onClose }: { state: ContextMenuState | null
 			onContextMenu={(e) => e.preventDefault()}
 		>
 			{state.title && <div className="ctx-title">{state.title}</div>}
+			<Slot slot="contextmenu.file" />
+			<Slot slot="contextmenu.message" />
 			{items.map((item) =>
 				item.separator ? (
 					<div key={item.id} className="ctx-sep" role="separator" />

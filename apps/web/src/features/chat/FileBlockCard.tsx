@@ -77,7 +77,7 @@ function FileCardRow({
 						{name}
 					</span>
 					<span className="md-media-sub">{status ?? (dir || MEDIA_LABEL[mediaKind])}</span>
-					{size !== null && <span className="md-media-size">{formatBytes(size)}</span>}
+					<span className="md-media-size">{size !== null ? formatBytes(size) : ""}</span>
 					<div className="md-media-actions">
 						{mediaKind === "image" && onPreviewFile && (
 							<button
@@ -132,7 +132,7 @@ function FileCardRow({
 			</span>
 			<span className="md-file-card-name" title={name}>{name}</span>
 			<span className={`md-file-card-sub${status ? " status" : ""}`}>{status ?? (dir || `${ext} 文件`)}</span>
-			{size !== null && <span className="md-file-card-size">{formatBytes(size)}</span>}
+			<span className="md-file-card-size">{size !== null ? formatBytes(size) : ""}</span>
 			<div className="md-file-card-actions" onClick={(e) => e.stopPropagation()}>
 				{onPreviewFile && (
 					<button type="button" className="md-file-btn icon" title="预览" aria-label="预览" onClick={() => onPreviewFile(path)}>
